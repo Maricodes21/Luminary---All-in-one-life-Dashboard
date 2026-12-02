@@ -25,19 +25,28 @@ jobs:
           cache: npm
       - uses: actions/configure-pages@v5
         id: pages
+        continue-on-error: true
       - run: npm ci
       - name: Export Luminary for the web
         env:
+          PAGES_CONFIGURED: ${{ steps.pages.outcome == 'success' }}
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
           EXPO_PUBLIC_SPOTIFY_CLIENT_ID: ${{ vars.EXPO_PUBLIC_SPOTIFY_CLIENT_ID }}
         run: |
+          if [[ "$PAGES_CONFIGURED" != "true" ]]; then
+            export PAGES_BASE_PATH="/${GITHUB_REPOSITORY##*/}"
+          fi
+          npm run web:export
+          if [[ "$PAGES_CONFIGURED" != "true" ]]; then
+            echo '::error::Enable GitHub Pages with GitHub Actions as the publishing source.'
+            exit 1
+          fi
           if [[ -z "$EXPO_PUBLIC_SUPABASE_URL" || -z "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ]]; then
             echo '::error::Set the public Supabase URL and publishable key in Actions repository variables.'
             exit 1
           fi
-          npm run web:export
       - uses: actions/upload-pages-artifact@v3
         with:
           path: mobile/dist
