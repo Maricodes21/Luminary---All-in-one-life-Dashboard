@@ -21,6 +21,24 @@ The August 2026 mobile release includes:
 See [the release summary](docs/releases/2026-08-luminary-mobile.md) for behavior, privacy boundaries, validation, and rollout notes.
 
 
+## Install the web app
+
+Open [Luminary on GitHub Pages](https://maricodes21.github.io/Luminary---All-in-one-life-Dashboard/) in your browser.
+
+- On iPhone or iPad, open Safari, tap **Share**, then **Add to Home Screen**. Turn on **Open as Web App** if shown.
+- On Android, open Chrome and choose **Install app** or **Add to Home screen** from its menu.
+- On desktop, use the install icon in Chrome or Edge.
+
+GitHub Actions publishes pushes to `develop`. Installed copies load the new build on their next online launch or reload. Device health integrations and native notifications use the native app.
+
+Set the Pages source to **GitHub Actions** and add these Actions repository variables using the values from `mobile/.env`:
+
+- `EXPO_PUBLIC_SUPABASE_URL`
+- `EXPO_PUBLIC_SUPABASE_ANON_KEY` (the browser publishable key)
+- `EXPO_PUBLIC_SPOTIFY_CLIENT_ID` (optional for the web build)
+
+If the `github-pages` environment restricts deployment branches, allow `develop`. In the Spotify Developer Dashboard, add `https://maricodes21.github.io/Luminary---All-in-one-life-Dashboard/spotify-callback/` as a redirect URI, including the trailing slash.
+
 ## Repository layout
 
 ```text

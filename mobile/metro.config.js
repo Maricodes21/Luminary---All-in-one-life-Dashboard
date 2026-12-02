@@ -48,8 +48,21 @@ config.resolver.nodeModulesPaths = [
 //     POSIX separators and silently no-ops on Windows when the importer has
 //     backslashes. Resolving aliases here works on every platform and survives
 //     all the dev-server entry points (expo start, RN Tools, Mobile View).
+const zustandEntries = new Map([
+  ['zustand', 'index.js'],
+  ['zustand/vanilla', 'vanilla.js'],
+  ['zustand/middleware', 'middleware.js'],
+]);
 const originalResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  // Use the equivalent CommonJS entries so Zustand's import.meta.env stays out of the web bundle.
+  if (platform === 'web') {
+    const entry = zustandEntries.get(moduleName);
+    if (entry) {
+      return context.resolveRequest(context, path.resolve(workspaceRoot, 'node_modules', 'zustand', entry), platform);
+    }
+  }
+
   // (1) Pin expo/AppEntry's `../../App` lookup to mobile/App.js
   if (
     moduleName === '../../App' &&

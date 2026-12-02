@@ -60,9 +60,10 @@ export function useSpotifyAuth() {
   const isExpoGoPreview = isRunningInExpoGo();
 
   const clientId = process.env.EXPO_PUBLIC_SPOTIFY_CLIENT_ID ?? '';
+  const webBasePath = process.env.EXPO_BASE_URL ?? '';
   const nativeRedirectUri =
     Platform.OS === 'web' && typeof window !== 'undefined'
-      ? `${window.location.origin}/spotify-callback`
+      ? `${window.location.origin}${webBasePath}/spotify-callback${webBasePath ? '/' : ''}`
       : process.env.EXPO_PUBLIC_SPOTIFY_REDIRECT_URI ??
         AuthSession.makeRedirectUri({ scheme: 'luminary', path: 'spotify-callback' });
   const previewConfig = createSpotifyPreviewConfig(

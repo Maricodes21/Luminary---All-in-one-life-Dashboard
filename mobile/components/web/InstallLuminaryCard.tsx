@@ -23,7 +23,10 @@ function isStandalone() {
 
 function isAppleMobileBrowser() {
   if (typeof navigator === 'undefined') return false;
-  return /iPad|iPhone|iPod/.test(navigator.userAgent);
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
 }
 
 export function InstallLuminaryCard() {
@@ -66,8 +69,8 @@ export function InstallLuminaryCard() {
   async function install() {
     if (!installPrompt) return;
     await installPrompt.prompt();
-    const choice = await installPrompt.userChoice;
-    if (choice.outcome === 'accepted') setMode(null);
+    await installPrompt.userChoice;
+    setMode(null);
     setInstallPrompt(null);
   }
 
@@ -80,8 +83,8 @@ export function InstallLuminaryCard() {
         <Text style={[type.titleMd, styles.title]}>Keep Luminary close</Text>
         <Text style={[type.bodySm, styles.body]}>
           {mode === 'ios-help'
-            ? 'In Safari, tap Share, then Add to Home Screen and Open as Web App.'
-            : 'Install this private testing build on your home screen for a focused, app-like experience.'}
+            ? 'In Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if shown.'
+            : 'Install Luminary to open it from your home screen.'}
         </Text>
         {mode === 'prompt' ? (
           <Pressable

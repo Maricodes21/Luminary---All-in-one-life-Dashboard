@@ -6,10 +6,13 @@ export function PwaBootstrap() {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
 
     ensureWebInstallMetadata();
-    if (!('serviceWorker' in navigator)) return;
+    if (__DEV__ || !('serviceWorker' in navigator)) return;
 
     const registerServiceWorker = () => {
-      void navigator.serviceWorker.register('/service-worker.js');
+      const basePath = process.env.EXPO_BASE_URL ?? '';
+      void navigator.serviceWorker
+        .register(`${basePath}/service-worker.js`, { updateViaCache: 'none' })
+        .catch((error) => console.warn('Luminary could not register its web app cache.', error));
     };
     if (document.readyState === 'complete') registerServiceWorker();
     else window.addEventListener('load', registerServiceWorker, { once: true });
@@ -24,7 +27,7 @@ function ensureWebInstallMetadata() {
   if (!document.querySelector('link[rel="manifest"]')) {
     const manifest = document.createElement('link');
     manifest.rel = 'manifest';
-    manifest.href = '/manifest.webmanifest';
+    manifest.href = `${process.env.EXPO_BASE_URL ?? ''}/manifest.webmanifest`;
     document.head.appendChild(manifest);
   }
 
