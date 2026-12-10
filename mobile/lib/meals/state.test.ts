@@ -105,6 +105,16 @@ test('remote hydration cannot restore a meal with a pending local deletion', () 
   assert.deepEqual(result.map((item) => item.id), ['meal_remote']);
 });
 
+test('an older backend preserves the local ingredient breakdown only for an unchanged summary', () => {
+  const local: MealLogRecord = {
+    ...meal,
+    components: [{ name: 'Oats and berries', quantity: 1, unit: 'bowl', nutrition: meal.nutrition, source: 'manual' }],
+  };
+  assert.deepEqual(mergeHydratedMeals([meal], [local], [])[0].components, local.components);
+  assert.equal(mergeHydratedMeals([{ ...meal, notes: 'Changed on another device' }], [local], [])[0].components, undefined);
+  assert.deepEqual(mergeHydratedMeals([{ ...meal, components: [] }], [local], [])[0].components, []);
+});
+
 test('suggestion feedback is queued with user context for later sync', () => {
   const updated = addSuggestionFeedbackToUser(
     createEmptyMealsUser(),

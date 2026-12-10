@@ -180,7 +180,7 @@ async function syncMutation(userId: string, mutation: MealMutation): Promise<voi
       return;
     }
     const meal = payload as MealLogRecord;
-    const result = await supabase.from('meals').upsert({
+    const summary = {
       id: meal.id,
       user_id: userId,
       meal_date: meal.localDate,
@@ -199,8 +199,21 @@ async function syncMutation(userId: string, mutation: MealMutation): Promise<voi
       confidence: meal.confidence ?? null,
       notes: meal.notes ?? null,
       image_path: meal.imageUri ?? null,
-      components: meal.components ?? [],
-    });
+    };
+    if (!meal.components?.length) {
+      const result = await supabase.from('meals').upsert(summary);
+      if (result.error) throw result.error;
+      return;
+    }
+
+    const result = await supabase.from('meals').upsert({ ...summary, components: meal.components });
+    if ((result.error?.code === 'PGRST204' || result.error?.code === '42703') &&
+        /\bcomponents\b/i.test(result.error.message)) {
+      // Older backends accept the usual meal and its nutrition. The browser retains the breakdown.
+      const fallback = await supabase.from('meals').upsert(summary);
+      if (fallback.error) throw fallback.error;
+      return;
+    }
     if (result.error) throw result.error;
     return;
   }

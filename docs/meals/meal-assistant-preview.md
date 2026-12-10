@@ -47,3 +47,5 @@ The gateway validates the user's Supabase session and accepts the two meal opera
 GitHub Pages hosts the mobile web build. Expo embeds public environment variables in that build, so only the gateway URL belongs there. The gateway authenticates each request. A native Expo build can use the same HTTPS URL. A phone's loopback address points to the phone itself. [GitHub Pages hosting](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) · [Expo environment variables](https://docs.expo.dev/guides/environment-variables/) · [Browser local network access](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Local_network_access)
 
 Without the gateway variable, a Pages build can still test ingredient review, nutrition, recipe ideas and portion logging. With the variable, the AI buttons also appear.
+
+On a backend without the meal provenance migration, the app syncs the meal and its nutrition totals. The ingredient breakdown stays in the browser that saved it.

@@ -151,7 +151,20 @@ export function mergeHydratedMeals(
   );
   localMeals.forEach((meal) => {
     const action = pendingActions.get(meal.id);
-    if (action === 'create' || action === 'update') merged.set(meal.id, meal);
+    if (action === 'create' || action === 'update') {
+      merged.set(meal.id, meal);
+      return;
+    }
+    const remote = merged.get(meal.id);
+    if (remote && remote.components === undefined && meal.components?.length &&
+        remote.notes === meal.notes && remote.servingQuantity === meal.servingQuantity &&
+        remote.servingUnit === meal.servingUnit &&
+        remote.nutrition.calories === meal.nutrition.calories &&
+        remote.nutrition.proteinG === meal.nutrition.proteinG &&
+        remote.nutrition.carbsG === meal.nutrition.carbsG &&
+        remote.nutrition.fatG === meal.nutrition.fatG) {
+      merged.set(meal.id, { ...remote, components: meal.components });
+    }
   });
 
   return [...merged.values()].sort((left, right) => right.consumedAt.localeCompare(left.consumedAt));
