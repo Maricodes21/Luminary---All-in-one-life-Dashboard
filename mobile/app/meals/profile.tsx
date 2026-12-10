@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 
@@ -70,6 +70,7 @@ export default function NutritionProfileScreen() {
   const [dislikes, setDislikes] = useState((current?.dislikedIngredients ?? []).join(', '));
   const [maxPrep, setMaxPrep] = useState(current?.maxPrepMinutes ?? 60);
   const [countryCode, setCountryCode] = useState(current?.countryCode ?? deviceCountry());
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!current) return;
@@ -93,19 +94,16 @@ export default function NutritionProfileScreen() {
       !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth) ||
       Number.isNaN(new Date(`${dateOfBirth}T12:00:00`).getTime())
     ) {
-      Alert.alert('Check your birth date', 'Use YYYY-MM-DD, for example 1994-05-20.');
+      setSaveError('Select your date of birth.');
       return;
     }
     if (!weightKg.valid || !heightCm.valid) {
-      Alert.alert(
-        'Check your measurements',
-        'Enter a weight from 20-500 kg and a height from 80-260 cm.',
-      );
+      setSaveError('Enter a weight from 20 to 500 kg and a height from 80 to 260 cm.');
       return;
     }
     const maxPrepMinutes = maxPrep;
     if (!Number.isFinite(maxPrepMinutes) || maxPrepMinutes < 5 || maxPrepMinutes > 240) {
-      Alert.alert('Check prep time', 'Choose a maximum from 5 to 240 minutes.');
+      setSaveError('Choose a maximum prep time from 5 to 240 minutes.');
       return;
     }
     updateProfile({
@@ -135,6 +133,11 @@ export default function NutritionProfileScreen() {
         </Pressable>
       }
     >
+      {saveError ? (
+        <Text accessibilityRole="alert" style={[type.bodyMd, { color: palette.error }]}>
+          {saveError}
+        </Text>
+      ) : null}
       <View style={styles.intro}>
         <Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>
           Your current weight updates future targets and is added to your private measurement

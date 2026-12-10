@@ -1,5 +1,6 @@
 import { OllamaMealAIProvider, createMealAIConfig } from '../_shared/meals/ai.ts';
 import { PaidBudgetCircuitBreaker } from '../_shared/meals/budget.ts';
+import { CofidFoodProvider } from '../_shared/meals/cofid.ts';
 import {
   DisabledCommercialFoodProvider,
   OpenFoodFactsProvider,
@@ -44,6 +45,7 @@ const handler = createMealsApiHandler({
   authenticate: runtime.authenticate,
   foodProviders: [
     runtime.communityFoodProvider,
+    new CofidFoodProvider(),
     new OpenFoodFactsProvider(),
     new UsdaFoodProvider({ apiKey: env.USDA_API_KEY }),
     new DisabledCommercialFoodProvider(),

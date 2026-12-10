@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { accountStorage } from '@/lib/accountStorage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
@@ -28,6 +28,7 @@ export type ActiveGuidedWorkout = {
   finishedAt?: string;
   loggedAt?: string;
   skippedStepIds: string[];
+  completedExerciseStepIds?: string[];
 };
 
 type GuidedWorkoutState = {
@@ -100,7 +101,7 @@ export const useGuidedWorkoutStore = create<GuidedWorkoutState>()(
         ),
       clearWorkout: () => set({ active: null }),
     }),
-    { name: 'luminary.guided-workout.v1', storage: createJSONStorage(() => AsyncStorage) },
+    { name: 'luminary.guided-workout.v1', skipHydration: true, storage: createJSONStorage(() => accountStorage) },
   ),
 );
 
@@ -128,6 +129,7 @@ function createActiveWorkout(
     activeSince: Date.now(),
     startedAt: new Date().toISOString(),
     skippedStepIds: [],
+    completedExerciseStepIds: [],
   };
 }
 
@@ -195,6 +197,10 @@ function moveStep(
     };
   }
   const nextIndex = active.currentStepIndex + direction;
+  const completedExerciseStepIds =
+    direction === 1 && !skipped && currentStep?.kind === 'exercise'
+      ? Array.from(new Set([...(active.completedExerciseStepIds ?? []), currentStep.id]))
+      : active.completedExerciseStepIds;
   const skippedStepIds = skipped
     ? [
         ...new Set(
@@ -219,6 +225,7 @@ function moveStep(
         activeSince: null,
         finishedAt: new Date().toISOString(),
         skippedStepIds,
+        completedExerciseStepIds,
       },
     };
   }
@@ -238,6 +245,7 @@ function moveStep(
       activeSeconds,
       activeSince: Date.now(),
       skippedStepIds,
+      completedExerciseStepIds,
     },
   };
 }
@@ -248,10 +256,17 @@ function elapsedSince(value: number | null) {
 
 function finishActiveWorkout(state: GuidedWorkoutState): Partial<GuidedWorkoutState> {
   if (!state.active || state.active.status !== 'active') return state;
-  const activeSeconds = (state.active.activeSeconds ?? 0) + elapsedSince(state.active.activeSince ?? null);
+  const active = state.active;
+  const currentStep = active.steps[active.currentStepIndex];
+  if (currentStep?.kind !== 'exercise' ||
+      active.currentSet !== (currentStep.totalSets ?? 1) ||
+      active.steps.slice(active.currentStepIndex + 1).some((step) => step.kind === 'exercise')) {
+    return state;
+  }
+  const activeSeconds = (active.activeSeconds ?? 0) + elapsedSince(active.activeSince ?? null);
   return {
     active: {
-      ...state.active,
+      ...active,
       status: 'finished',
       currentStepIndex: state.active.steps.length,
       currentSet: 1,
@@ -262,6 +277,10 @@ function finishActiveWorkout(state: GuidedWorkoutState): Partial<GuidedWorkoutSt
       activeSeconds,
       activeSince: null,
       finishedAt: new Date().toISOString(),
+      completedExerciseStepIds: Array.from(new Set([
+        ...(active.completedExerciseStepIds ?? []),
+        currentStep.id,
+      ])),
     },
   };
 }

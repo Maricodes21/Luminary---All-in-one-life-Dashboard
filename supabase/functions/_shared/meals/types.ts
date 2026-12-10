@@ -1,8 +1,10 @@
 export const MEALS_ACTIONS = [
   'search-foods',
+  'catalogue-lookup-foods',
   'lookup-barcode',
   'submit-food',
   'analyze-meal-photo',
+  'resolve-meal-photo-ingredients',
   'daily-suggestions',
   'generate-meal-plan',
   'substitute-meal',
@@ -20,7 +22,7 @@ export type MealAIJobType =
   | 'recipe_image'
   | 'grounded_food_retrieval';
 
-export type FoodProviderId = 'open_food_facts' | 'usda' | 'community' | 'commercial';
+export type FoodProviderId = 'open_food_facts' | 'usda' | 'cofid' | 'community' | 'commercial';
 
 export interface FoodServing {
   label?: string;
@@ -45,6 +47,8 @@ export interface FoodSearchResult {
   confidence?: number;
   verificationStatus?: 'verified' | 'sourced_unverified';
   countryRelevance?: string;
+  sourceVersion?: string;
+  nutritionBasis?: 'per_100_g' | 'per_serving' | 'label_serving';
   serving: FoodServing;
 }
 

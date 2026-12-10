@@ -26,6 +26,7 @@ export type MealSource =
   | 'manual'
   | 'curated'
   | 'usda'
+  | 'cofid'
   | 'open_food_facts'
   | 'community'
   | 'commercial'
@@ -54,6 +55,20 @@ export type MealLogRecord = {
   notes?: string;
   imageUri?: string;
   confidence?: number | null;
+  components?: MealLogComponent[];
+};
+
+export type MealLogComponent = {
+  name: string;
+  quantity: number;
+  unit: string;
+  nutrition: NutritionValues;
+  source: MealSource;
+  providerId?: string;
+  sourceUrls?: string[];
+  sourceVersion?: string;
+  nutritionBasis?: 'per_100_g' | 'per_serving' | 'label_serving';
+  gramsPerUnit?: number;
 };
 
 export type DailyNutritionTarget = {
@@ -123,6 +138,8 @@ export type FoodSearchResult = {
   retrievedAt?: string;
   verificationStatus?: 'verified' | 'sourced_unverified';
   countryRelevance?: string;
+  sourceVersion?: string;
+  nutritionBasis?: 'per_100_g' | 'per_serving' | 'label_serving';
   aiAssisted?: boolean;
   interpretedQuery?: string;
 };
@@ -133,6 +150,11 @@ export type MealPhotoAnalysis = {
   status: MealPhotoAnalysisStatus;
   ingredients: string[];
   reason?: string;
+};
+
+export type PhotoIngredientResolution = {
+  ingredient: string;
+  candidates: FoodSearchResult[];
 };
 
 export type RecipeIngredient = {
@@ -150,6 +172,42 @@ export type RecipeStep = {
   cue?: string;
 };
 
+export type RecipeSourcePlatform =
+  | 'tiktok'
+  | 'instagram'
+  | 'pinterest'
+  | 'youtube'
+  | 'web'
+  | 'original';
+
+export type RecipeGoalTag =
+  | 'fat-loss'
+  | 'maintain'
+  | 'muscle-gain'
+  | 'weight-gain'
+  | 'low-calorie'
+  | 'high-calorie'
+  | 'high-protein'
+  | 'low-fat';
+
+export type RecipeNutritionSource = {
+  ingredientId?: string;
+  providerId: string;
+  sourceUrl?: string;
+  sourceVersion?: string;
+  nutritionBasis?: 'per_100_g' | 'per_serving' | 'label_serving';
+  evidenceType?: 'creator_claim' | 'official_composition' | 'calculated';
+};
+
+export type RecipeProvenance = {
+  platform: RecipeSourcePlatform;
+  sourceUrl: string;
+  creator?: string;
+  reviewedAt: string;
+  revision: string;
+  nutritionSources: RecipeNutritionSource[];
+};
+
 export type Recipe = {
   id: string;
   name: string;
@@ -165,6 +223,8 @@ export type Recipe = {
   dietaryTags: string[];
   prepMinutes?: number;
   cookMinutes?: number;
+  provenance?: RecipeProvenance;
+  goalTags?: RecipeGoalTag[];
 };
 
 export type MealPlanEntry = {

@@ -4,7 +4,7 @@
  * A ritual is now an explicit daily session. It can be interrupted, resumed
  * offline, and completed independently of habit completion.
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { accountStorage } from '@/lib/accountStorage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { MoodLabel, MoodSource } from '@/lib/mood';
@@ -145,7 +145,7 @@ export const useRitualStore = create<RitualState>()(
     }),
     {
       name: 'luminary.daily-ritual.v2',
-      storage: createJSONStorage(() => AsyncStorage),
+      skipHydration: true, storage: createJSONStorage(() => accountStorage),
       partialize: (state) => ({
         session: state.session,
         stage: state.stage,

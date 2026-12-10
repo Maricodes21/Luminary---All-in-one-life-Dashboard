@@ -53,7 +53,14 @@ export default function SubmitFoodScreen() {
       <Field label="Food name" value={name} onChangeText={setName} placeholder="Product or food name" />
       <Field label="Brand" value={brand} onChangeText={setBrand} placeholder="Optional" />
       <Field label="Barcode" value={barcode} onChangeText={setBarcode} placeholder="Optional" keyboardType="number-pad" />
-      <View style={styles.row}><View style={styles.flex}><NumberField label="Quantity" value={quantity} onChangeText={setQuantity} min={0.001} max={100000} step={0.25} placeholder="1" /></View><View style={styles.flex}><SelectField label="Unit" value={unit} options={servingUnits} onChange={setUnit} allowCustom /></View></View>
+      <View style={styles.serving}>
+        <View style={styles.quantityColumn}>
+          <NumberField label="Quantity" value={quantity} onChangeText={setQuantity} min={0.001} max={100000} step={0.25} placeholder="1" />
+        </View>
+        <View style={styles.unitColumn}>
+          <SelectField label="Unit" value={unit} options={servingUnits} onChange={setUnit} allowCustom />
+        </View>
+      </View>
       <Field label="Calories" value={calories} onChangeText={setCalories} placeholder="Required" keyboardType="decimal-pad" />
       <View style={styles.row}><View style={styles.flex}><Field label="Protein g" value={protein} onChangeText={setProtein} placeholder="--" keyboardType="decimal-pad" /></View><View style={styles.flex}><Field label="Carbs g" value={carbs} onChangeText={setCarbs} placeholder="--" keyboardType="decimal-pad" /></View><View style={styles.flex}><Field label="Fat g" value={fat} onChangeText={setFat} placeholder="--" keyboardType="decimal-pad" /></View></View>
       <Pressable onPress={submit} disabled={submitting} style={[styles.button, submitting && { opacity: 0.6 }]}><Text style={[type.labelMd, { color: palette.onPrimary }]}>{submitting ? 'Submitting...' : 'Submit for review'}</Text></Pressable>
@@ -67,6 +74,9 @@ const styles = StyleSheet.create({
   field: { gap: spacing.xs },
   input: { minHeight: 50, backgroundColor: palette.surfaceContainer, borderRadius: radii.sm, paddingHorizontal: spacing.md, color: palette.onSurface, fontSize: 16 },
   row: { flexDirection: 'row', gap: spacing.sm },
+  serving: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  quantityColumn: { flexGrow: 2, flexBasis: 180, minWidth: 0 },
+  unitColumn: { flexGrow: 1, flexBasis: 140, minWidth: 0 },
   flex: { flex: 1, minWidth: 0 },
   button: { minHeight: 52, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.primary, borderRadius: radii.sm },
 });

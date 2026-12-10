@@ -41,6 +41,16 @@ import { usePersonalizationStore } from '@/stores/usePersonalizationStore';
 import { loadPersistedReflections } from '@/lib/personalizationPersistence';
 import { useOfflineSync } from '@/hooks/useOfflineSync';
 import { PwaBootstrap } from '@/components/web/PwaBootstrap';
+import type { StoreApi } from 'zustand';
+import { switchAccountStorage } from '@/lib/accountStorage';
+import { useProductionStore } from '@/stores/useProductionStore';
+import { useRitualStore } from '@/stores/useRitualStore';
+import { useGuidedWorkoutStore } from '@/stores/useGuidedWorkoutStore';
+import { useDecisionStore } from '@/stores/useDecisionStore';
+import { useDailySignalsStore } from '@/stores/useDailySignalsStore';
+import { useSignalStore } from '@/stores/useSignalStore';
+import { useCameraReviewStore } from '@/stores/useCameraReviewStore';
+import { useMealDescriptionDraft } from '@/stores/useMealDescriptionDraft';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -52,6 +62,24 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+function privateStore<State>(store: StoreApi<State> & { persist: { rehydrate: () => void | Promise<void> } }) {
+  return {
+    reset: () => store.setState(store.getInitialState(), true),
+    hydrate: () => store.persist.rehydrate(),
+  };
+}
+
+const privateStores = [
+  privateStore(useProductionStore),
+  privateStore(useOnboardingStore),
+  privateStore(useRitualStore),
+  privateStore(useGuidedWorkoutStore),
+  privateStore(useDecisionStore),
+  privateStore(useDailySignalsStore),
+  privateStore(useSignalStore),
+  privateStore(usePersonalizationStore),
+];
 
 export default function RootLayout() {
   const [fontWaitExpired, setFontWaitExpired] = useState(false);
@@ -79,7 +107,7 @@ export default function RootLayout() {
   const router = useRouter();
   const segments = useSegments();
   useMealsBootstrap();
-  useOfflineSync(session?.user.id ?? null);
+  useOfflineSync(authResolving ? null : session?.user.id ?? null);
 
   useEffect(() => {
     const timeout = setTimeout(() => setFontWaitExpired(true), 3000);
@@ -111,13 +139,30 @@ export default function RootLayout() {
       nextSession: Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session'],
     ) {
       if (cancelled) return;
+      const current = useAuthStore.getState();
+      const nextOwner = nextSession?.user.id ?? null;
+      const previousOwner = current.session?.user.id ?? null;
+      if (nextOwner && nextOwner === previousOwner && !current.authResolving &&
+          current.onboardingStatus !== 'unknown') {
+        current.setSession(nextSession);
+        return;
+      }
       const currentResolution = ++resolutionVersion;
       beginSessionResolution(nextSession);
+      if (nextOwner !== previousOwner) {
+        void queryClient.cancelQueries();
+        queryClient.clear();
+        useMealsStore.getState().setActiveUser(null);
+        useCameraReviewStore.getState().clear();
+        useMealDescriptionDraft.getState().clear();
+        void clearMealPhotoCache().catch(() => {});
+      }
+      await switchAccountStorage(nextOwner, privateStores);
+      if (cancelled || currentResolution !== resolutionVersion) return;
+      useOnboardingStore.getState().setHasHydrated(true);
+      useRitualStore.getState().setHasHydrated(true);
 
       if (!nextSession?.user) {
-        useMealsStore.getState().clearPrivateCache();
-        usePersonalizationStore.getState().clearPrivateCache();
-        void clearMealPhotoCache().catch(() => {});
         setAuthSnapshot(null, 'incomplete', null);
         return;
       }
@@ -142,8 +187,12 @@ export default function RootLayout() {
           cachedStatus,
         });
         useMealsStore.getState().setActiveUser(nextSession.user.id);
-        void loadPersistedReflections()
-          .then((reflections) => usePersonalizationStore.getState().hydrateReflections(reflections))
+        void loadPersistedReflections(nextSession.user.id)
+          .then((reflections) => {
+            if (!cancelled && currentResolution === resolutionVersion) {
+              usePersonalizationStore.getState().hydrateReflections(reflections);
+            }
+          })
           .catch((reflectionError) =>
             console.warn('[personalization] Reflection restore failed', reflectionError),
           );
@@ -209,7 +258,7 @@ export default function RootLayout() {
   ]);
 
   // Hold render until fonts + hydration are both done to avoid flash.
-  if (!appReady || !hydrated || !onboardingStoreHydrated) return null;
+  if (!appReady || !hydrated) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: palette.surface }}>
@@ -223,6 +272,7 @@ export default function RootLayout() {
               contentStyle: { backgroundColor: palette.surface },
             }}
           >
+            <Stack.Protected guard={!authResolving && !!session && onboardingStatus === 'complete'}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen
               name="ritual"
@@ -235,6 +285,7 @@ export default function RootLayout() {
             <Stack.Screen name="meals" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="health/workout" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="health/library" options={{ animation: 'slide_from_right' }} />
+            </Stack.Protected>
             <Stack.Screen name="spotify-callback" options={{ animation: 'fade' }} />
             <Stack.Screen name="onboarding" />
             <Stack.Screen name="+not-found" />

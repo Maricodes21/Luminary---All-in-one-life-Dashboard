@@ -22,9 +22,12 @@ function parseServingLabel(value: unknown): Pick<FoodServing, 'label' | 'quantit
   if (typeof value !== 'string' || !value.trim()) {
     return { label: '100 g', quantity: 100, unit: 'g' };
   }
-  const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*([a-zA-Z]+)$/);
+  const label = value.trim();
+  const measured = label.match(/(\d+(?:\.\d+)?)\s*(g|kg|ml|l)\b/i);
+  const counted = label.match(/^(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\b/);
+  const match = measured ?? counted;
   return {
-    label: value.trim(),
+    label,
     quantity: match ? Number(match[1]) : undefined,
     unit: match?.[2]?.toLocaleLowerCase('en'),
   };
@@ -40,12 +43,16 @@ function normalizeOpenFoodFactsProduct(value: unknown): FoodSearchResult | null 
     product.nutriments && typeof product.nutriments === 'object'
       ? (product.nutriments as Record<string, unknown>)
       : {};
-  const hasServingNutrition = [
+  const servingNutrition = [
     nutriments['energy-kcal_serving'],
     nutriments.proteins_serving,
     nutriments.carbohydrates_serving,
     nutriments.fat_serving,
-  ].some((item) => finiteNumber(item) !== undefined);
+  ];
+  const hasServingNutrition =
+    typeof product.serving_size === 'string' &&
+    Boolean(product.serving_size.trim()) &&
+    servingNutrition.every((item) => finiteNumber(item) !== undefined);
   const suffix = hasServingNutrition ? 'serving' : '100g';
   const servingLabel = hasServingNutrition
     ? parseServingLabel(product.serving_size)
@@ -59,6 +66,8 @@ function normalizeOpenFoodFactsProduct(value: unknown): FoodSearchResult | null 
     barcode: code,
     imageUrl: typeof product.image_front_url === 'string' ? product.image_front_url : undefined,
     sourceUrl: `https://world.openfoodfacts.org/product/${encodeURIComponent(code)}`,
+    verificationStatus: 'sourced_unverified',
+    nutritionBasis: hasServingNutrition ? 'label_serving' : 'per_100_g',
     serving: compactServing({
       ...servingLabel,
       calories: finiteNumber(nutriments[`energy-kcal_${suffix}`]),
@@ -146,6 +155,11 @@ function normalizeUsdaFood(value: unknown): FoodSearchResult | null {
     brand: typeof food.brandOwner === 'string' ? food.brandOwner.trim() || undefined : undefined,
     barcode: typeof food.gtinUpc === 'string' ? food.gtinUpc : undefined,
     sourceUrl: `https://fdc.nal.usda.gov/fdc-app.html#/food-details/${fdcId}/nutrients`,
+    retrievedAt: new Date().toISOString(),
+    verificationStatus: 'verified',
+    countryRelevance: 'US',
+    sourceVersion: 'FoodData Central',
+    nutritionBasis: 'per_100_g',
     serving: compactServing({
       label: '100 g',
       quantity: 100,

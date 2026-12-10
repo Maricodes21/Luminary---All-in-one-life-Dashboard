@@ -9,6 +9,7 @@ export const mealSourceSchema = z.enum([
   'manual',
   'curated',
   'usda',
+  'cofid',
   'open_food_facts',
   'community',
   'commercial',
@@ -38,6 +39,21 @@ export const mealLogRecordSchema = z.object({
   notes: z.string().optional(),
   imageUri: z.string().optional(),
   confidence: z.number().min(0).max(1).nullable().optional(),
+  components: z
+    .array(
+      z.object({
+        name: z.string(),
+        quantity: z.number().positive(),
+        unit: z.string(),
+        nutrition: nutritionValuesSchema,
+        source: mealSourceSchema,
+        providerId: z.string().optional(),
+        sourceUrls: z.array(z.string().url()).optional(),
+        sourceVersion: z.string().optional(),
+        nutritionBasis: z.enum(['per_100_g', 'per_serving', 'label_serving']).optional(),
+      }),
+    )
+    .optional(),
 });
 
 export const dailyNutritionTargetSchema = z.object({
@@ -74,6 +90,8 @@ export const foodSearchResultSchema = z
     retrievedAt: z.string().optional(),
     verificationStatus: z.enum(['verified', 'sourced_unverified']).optional(),
     countryRelevance: z.string().optional(),
+    sourceVersion: z.string().optional(),
+    nutritionBasis: z.enum(['per_100_g', 'per_serving', 'label_serving']).optional(),
     aiAssisted: z.boolean().optional(),
     interpretedQuery: z.string().optional(),
   })
@@ -110,6 +128,39 @@ export const recipeSchema = z.object({
   dietaryTags: z.array(z.string()).default([]),
   prepMinutes: z.number().nonnegative().optional(),
   cookMinutes: z.number().nonnegative().optional(),
+  provenance: z
+    .object({
+      platform: z.enum(['tiktok', 'instagram', 'pinterest', 'youtube', 'web', 'original']),
+      sourceUrl: z.string().url(),
+      creator: z.string().optional(),
+      reviewedAt: z.string(),
+      revision: z.string(),
+      nutritionSources: z.array(
+        z.object({
+          ingredientId: z.string().optional(),
+          providerId: z.string(),
+          sourceUrl: z.string().url().optional(),
+          sourceVersion: z.string().optional(),
+          nutritionBasis: z.enum(['per_100_g', 'per_serving', 'label_serving']).optional(),
+          evidenceType: z.enum(['creator_claim', 'official_composition', 'calculated']).optional(),
+        }),
+      ),
+    })
+    .optional(),
+  goalTags: z
+    .array(
+      z.enum([
+        'fat-loss',
+        'maintain',
+        'muscle-gain',
+        'weight-gain',
+        'low-calorie',
+        'high-calorie',
+        'high-protein',
+        'low-fat',
+      ]),
+    )
+    .optional(),
 });
 
 export const mealPlanEntrySchema = z.object({

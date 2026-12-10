@@ -43,7 +43,8 @@ export function routeForAuthState(input: {
     return `/onboarding/${input.resumeStep ?? 'welcome'}`;
   }
 
-  const allowed = input.firstSegment === '(tabs)' || input.firstSegment === 'ritual' || input.firstSegment === 'settings' || input.firstSegment === 'meals' || input.firstSegment === 'habits' || input.firstSegment === 'health';
+  const allowed = input.firstSegment !== undefined &&
+    ['(tabs)', 'ritual', 'settings', 'meals', 'habits', 'health', 'personalization', 'music'].includes(input.firstSegment);
   return allowed ? null : '/(tabs)';
 }
 

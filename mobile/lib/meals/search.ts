@@ -3,19 +3,31 @@ import { supabase } from '../supabase';
 import { foodSearchResultSchema } from './validation';
 import { normalizeGatewayResults, sourceFor } from './searchNormalization';
 import { parseMealPhotoAnalysis, unavailableMealPhotoAnalysis } from './photoAnalysis';
-import type { FoodSearchResult, MealLogRecord, MealPhotoAnalysis } from './types';
+import type {
+  FoodSearchResult,
+  MealLogRecord,
+  MealPhotoAnalysis,
+  PhotoIngredientResolution,
+} from './types';
 import { compactAiConfigured, requestCompactFoodInterpretation } from '../ai/localGateway';
+import { searchOfflineFoodCatalogue } from './offlineCatalogue';
 
-export async function searchFoods(query: string, locale = 'en-ZA', history: MealLogRecord[] = []): Promise<FoodSearchResult[]> {
+export async function searchFoods(
+  query: string,
+  locale = 'en-ZA',
+  history: MealLogRecord[] = [],
+  options: { catalogueOnly?: boolean } = {},
+): Promise<FoodSearchResult[]> {
   const normalized = query.trim().toLowerCase();
-  const local = localFoodResults(normalized);
+  const local = options.catalogueOnly ? searchOfflineFoodCatalogue(normalized) : localFoodResults(normalized);
   const personal = personalFoodResults(normalized, history);
   if (!normalized) return rankAndDedupeFoods('', personal, local).slice(0, 8);
 
   try {
-    const first = await invokeFoodSearch(query.trim(), locale);
+    const first = await invokeFoodSearch(query.trim(), locale, options.catalogueOnly);
     let providerResults = first.results;
     if (
+      !options.catalogueOnly &&
       !hasRelevantFoodResult(providerResults, query) &&
       first.mode !== 'ai' &&
       compactAiConfigured()
@@ -38,9 +50,9 @@ export async function searchFoods(query: string, locale = 'en-ZA', history: Meal
   }
 }
 
-async function invokeFoodSearch(query: string, locale: string) {
+async function invokeFoodSearch(query: string, locale: string, catalogueOnly = false) {
   const { data, error } = await supabase.functions.invoke('meals-api', {
-    body: { action: 'search-foods', input: { query, locale } },
+    body: { action: catalogueOnly ? 'catalogue-lookup-foods' : 'search-foods', input: { query, locale } },
   });
   if (error) throw error;
   const responseData = data?.data ?? data ?? {};
@@ -188,23 +200,61 @@ export function personalFoodResults(query: string, history: MealLogRecord[]): Fo
     const key = canonicalFoodKey(meal.name);
     if (seen.has(key) || (terms.length && !terms.every((term) => key.includes(term)))) return [];
     seen.add(key);
-    return [{
-      id: `recent:${meal.id}`,
-      name: meal.name,
-      source: meal.source,
-      providerId: meal.providerId,
-      imageUri: meal.imageUri,
-      confidence: 1,
-      nutrition: meal.nutrition,
-      servings: [{
-        id: `recent:${meal.id}:serving`,
-        quantity: meal.servingQuantity,
-        unit: meal.servingUnit,
-        label: `${meal.servingQuantity} ${meal.servingUnit}`,
+    return [
+      {
+        id: `recent:${meal.id}`,
+        name: meal.name,
+        source: meal.source,
         providerId: meal.providerId,
+        imageUri: meal.imageUri,
+        confidence: 1,
         nutrition: meal.nutrition,
-      }],
-    }];
+        servings: [
+          {
+            id: `recent:${meal.id}:serving`,
+            quantity: meal.servingQuantity,
+            unit: meal.servingUnit,
+            label: `${meal.servingQuantity} ${meal.servingUnit}`,
+            providerId: meal.providerId,
+            nutrition: meal.nutrition,
+          },
+        ],
+      },
+    ];
+  });
+}
+
+export async function resolveMealPhotoIngredients(
+  ingredients: string[],
+  locale = 'en-ZA',
+): Promise<PhotoIngredientResolution[]> {
+  const terms = ingredients
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 12);
+  if (!terms.length) return [];
+  const { data, error } = await supabase.functions.invoke('meals-api', {
+    body: {
+      action: 'resolve-meal-photo-ingredients',
+      input: { ingredients: terms, locale },
+    },
+  });
+  if (error) throw error;
+  const payload = data?.data ?? data ?? {};
+  if (!Array.isArray(payload.resolutions)) return [];
+  return payload.resolutions.flatMap((value: unknown): PhotoIngredientResolution[] => {
+    if (!value || typeof value !== 'object') return [];
+    const row = value as Record<string, unknown>;
+    if (typeof row.ingredient !== 'string' || !row.ingredient.trim()) return [];
+    const parsed = foodSearchResultSchema
+      .array()
+      .safeParse(normalizeGatewayResults(row.candidates));
+    return [
+      {
+        ingredient: row.ingredient.trim(),
+        candidates: parsed.success ? parsed.data : [],
+      },
+    ];
   });
 }
 
@@ -217,9 +267,18 @@ export function rankAndDedupeFoods(query: string, ...groups: FoodSearchResult[][
     const personal = result.id.startsWith('recent:') ? 700 : 0;
     const exact = name === canonicalFoodKey(query) ? 500 : 0;
     const prefix = query && name.startsWith(canonicalFoodKey(query)) ? 240 : 0;
-    const coverage = terms.length ? terms.filter((term) => name.includes(term)).length / terms.length * 180 : 0;
-    const verified = result.verificationStatus === 'verified' ? 80 : result.source === 'grounded_web' ? -20 : 30;
-    const complete = [result.nutrition?.calories, result.nutrition?.proteinG, result.nutrition?.carbsG, result.nutrition?.fatG].filter((value) => typeof value === 'number').length * 8;
+    const coverage = terms.length
+      ? (terms.filter((term) => name.includes(term)).length / terms.length) * 180
+      : 0;
+    const verified =
+      result.verificationStatus === 'verified' ? 80 : result.source === 'grounded_web' ? -20 : 30;
+    const complete =
+      [
+        result.nutrition?.calories,
+        result.nutrition?.proteinG,
+        result.nutrition?.carbsG,
+        result.nutrition?.fatG,
+      ].filter((value) => typeof value === 'number').length * 8;
     const score = personal + exact + prefix + coverage + verified + complete - index * 0.01;
     const current = unique.get(key);
     if (!current || score > current.score) unique.set(key, { result, score });
@@ -228,9 +287,19 @@ export function rankAndDedupeFoods(query: string, ...groups: FoodSearchResult[][
 }
 
 function searchTerms(query: string) {
-  return canonicalFoodKey(query).split(' ').filter((term) => term.length > 1 && !['and', 'with', 'the'].includes(term));
+  return canonicalFoodKey(query)
+    .split(' ')
+    .filter((term) => term.length > 1 && !['and', 'with', 'the'].includes(term));
 }
 
 function canonicalFoodKey(value: string) {
-  return value.toLocaleLowerCase('en').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\b(chik+en)\b/g, 'chicken').replace(/\b(veggies)\b/g, 'vegetables').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+  return value
+    .toLocaleLowerCase('en')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b(chik+en)\b/g, 'chicken')
+    .replace(/\b(veggies)\b/g, 'vegetables')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
 }

@@ -20,6 +20,7 @@ function pendingMigrationSql() {
     '0007_production_modules.sql',
     '0008_content_sources_profile_money.sql',
     '20260713192430_personalized_meals.sql',
+    '20260921090000_meal_food_provenance.sql',
   ]
     .map((filename) => fs.readFileSync(path.join(migrationsDir, filename), 'utf8').toLowerCase())
     .join('\n');
@@ -30,6 +31,20 @@ test('pending migrations use a UUID default available on hosted Supabase', () =>
 
   assert.doesNotMatch(sql, /\buuid_generate_v4\s*\(/);
   assert.match(sql, /\bgen_random_uuid\s*\(/);
+});
+
+test('meal provenance migration stores source-aware scan components and recipe research metadata', () => {
+  const sql = fs
+    .readFileSync(path.join(migrationsDir, '20260921090000_meal_food_provenance.sql'), 'utf8')
+    .toLowerCase();
+
+  assert.match(sql, /add column if not exists components jsonb/);
+  assert.match(sql, /jsonb_typeof\(components\) = 'array'/);
+  assert.match(sql, /'cofid'/);
+  assert.match(sql, /'grounded_web'/);
+  assert.match(sql, /source_platform/);
+  assert.match(sql, /nutrition_provenance/);
+  assert.match(sql, /source_reviewed_at/);
 });
 
 test('personalized meals migration adds profile and meal history fields', () => {

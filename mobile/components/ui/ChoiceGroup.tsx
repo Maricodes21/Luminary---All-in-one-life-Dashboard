@@ -18,7 +18,8 @@ export function ChoiceGroup<T extends string | number>({ label, value, options, 
               style={[styles.option, selected && styles.optionSelected]}
               accessibilityRole="radio"
               accessibilityLabel={option.label}
-              accessibilityState={{ selected }}
+              aria-checked={selected}
+              accessibilityState={{ checked: selected }}
             >
               <Text style={[type.bodySm, { color: selected ? palette.onPrimary : palette.onSurfaceVariant }]}>{option.label}</Text>
             </Pressable>

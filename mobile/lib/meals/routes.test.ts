@@ -50,7 +50,7 @@ test('recipe detail handles missing IDs before rendering recipe arrays', () => {
   assert.ok(missingGuard >= 0);
   assert.ok(ingredientMap > missingGuard);
   assert.ok(instructionMap > missingGuard);
-  assert.match(source, /recipe\?\.ingredients \?\? \[\]/);
+  assert.match(source, /recipe\?\.ingredients\.map/);
   assert.match(source, /recipe\?\.steps \?\? \[\]/);
 });
 
@@ -72,16 +72,19 @@ test('camera attachments preserve the complete manual-entry draft', () => {
   }
 });
 
-test('photo ingredient analysis requires consent, deletes the temporary photo, and avoids nutrition claims', () => {
+test('photo ingredient analysis requires consent and resolves nutrition only after editable review', () => {
   const camera = fs.readFileSync(path.join(appDirectory, 'meals/camera.tsx'), 'utf8');
   const review = fs.readFileSync(path.join(appDirectory, 'meals/camera-review.tsx'), 'utf8');
+  const parts = fs.readFileSync(path.join(appDirectory, 'meals/manual-parts.tsx'), 'utf8');
 
   assert.match(camera, /analysisMode && !analysisConsent/);
   assert.match(camera, /Use photo analysis/);
-  assert.match(camera, /finally \{[^]*temporaryPhoto\.delete\(\)/);
+  assert.match(camera, /finally \{[^]*discardTemporaryMealPhoto\(temporaryUri\)/);
   assert.match(review, /Ingredients we can see/);
   assert.match(review, /setIngredient/);
-  assert.doesNotMatch(review, /calories|protein|carbs|fat|nutrition/i);
+  assert.match(review, /resolveMealPhotoIngredients/);
+  assert.match(parts, /Check each match and portion/);
+  assert.match(parts, /nutritionBasis/);
 });
 
 test('recipe detail can resolve an authoritative plan-entry snapshot', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 
@@ -61,6 +61,7 @@ export default function ManualMealScreen() {
   );
   const imageUri = existing?.imageUri ?? params.imageUri;
   const [imageFailed, setImageFailed] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => setImageFailed(false), [imageUri]);
 
@@ -86,22 +87,20 @@ export default function ManualMealScreen() {
       parseOptionalNonnegative(carbs),
       parseOptionalNonnegative(fat),
     ];
-    if (!name.trim() || !calorieValue.valid) {
-      Alert.alert(
-        'Name and calories are required',
-        'Macros can stay blank when you do not know them.',
-      );
+    if (!name.trim()) {
+      setSaveError('Enter a food or meal name.');
+      return;
+    }
+    if (!calorieValue.valid) {
+      setSaveError('Enter calories as a number between 0 and 100,000.');
       return;
     }
     if (!quantityValue.valid || !unit.trim()) {
-      Alert.alert('Check the serving', 'Add a positive quantity and serving unit.');
+      setSaveError('Enter a positive quantity and choose a unit.');
       return;
     }
     if (macros.some((macro) => !macro.valid)) {
-      Alert.alert(
-        'Check the macros',
-        'Macro values must be zero or greater, or left blank when unknown.',
-      );
+      setSaveError('Enter macros as zero or greater. Leave any unknown value blank.');
       return;
     }
     const now = new Date();
@@ -143,22 +142,52 @@ export default function ManualMealScreen() {
       title={existing ? 'Edit meal' : 'Manual entry'}
       subtitle="Add as much detail as you know"
       action={
-        <Pressable onPress={save} style={styles.save}>
+        <Pressable onPress={save} style={styles.save} accessibilityRole="button">
           <Text style={[type.labelSm, { color: palette.onPrimary }]}>Save</Text>
         </Pressable>
       }
     >
+      {saveError ? (
+        <Text accessibilityRole="alert" style={[type.bodyMd, { color: palette.error }]}>
+          {saveError}
+        </Text>
+      ) : null}
       {!existing ? (
-        <Pressable onPress={() => router.push('/meals/describe')} style={styles.partsButton} accessibilityRole="button" accessibilityLabel="Describe a meal">
-          <View style={styles.partsIcon}><Icon name="sparkles" size={20} color={palette.primary} /></View>
-          <View style={styles.partsCopy}><Text style={[type.titleMd, { color: palette.onSurface }]}>Describe meal</Text><Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>Type it naturally, then review the foods, amounts, and nutrition before saving.</Text></View>
+        <Pressable
+          onPress={() => router.push('/meals/describe')}
+          style={styles.partsButton}
+          accessibilityRole="button"
+          accessibilityLabel="Describe a meal"
+        >
+          <View style={styles.partsIcon}>
+            <Icon name="sparkles" size={20} color={palette.primary} />
+          </View>
+          <View style={styles.partsCopy}>
+            <Text style={[type.titleMd, { color: palette.onSurface }]}>Describe meal</Text>
+            <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
+              Type it naturally, then review the foods, amounts, and nutrition before saving.
+            </Text>
+          </View>
           <Icon name="back" size={18} color={palette.primary} />
         </Pressable>
       ) : null}
       {!existing ? (
-        <Pressable onPress={() => router.push('/meals/manual-parts')} style={styles.partsButton} accessibilityRole="button" accessibilityLabel="Build meal from ingredients">
-          <View style={styles.partsIcon}><Icon name="meals" size={20} color={palette.primary} /></View>
-          <View style={styles.partsCopy}><Text style={[type.titleMd, { color: palette.onSurface }]}>Build from ingredients</Text><Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>Add rice, chicken, broccoli, and each measured part. Luminary calculates the combined total.</Text></View>
+        <Pressable
+          onPress={() => router.push('/meals/manual-parts')}
+          style={styles.partsButton}
+          accessibilityRole="button"
+          accessibilityLabel="Build meal from ingredients"
+        >
+          <View style={styles.partsIcon}>
+            <Icon name="meals" size={20} color={palette.primary} />
+          </View>
+          <View style={styles.partsCopy}>
+            <Text style={[type.titleMd, { color: palette.onSurface }]}>Build from ingredients</Text>
+            <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
+              Add rice, chicken, broccoli, and each measured part. Luminary calculates the combined
+              total.
+            </Text>
+          </View>
           <Icon name="back" size={18} color={palette.primary} />
         </Pressable>
       ) : null}
@@ -211,7 +240,7 @@ export default function ManualMealScreen() {
         ))}
       </View>
       <View style={styles.twoColumns}>
-        <View style={styles.flex}>
+        <View style={styles.quantityColumn}>
           <NumberField
             label="Quantity"
             value={quantity}
@@ -222,7 +251,7 @@ export default function ManualMealScreen() {
             placeholder="1"
           />
         </View>
-        <View style={styles.flex}>
+        <View style={styles.unitColumn}>
           <SelectField
             label="Unit"
             value={unit}
@@ -339,6 +368,7 @@ function isMealSource(value?: string): value is MealSource {
     value === 'manual' ||
     value === 'curated' ||
     value === 'usda' ||
+    value === 'cofid' ||
     value === 'open_food_facts' ||
     value === 'community' ||
     value === 'commercial' ||
@@ -394,7 +424,9 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surfaceContainer,
   },
   active: { backgroundColor: palette.primary },
-  twoColumns: { flexDirection: 'row', gap: spacing.sm },
+  twoColumns: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  quantityColumn: { flexGrow: 2, flexBasis: 180, minWidth: 0 },
+  unitColumn: { flexGrow: 1, flexBasis: 140, minWidth: 0 },
   threeColumns: { flexDirection: 'row', gap: spacing.xs },
   flex: { flex: 1, minWidth: 0 },
   cameraButton: {
@@ -413,7 +445,22 @@ const styles = StyleSheet.create({
     borderRadius: radii.sm,
     backgroundColor: palette.surfaceContainerHigh,
   },
-  partsButton: { minHeight: 78, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radii.md, backgroundColor: palette.primaryContainer },
-  partsIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm, backgroundColor: palette.surfaceContainerHigh },
+  partsButton: {
+    minHeight: 78,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: palette.primaryContainer,
+  },
+  partsIcon: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.sm,
+    backgroundColor: palette.surfaceContainerHigh,
+  },
   partsCopy: { flex: 1, gap: spacing.xs },
 });

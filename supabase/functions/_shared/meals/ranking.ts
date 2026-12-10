@@ -1,11 +1,12 @@
 import type { FoodSearchResult } from './types.ts';
 
 const PROVIDER_WEIGHT: Record<string, number> = {
-  open_food_facts: 40,
-  community: 50,
-  usda: 20,
-  commercial: 0,
-  grounded_web: 35,
+  community: 35,
+  cofid: 30,
+  usda: 30,
+  commercial: 25,
+  open_food_facts: 20,
+  grounded_web: 0,
 };
 
 function normalized(value: string): string {
@@ -35,10 +36,22 @@ function queryScore(result: FoodSearchResult, query: string): number {
   return Math.round((matches / tokens.size) * 200);
 }
 
+function evidenceScore(result: FoodSearchResult): number {
+  if (result.verificationStatus === 'verified') return 50;
+  if (result.verificationStatus === 'sourced_unverified') return -10;
+  return 0;
+}
+
+function localeScore(result: FoodSearchResult, locale?: string): number {
+  const country = locale?.split('-')[1]?.toLocaleUpperCase('en');
+  return country && result.countryRelevance?.toLocaleUpperCase('en') === country ? 35 : 0;
+}
+
 export function rankFoodResults(
   results: readonly FoodSearchResult[],
   query: string,
   preferredProviderIds: ReadonlySet<string> = new Set(),
+  locale?: string,
 ): FoodSearchResult[] {
   const unique = new Map<string, FoodSearchResult>();
   for (const result of results) {
@@ -49,11 +62,15 @@ export function rankFoodResults(
     const leftScore =
       queryScore(left, query) +
       (PROVIDER_WEIGHT[left.provider] ?? 10) +
+      evidenceScore(left) +
+      localeScore(left, locale) +
       nutritionCompleteness(left) +
       (preferredProviderIds.has(left.providerId) ? 50 : 0);
     const rightScore =
       queryScore(right, query) +
       (PROVIDER_WEIGHT[right.provider] ?? 10) +
+      evidenceScore(right) +
+      localeScore(right, locale) +
       nutritionCompleteness(right) +
       (preferredProviderIds.has(right.providerId) ? 50 : 0);
 

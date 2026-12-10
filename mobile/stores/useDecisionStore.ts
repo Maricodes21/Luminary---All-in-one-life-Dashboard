@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { accountStorage } from '@/lib/accountStorage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { DecisionDomain, DecisionOutcome } from '@/lib/dailyDecisionSystem';
@@ -23,4 +23,4 @@ export const useDecisionStore = create<DecisionState>()(persist((set) => ({
   record: (event) => set((state) => ({
     events: [...state.events.slice(-199), { ...event, id: `decision_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, occurredAt: new Date().toISOString() }],
   })),
-}), { name: 'luminary.daily-decisions.v1', storage: createJSONStorage(() => AsyncStorage) }));
+}), { name: 'luminary.daily-decisions.v1', skipHydration: true, storage: createJSONStorage(() => accountStorage) }));

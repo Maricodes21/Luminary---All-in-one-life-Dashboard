@@ -23,7 +23,9 @@ export function buildShoppingList(plan: MealPlan): ShoppingItem[] {
       const key = `${normalizeIngredient(name)}:${unit}`;
       const current = consolidated.get(key);
       const quantity =
-        Math.max(0, ingredient.quantity ?? 0) * Math.max(1, entry.servingQuantity || 1);
+        Math.max(0, ingredient.quantity ?? 0) *
+        Math.max(0, entry.servingQuantity || 1) /
+        Math.max(1, recipe.servings);
       if (current) {
         current.quantity = round(current.quantity + quantity);
         current.mealCount += 1;

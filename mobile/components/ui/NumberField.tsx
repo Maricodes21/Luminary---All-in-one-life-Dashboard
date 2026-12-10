@@ -53,7 +53,7 @@ const styles = StyleSheet.create({
   root: { gap: spacing.xs },
   label: { color: palette.onSurfaceVariant },
   row: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  input: { flex: 1, minHeight: 48, paddingHorizontal: spacing.md, borderWidth: 1, borderColor: palette.outlineVariant, borderRadius: radii.sm, color: palette.onSurface, backgroundColor: palette.surfaceContainerLow },
+  input: { flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: spacing.sm, borderWidth: 1, borderColor: palette.outlineVariant, borderRadius: radii.sm, color: palette.onSurface, backgroundColor: palette.surfaceContainerLow },
   unit: { color: palette.onSurfaceVariant, minWidth: 28 },
   stepButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm, backgroundColor: palette.surfaceContainerHigh },
   stepSymbol: { color: palette.primary, lineHeight: 22 },

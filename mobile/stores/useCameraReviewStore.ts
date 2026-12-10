@@ -1,18 +1,21 @@
 import { create } from 'zustand';
 
-import type { MealPhotoAnalysis } from '@/lib/meals/types';
+import type { MealPhotoAnalysis, PhotoIngredientResolution } from '@/lib/meals/types';
 
 type CameraReviewState = {
   analysis: MealPhotoAnalysis | null;
+  resolutions: PhotoIngredientResolution[];
   setAnalysis: (analysis: MealPhotoAnalysis) => void;
   setIngredient: (index: number, ingredient: string) => void;
   addIngredient: () => void;
   removeIngredient: (index: number) => void;
+  setResolutions: (resolutions: PhotoIngredientResolution[]) => void;
   clear: () => void;
 };
 
 export const useCameraReviewStore = create<CameraReviewState>((set) => ({
   analysis: null,
+  resolutions: [],
   setAnalysis: (analysis) => set({ analysis }),
   setIngredient: (index, ingredient) =>
     set((state) =>
@@ -44,5 +47,6 @@ export const useCameraReviewStore = create<CameraReviewState>((set) => ({
           }
         : state,
     ),
-  clear: () => set({ analysis: null }),
+  setResolutions: (resolutions) => set({ resolutions }),
+  clear: () => set({ analysis: null, resolutions: [] }),
 }));

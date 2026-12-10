@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { accountStorage } from '@/lib/accountStorage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { ListeningTag } from '@/lib/spotifyRecap';
@@ -19,7 +19,7 @@ export const useDailySignalsStore = create<DailySignalsState>()(
     }),
     {
       name: 'luminary.daily-signals',
-      storage: createJSONStorage(() => AsyncStorage),
+      skipHydration: true, storage: createJSONStorage(() => accountStorage),
     },
   ),
 );

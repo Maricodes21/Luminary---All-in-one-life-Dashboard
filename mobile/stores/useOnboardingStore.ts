@@ -9,7 +9,7 @@
 
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { accountStorage } from '@/lib/accountStorage';
 import { z } from 'zod';
 import type { OnboardingStep } from '@/lib/authRouting';
 import { supabase } from '@/lib/supabase';
@@ -168,7 +168,7 @@ export const useOnboardingStore = create<OnboardingStore>()(persist((set, get) =
   },
 }), {
   name: 'luminary.onboarding.draft.v1',
-  storage: createJSONStorage(() => AsyncStorage),
+  skipHydration: true, storage: createJSONStorage(() => accountStorage),
   partialize: (state) => ({
     displayName: state.displayName,
     pronouns: state.pronouns,

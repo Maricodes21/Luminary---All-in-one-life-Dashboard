@@ -34,3 +34,19 @@ test('shopping list consolidates matching ingredient quantities', () => {
   assert.equal(list[0]?.quantity, 200);
   assert.equal(list[0]?.mealCount, 2);
 });
+
+test('shopping list scales a multi-serving recipe to the planned portion', () => {
+  const plan: MealPlan = {
+    id: 'scaled', weekOf: '2026-08-10', title: 'Scaled week', createdAt: '',
+    entries: [{
+      id: 'portion', localDate: '2026-08-10', mealType: 'dinner', name: 'Rice bowl',
+      source: 'curated', servingQuantity: 1.5, servingUnit: 'serving',
+      recipeSnapshot: {
+        id: 'recipe_rice_bowl', name: 'Rice bowl', source: 'curated', servings: 2,
+        ingredients: [{ id: 'rice', name: 'Cooked rice', quantity: 200, unit: 'g' }],
+        steps: [], substitutions: [], dietaryTags: [],
+      },
+    }],
+  };
+  assert.equal(buildShoppingList(plan)[0]?.quantity, 150);
+});

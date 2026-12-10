@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
@@ -5,6 +6,7 @@ import { palette, radii, spacing, type } from '@luminary/design-system';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { Icon } from '@/components/ui/Icon';
 import { normalizeVisibleIngredients } from '@/lib/meals/photoAnalysis';
+import { resolveMealPhotoIngredients } from '@/lib/meals/search';
 import type { MealPhotoAnalysisStatus } from '@/lib/meals/types';
 import { useCameraReviewStore } from '@/stores/useCameraReviewStore';
 
@@ -37,17 +39,29 @@ export default function CameraReviewScreen() {
   const addIngredient = useCameraReviewStore((state) => state.addIngredient);
   const removeIngredient = useCameraReviewStore((state) => state.removeIngredient);
   const clear = useCameraReviewStore((state) => state.clear);
+  const setResolutions = useCameraReviewStore((state) => state.setResolutions);
+  const [resolving, setResolving] = useState(false);
 
   const ingredients = normalizeVisibleIngredients(analysis?.ingredients ?? []);
   const status = analysis?.status ?? 'unavailable';
 
-  const useIngredients = () => {
+  const useIngredients = async () => {
     if (!ingredients.length) return;
-    clear();
-    router.replace({
-      pathname: '/meals/manual',
-      params: { notes: `Visible ingredients: ${ingredients.join(', ')}` },
-    });
+    setResolving(true);
+    try {
+      const resolutions = await resolveMealPhotoIngredients(ingredients, deviceLocale());
+      setResolutions(resolutions);
+      router.replace({ pathname: '/meals/manual-parts', params: { fromScan: '1' } });
+    } catch (error) {
+      console.warn(
+        '[meals] Ingredient nutrition matching unavailable',
+        error instanceof Error ? error.message : error,
+      );
+      setResolutions(ingredients.map((ingredient) => ({ ingredient, candidates: [] })));
+      router.replace({ pathname: '/meals/manual-parts', params: { fromScan: '1' } });
+    } finally {
+      setResolving(false);
+    }
   };
 
   const retry = () => {
@@ -131,12 +145,14 @@ export default function CameraReviewScreen() {
 
       <Pressable
         onPress={useIngredients}
-        disabled={!ingredients.length}
-        style={[styles.primaryButton, !ingredients.length && styles.disabled]}
+        disabled={!ingredients.length || resolving}
+        style={[styles.primaryButton, (!ingredients.length || resolving) && styles.disabled]}
         accessibilityRole="button"
-        accessibilityState={{ disabled: !ingredients.length }}
+        accessibilityState={{ disabled: !ingredients.length || resolving, busy: resolving }}
       >
-        <Text style={[type.labelMd, { color: palette.onPrimary }]}>Use these ingredients</Text>
+        <Text style={[type.labelMd, { color: palette.onPrimary }]}>
+          {resolving ? 'Matching nutrition…' : 'Review portions and nutrition'}
+        </Text>
       </Pressable>
       <Pressable onPress={openManual} style={styles.secondaryButton} accessibilityRole="button">
         <Text style={[type.labelMd, { color: palette.primary }]}>Continue without suggestions</Text>
@@ -212,3 +228,11 @@ const styles = StyleSheet.create({
   recovery: { alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md },
   centeredCopy: { color: palette.onSurfaceVariant, textAlign: 'center' },
 });
+
+function deviceLocale() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().locale || 'en-ZA';
+  } catch {
+    return 'en-ZA';
+  }
+}

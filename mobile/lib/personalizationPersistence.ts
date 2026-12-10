@@ -18,10 +18,10 @@ function payloadFor(reflection: NightlyReflection, userId: string) {
   };
 }
 
-export async function persistReflection(reflection: NightlyReflection) {
+export async function persistReflection(reflection: NightlyReflection, expectedOwner: string) {
   const { data } = await supabase.auth.getUser();
-  if (!data.user?.id) return;
-  const payload = payloadFor(reflection, data.user.id);
+  if (data.user?.id !== expectedOwner) return;
+  const payload = payloadFor(reflection, expectedOwner);
   const { error } = await supabase.from('ai_reflections').upsert(payload);
   if (!error) return;
   await enqueue({
@@ -50,12 +50,13 @@ export async function removePersistedReflection(reflection: NightlyReflection) {
   });
 }
 
-export async function loadPersistedReflections(): Promise<NightlyReflection[]> {
+export async function loadPersistedReflections(userId: string): Promise<NightlyReflection[]> {
   const { data, error } = await supabase
     .from('ai_reflections')
     .select(
       'id,local_date,generated_at,model,theme,reflection,question,evidence_categories,confidence,status',
     )
+    .eq('user_id', userId)
     .order('local_date', { ascending: false })
     .limit(90);
   if (error) throw error;

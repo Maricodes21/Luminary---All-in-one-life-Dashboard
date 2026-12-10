@@ -12,15 +12,14 @@ import { Card } from '@/components/ui/Card';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { SectionLabel } from '@/components/ui/SectionLabel';
 import { localDateKey, mealWindowFor } from '@/lib/meals/dates';
-import { rankDailySuggestionCandidates } from '@/lib/meals/aiRecommendationGateway';
 import { recipeCatalog } from '@/lib/meals/catalog';
-import { recommendForNow } from '@/lib/meals/recommendations';
+import { planDayMeetsTarget, planDayTotals, recommendForNow } from '@/lib/meals/recommendations';
 import { recipeImageUri } from '@/lib/meals/recipeImages';
-import { makeUuid } from '@/lib/meals/state';
 import { calculateMealTotals, calculateRemaining } from '@/lib/meals/totals';
-import type { MealLogRecord, MealPlan, MealPlanEntry } from '@/lib/meals/types';
+import type { DailyNutritionTarget, MealLogRecord, MealPlan, MealPlanEntry } from '@/lib/meals/types';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
-import { buildDailyDecisionContext, planContainsDate } from '@/lib/dailyDecisionSystem';
+import { buildDailyDecisionContext } from '@/lib/dailyDecisionSystem';
+import { currentMealPlan } from '@/lib/meals/planPresentation';
 import { useDecisionStore } from '@/stores/useDecisionStore';
 
 export default function MealsScreen() {
@@ -33,7 +32,6 @@ export default function MealsScreen() {
   const user = useMealsStore(activeMealsUser);
   const ensureTarget = useMealsStore((state) => state.ensureTarget);
   const deleteMeal = useMealsStore((state) => state.deleteMeal);
-  const addMeal = useMealsStore((state) => state.addMeal);
   const undoMealDeletion = useMealsStore((state) => state.undoMealDeletion);
   const dismissMealDeletion = useMealsStore((state) => state.dismissMealDeletion);
   const deletePlanDay = useMealsStore((state) => state.deletePlanDay);
@@ -62,12 +60,9 @@ export default function MealsScreen() {
   const totals = useMemo(() => calculateMealTotals(todayMeals), [todayMeals]);
   const target = user?.targets[today] ?? null;
   const remaining = target ? calculateRemaining(target, totals) : null;
-  const plan = user?.plans[0] ?? null;
+  const plan = currentMealPlan(user?.plans ?? [], today);
   const planDates = useMemo(() => (plan ? weekDates(plan.weekOf) : []), [plan]);
-  const planIsCurrent = !!plan && planContainsDate(plan.weekOf, today);
-  const planIsAligned = !plan || !target || planMeetsDailyTargets(plan, target.calories, target.proteinG);
-  const planIsUsable = planIsCurrent && planIsAligned;
-  const dates = useMemo(() => (planIsUsable ? planDates : []), [planDates, planIsUsable]);
+  const dates = planDates;
   const profileStale = user?.profile
     ? Date.now() - new Date(user.profile.updatedAt).getTime() > 30 * 24 * 60 * 60 * 1000
     : false;
@@ -135,7 +130,7 @@ export default function MealsScreen() {
             profileStale={profileStale && !staleDismissed}
             onDismissStale={() => setStaleDismissed(true)}
             onEditMeal={(meal) =>
-              router.push({ pathname: '/meals/manual', params: { id: meal.id } })
+              router.push({ pathname: meal.components?.length ? '/meals/manual-parts' : '/meals/manual', params: { id: meal.id } })
             }
             onDeleteMeal={confirmMealDelete}
             onOpenSearch={() => router.push('/meals/search')}
@@ -144,34 +139,21 @@ export default function MealsScreen() {
               router.push({ pathname: '/meals/camera', params: { mode: 'barcode' } })
             }
             onOpenManual={() => router.push('/meals/manual')}
+            onDescribeMeal={() => router.push('/meals/describe')}
+            onOpenIdeas={() => router.push('/meals/ideas')}
             onOpenProfile={() => router.push('/meals/profile')}
             onOpenRecipe={(recipeId) =>
               router.push({ pathname: '/meals/recipe', params: { id: recipeId } })
             }
-            onLogRecipe={(recipeId) => {
-              const recipe = recipeCatalog.find((item) => item.id === recipeId);
-              if (!recipe) return;
-              const now = new Date();
-              addMeal({
-                id: makeUuid(),
-                name: recipe.name,
-                localDate: localDateKey(now),
-                consumedAt: now.toISOString(),
-                timezone: currentTimezone(),
-                mealType: mealWindowFor(now),
-                servingQuantity: 1,
-                servingUnit: 'serving',
-                nutrition: recipe.nutrition,
-                source: 'curated',
-                providerId: recipe.providerId,
-                imageUri: recipeImageUri(recipe),
-              });
-            }}
+            onReviewRecipe={(recipeId, entryId) =>
+              router.push({ pathname: '/meals/recipe', params: { id: recipeId, suggestion: '1', ...(entryId ? { entryId } : {}) } })
+            }
           />
         ) : (
           <PlanMode
-            plan={planIsUsable ? plan : null}
-            hasExpiredPlan={!!plan && !planIsUsable}
+            plan={plan}
+            target={user?.targets[selectedDate] ?? target}
+            hasExpiredPlan={!!user?.plans.length && !plan}
             selectedDate={selectedDate}
             dates={dates}
             onSelectDate={setSelectedDate}
@@ -246,9 +228,11 @@ function TodayMode({
   onOpenCamera,
   onOpenBarcode,
   onOpenManual,
+  onDescribeMeal,
+  onOpenIdeas,
   onOpenProfile,
   onOpenRecipe,
-  onLogRecipe,
+  onReviewRecipe,
 }: {
   user: ReturnType<typeof activeMealsUser>;
   meals: MealLogRecord[];
@@ -263,9 +247,11 @@ function TodayMode({
   onOpenCamera: () => void;
   onOpenBarcode: () => void;
   onOpenManual: () => void;
+  onDescribeMeal: () => void;
+  onOpenIdeas: () => void;
   onOpenProfile: () => void;
   onOpenRecipe: (recipeId: string) => void;
-  onLogRecipe: (recipeId: string) => void;
+  onReviewRecipe: (recipeId: string, entryId?: string) => void;
 }) {
   return (
     <>
@@ -324,12 +310,25 @@ function TodayMode({
         remainingCalories={remainingCalories}
         meals={meals}
         onOpenRecipe={onOpenRecipe}
-        onLogRecipe={onLogRecipe}
+        onReviewRecipe={onReviewRecipe}
       />
 
       <View style={styles.section}>
         <Text style={[type.headlineMd, { color: palette.onSurface }]}>Log a meal</Text>
-        <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>Enter what you ate. Search, camera, and barcode are available when they save time.</Text>
+        <Pressable onPress={onDescribeMeal} style={styles.mealEntryLink} accessibilityRole="button">
+          <Icon name="edit" size={20} color={palette.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={[type.titleMd, { color: palette.onSurface }]}>Describe a meal</Text>
+            <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>Review each ingredient and adjust the portion.</Text>
+          </View>
+        </Pressable>
+        <Pressable onPress={onOpenIdeas} style={styles.mealEntryLink} accessibilityRole="button">
+          <Icon name="sparkles" size={20} color={palette.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={[type.titleMd, { color: palette.onSurface }]}>Recipe ideas</Text>
+            <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>Find recipes for your preferences, time and ingredients.</Text>
+          </View>
+        </Pressable>
         <View style={styles.actionsRow}>
           <MealAction icon="edit" label="Enter meal" onPress={onOpenManual} />
           <MealAction icon="search" label="Search" onPress={onOpenSearch} />
@@ -376,18 +375,17 @@ function SmartSuggestion({
   remainingCalories,
   meals,
   onOpenRecipe,
-  onLogRecipe,
+  onReviewRecipe,
 }: {
   user: ReturnType<typeof activeMealsUser>;
   target: NonNullable<ReturnType<typeof activeMealsUser>>['targets'][string] | null;
   remainingCalories: number | null;
   meals: MealLogRecord[];
   onOpenRecipe: (recipeId: string) => void;
-  onLogRecipe: (recipeId: string) => void;
+  onReviewRecipe: (recipeId: string, entryId?: string) => void;
 }) {
   const recordFeedback = useMealsStore((state) => state.recordSuggestionFeedback);
   const recordDecision = useDecisionStore((state) => state.record);
-  const [rankedIds, setRankedIds] = useState<string[]>([]);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [suggestionCursor, setSuggestionCursor] = useState(0);
   const profile = user?.profile ?? null;
@@ -432,22 +430,6 @@ function SmartSuggestion({
   );
   const candidateKey = recommendation?.candidates.map((recipe) => recipe.id).join('|') ?? '';
   useEffect(() => {
-    if (!recommendation || !target || !profile || remainingCalories == null) return;
-    let cancelled = false;
-    void rankDailySuggestionCandidates(recommendation.candidates, {
-      remainingCalories,
-      targetProteinG: target.proteinG,
-      loggedMealTypes: meals.map((meal) => meal.mealType),
-      recentRecipeIds,
-      maxPrepMinutes: profile.maxPrepMinutes,
-    }).then((ranked) => {
-      if (!cancelled) setRankedIds(ranked.map((recipe) => recipe.id));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [candidateKey, meals, profile, recentRecipeIds, recommendation, remainingCalories, target]);
-  useEffect(() => {
     setSuggestionCursor(0);
     setDismissedIds([]);
   }, [candidateKey]);
@@ -464,13 +446,13 @@ function SmartSuggestion({
           imageUri={plannedNow.imageUri ?? recipeImageUri(plannedRecipe)}
           nutrition={plannedNow.nutrition}
           detail={`${plannedRecipe.prepMinutes + plannedRecipe.cookMinutes} min / ${plannedNow.mealType}`}
-          onPress={() => onOpenRecipe(plannedRecipe.id)}
+          onPress={() => onReviewRecipe(plannedRecipe.id, plannedNow.id)}
           actions={[
             {
               icon: 'plus',
-              label: `Log ${plannedNow.name}`,
+              label: `Review portion for ${plannedNow.name}`,
               tone: 'primary',
-              onPress: () => onLogRecipe(plannedRecipe.id),
+              onPress: () => onReviewRecipe(plannedRecipe.id, plannedNow.id),
             },
           ]}
         />
@@ -478,14 +460,7 @@ function SmartSuggestion({
     );
   }
   if (!recommendation?.primary) return null;
-  const ranked = rankedIds
-    .map((id) => recommendation.candidates.find((recipe) => recipe.id === id))
-    .filter((recipe): recipe is (typeof recipeCatalog)[number] => !!recipe);
-  const available = [...ranked, ...recommendation.candidates].filter(
-    (recipe, index, recipes) =>
-      recipes.findIndex((item) => item.id === recipe.id) === index &&
-      !dismissedIds.includes(recipe.id),
-  );
+  const available = recommendation.candidates.filter((recipe) => !dismissedIds.includes(recipe.id));
   const primary = available.length ? available[suggestionCursor % available.length] : null;
   if (!primary) return null;
   const includeSnack = shouldIncludeSnack(now, currentMealType, meals, remainingCalories);
@@ -497,6 +472,7 @@ function SmartSuggestion({
       ? [recommendation.snack]
       : []),
   ];
+  const { rationale: decisionReason } = recommendation;
   return (
     <View style={styles.suggestionBlock}>
       <View style={styles.suggestion}>
@@ -504,7 +480,6 @@ function SmartSuggestion({
           <SectionLabel>Suggested for right now</SectionLabel>
         </View>
       </View>
-      <Text style={[type.bodySm, { color: palette.onSurfaceVariant, paddingHorizontal: spacing.sm }]}>{recommendation.rationale}</Text>
       {suggested.map((recipe) => (
         <DynamicMealCard
           key={recipe.id}
@@ -523,7 +498,7 @@ function SmartSuggestion({
                 setDismissedIds((current) => [...current, recipe.id]);
                 setSuggestionCursor(0);
                 recordFeedback(recipe.id, 'dismissed', { mealType: recipe.mealType });
-                recordDecision({ domain: 'meals', action: 'suggestion', outcome: 'dismissed', reason: recommendation.rationale, localDate: today });
+                recordDecision({ domain: 'meals', action: 'suggestion', outcome: 'dismissed', reason: decisionReason, localDate: today });
               },
             },
             {
@@ -533,14 +508,9 @@ function SmartSuggestion({
             },
             {
               icon: 'plus',
-              label: `Log ${recipe.name}`,
+              label: `Review portion for ${recipe.name}`,
               tone: 'primary',
-              onPress: () => {
-                setDismissedIds((current) => [...current, recipe.id]);
-                recordFeedback(recipe.id, 'accepted', { mealType: recipe.mealType });
-                recordDecision({ domain: 'meals', action: 'suggestion', outcome: 'accepted', reason: recommendation.rationale, localDate: today });
-                onLogRecipe(recipe.id);
-              },
+              onPress: () => onReviewRecipe(recipe.id),
             },
           ]}
         />
@@ -551,6 +521,7 @@ function SmartSuggestion({
 
 function PlanMode({
   plan,
+  target,
   hasExpiredPlan,
   selectedDate,
   dates,
@@ -564,6 +535,7 @@ function PlanMode({
   onDeletePlan,
 }: {
   plan: MealPlan | null;
+  target: DailyNutritionTarget | null;
   hasExpiredPlan: boolean;
   selectedDate: string;
   dates: string[];
@@ -577,6 +549,7 @@ function PlanMode({
   onDeletePlan: () => void;
 }) {
   const entries = plan?.entries.filter((entry) => entry.localDate === selectedDate) ?? [];
+  const plannedTotals = planDayTotals(entries);
   return (
     <>
       <View style={styles.planHeader}>
@@ -645,6 +618,16 @@ function PlanMode({
               );
             })}
           </ScrollView>
+          {target && selectedDate ? (
+            <View style={styles.planNutrition}>
+              <Text style={[type.labelSm, { color: palette.onSurfaceVariant }]}>Planned for this day</Text>
+              <Text style={[type.bodyMd, { color: palette.onSurface }]}>{plannedTotals.calories} / {target.calories} cal · {plannedTotals.proteinG} / {target.proteinG}g protein</Text>
+              <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>{plannedTotals.carbsG} / {target.carbsG}g carbs · {plannedTotals.fatG} / {target.fatG}g fat</Text>
+              {!planDayMeetsTarget(entries, target) ? (
+                <Text style={[type.bodySm, { color: palette.error }]}>This day no longer covers your target. Edit it to rebalance.</Text>
+              ) : null}
+            </View>
+          ) : null}
           {entries.length ? (
             <Pressable
               onPress={onAdjustDay}
@@ -669,7 +652,7 @@ function PlanMode({
                 recipeId={entry.recipeId}
                 imageUri={entry.imageUri ?? recipeImageUri(entry)}
                 nutrition={entry.nutrition}
-                detail={titleCase(entry.mealType)}
+                detail={`${titleCase(entry.mealType)} · ${entry.servingQuantity} ${entry.servingQuantity === 1 ? 'serving' : 'servings'}`}
                 onPress={() => onOpenRecipe(entry)}
                 onEdit={() => onEditEntry(entry)}
               />
@@ -766,15 +749,6 @@ function weekDates(weekOf: string) {
   });
 }
 
-function planMeetsDailyTargets(plan: MealPlan, calories: number, proteinG: number) {
-  return weekDates(plan.weekOf).every((date) => {
-    const entries = plan.entries.filter((entry) => entry.localDate === date);
-    if (!entries.length) return false;
-    const totals = entries.reduce((sum, entry) => ({ calories: sum.calories + (entry.nutrition?.calories ?? 0), proteinG: sum.proteinG + (entry.nutrition?.proteinG ?? 0) }), { calories: 0, proteinG: 0 });
-    return totals.calories >= calories * 0.85 && totals.calories <= calories && totals.proteinG >= proteinG * 0.85;
-  });
-}
-
 export function shouldIncludeSnack(
   now: Date,
   mealType: MealPlanEntry['mealType'],
@@ -800,15 +774,8 @@ function catalogRecipeId(providerId?: string) {
   const match = providerId?.match(/^luminary:(recipe_[a-z0-9_]+):\d+$/);
   return match?.[1];
 }
-function currentTimezone() {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  } catch {
-    return 'UTC';
-  }
-}
-
 const styles = StyleSheet.create({
+  mealEntryLink: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radii.md, backgroundColor: palette.surfaceContainer, padding: spacing.md, marginTop: spacing.sm },
   root: { flex: 1, backgroundColor: palette.surface },
   pressed: { opacity: 0.74 },
   content: { paddingHorizontal: spacing.md, gap: spacing.md },
@@ -905,6 +872,7 @@ const styles = StyleSheet.create({
   textButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.sm },
   iconAction: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   dateStrip: { gap: spacing.sm, paddingRight: spacing.md },
+  planNutrition: { gap: spacing.xs, padding: spacing.md, backgroundColor: palette.surfaceContainer, borderRadius: radii.md },
   dateButton: {
     width: 54,
     height: 60,

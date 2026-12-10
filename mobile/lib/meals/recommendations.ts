@@ -1,10 +1,18 @@
 import { ingredientMatchesAvoidance, ingredientMatchesCustomAvoidance } from './allergens';
-import type { CatalogRecipe, PreparationMethod } from './catalog';
+import type { CatalogRecipe, CompleteNutrition, PreparationMethod } from './catalog';
 import { localDateKey, mealWindowFor } from './dates';
 import { calculateMealTotals } from './totals';
 import { makeUuid } from './state';
 import { recipeImageUri } from './recipeImages';
-import type { DailyNutritionTarget, MealLogRecord, MealPlan, MealPlanEntry, MealPlanHistoryEntry, MealType, NutritionProfile } from './types';
+import type {
+  DailyNutritionTarget,
+  MealLogRecord,
+  MealPlan,
+  MealPlanEntry,
+  MealPlanHistoryEntry,
+  MealType,
+  NutritionProfile,
+} from './types';
 
 type RecommendationInput = {
   recipes: readonly CatalogRecipe[];
@@ -22,24 +30,40 @@ export type MealRecommendation = {
   rationale: string;
 };
 
-export function recommendForNow({ recipes, profile, target, meals, now, recentRecipeIds = [] }: RecommendationInput): MealRecommendation {
+export function recommendForNow({
+  recipes,
+  profile,
+  target,
+  meals,
+  now,
+  recentRecipeIds = [],
+}: RecommendationInput): MealRecommendation {
   const totals = calculateMealTotals(meals);
   const remainingCalories = target.calories - totals.calories;
   const mealType = mealWindowFor(now);
-  const loggedRecipeIdentities = new Set(meals.map(recipeIdentityForMeal).filter((identity): identity is string => identity !== null));
+  const loggedRecipeIdentities = new Set(
+    meals.map(recipeIdentityForMeal).filter((identity): identity is string => identity !== null),
+  );
   const valid = recipes
     .filter((recipe) => recipe.mealType === mealType)
     .filter((recipe) => isRecommendationCandidate(recipe, profile, loggedRecipeIdentities))
     .filter((recipe) => recipe.nutrition.calories <= remainingCalories)
-    .sort((left, right) => scoreRecipe(right, target, totals.proteinG, remainingCalories, recentRecipeIds) - scoreRecipe(left, target, totals.proteinG, remainingCalories, recentRecipeIds));
+    .sort(
+      (left, right) =>
+        scoreRecipe(right, profile, target, totals.proteinG, remainingCalories, recentRecipeIds) -
+        scoreRecipe(left, profile, target, totals.proteinG, remainingCalories, recentRecipeIds),
+    );
   const primary = valid[0] ?? null;
   const afterPrimary = remainingCalories - (primary?.nutrition.calories ?? 0);
-  const snack = mealType === 'snack' || afterPrimary < 120
-    ? null
-    : recipes
-        .filter((recipe) => recipe.mealType === 'snack' && recipe.nutrition.calories <= afterPrimary)
-        .filter((recipe) => isRecommendationCandidate(recipe, profile, loggedRecipeIdentities))
-        .sort((left, right) => right.nutrition.proteinG - left.nutrition.proteinG)[0] ?? null;
+  const snack =
+    mealType === 'snack' || afterPrimary < 120
+      ? null
+      : (recipes
+          .filter(
+            (recipe) => recipe.mealType === 'snack' && recipe.nutrition.calories <= afterPrimary,
+          )
+          .filter((recipe) => isRecommendationCandidate(recipe, profile, loggedRecipeIdentities))
+          .sort((left, right) => right.nutrition.proteinG - left.nutrition.proteinG)[0] ?? null);
   const currentLogged = meals.some((meal) => meal.mealType === mealType);
   const rationale = !primary
     ? remainingCalories <= 0
@@ -57,13 +81,21 @@ export type PreparationBalance = 'spread' | 'mostly';
 type PlanOptions = {
   days: number;
   mealTypes: MealType[];
-  includeSnack: boolean;
+  /** Kept for older callers; nutrition-balancing snacks are now automatic. */
+  includeSnack?: boolean;
   highProtein?: boolean;
   preparationMethods?: PreparationMethod[];
   preparationBalance?: PreparationBalance;
 };
 
-export function buildCatalogPlan({ recipes, profile, target, weekOf, options, history = [] }: {
+export function buildCatalogPlan({
+  recipes,
+  profile,
+  target,
+  weekOf,
+  options,
+  history = [],
+}: {
   recipes: readonly CatalogRecipe[];
   profile: NutritionProfile;
   target: DailyNutritionTarget;
@@ -76,22 +108,27 @@ export function buildCatalogPlan({ recipes, profile, target, weekOf, options, hi
   const methodUse = new Map<PreparationMethod, number>();
   const familyUse = new Map<string, number>();
   const familyLastDay = new Map<string, number>();
-  const mealTypes = [...options.mealTypes, ...(options.includeSnack ? ['snack' as const] : [])];
+  const mealTypes = [...options.mealTypes];
   const preferredMethods = options.preparationMethods ?? [];
   const balance = options.preparationBalance ?? 'spread';
   const historyByRecipe = summarizeHistory(history, weekOf);
   const featuredOffset = stablePlanIndex(`${weekOf}:featured`) % Math.max(1, mealTypes.length);
   const methodOffset = stablePlanIndex(`${weekOf}:method`) % Math.max(1, preferredMethods.length);
+  const projectedMainServings = Math.min(1.5, Math.max(1, target.calories / 2300));
 
   for (let dayIndex = 0; dayIndex < Math.max(1, Math.min(7, options.days)); dayIndex += 1) {
     const localDate = addDays(weekOf, dayIndex);
     let caloriesUsed = 0;
     let proteinUsed = 0;
+    let carbsUsed = 0;
+    let fatUsed = 0;
     for (const [mealIndex, mealType] of mealTypes.entries()) {
       const desiredMethod = preferredMethods.length
         ? preferredMethods[(dayIndex + methodOffset) % preferredMethods.length]
         : null;
-      const shouldFeatureMethod = !!desiredMethod && (balance === 'mostly' || mealIndex === (dayIndex + featuredOffset) % mealTypes.length);
+      const shouldFeatureMethod =
+        !!desiredMethod &&
+        (balance === 'mostly' || mealIndex === (dayIndex + featuredOffset) % mealTypes.length);
       const allowed = recipes
         .filter((recipe) => recipe.mealType === mealType && isRecipeAllowed(recipe, profile))
         .filter((recipe) => caloriesUsed + recipe.nutrition.calories <= target.calories);
@@ -101,32 +138,118 @@ export function buildCatalogPlan({ recipes, profile, target, weekOf, options, hi
       const selectedPool = desiredMatches.length
         ? desiredMatches
         : shouldFeatureMethod
-          ? allowed.filter((recipe) => recipe.preparationMethods.some((method) => preferredMethods.includes(method)))
+          ? allowed.filter((recipe) =>
+              recipe.preparationMethods.some((method) => preferredMethods.includes(method)),
+            )
           : allowed;
-      const candidates = selectedPool
-        .sort((left, right) => {
-          return planCandidateScore(left, {
-            used, methodUse, familyUse, familyLastDay, historyByRecipe, dayIndex, mealCount: mealTypes.length,
-            calorieTarget: target.calories, proteinTarget: target.proteinG, caloriesUsed, proteinUsed, remainingSlots: mealTypes.length - mealIndex, highProtein: !!options.highProtein, preferredMethods,
+      const candidates = selectedPool.sort((left, right) => {
+        return (
+          planCandidateScore(left, {
+            used,
+            methodUse,
+            familyUse,
+            familyLastDay,
+            historyByRecipe,
+            dayIndex,
+            mealCount: mealTypes.length,
+            calorieTarget: target.calories / projectedMainServings,
+            proteinTarget: target.proteinG / projectedMainServings,
+            carbsTarget: target.carbsG / projectedMainServings,
+            fatTarget: target.fatG / projectedMainServings,
+            caloriesUsed,
+            proteinUsed,
+            carbsUsed,
+            fatUsed,
+            remainingSlots: mealTypes.length - mealIndex,
+            highProtein: !!options.highProtein,
+            goal: profile.goal,
+            preferredMethods,
             avoidPreferredMethod: balance === 'spread' && !shouldFeatureMethod,
             seed: `${weekOf}:${localDate}:${mealType}`,
-          }) - planCandidateScore(right, {
-            used, methodUse, familyUse, familyLastDay, historyByRecipe, dayIndex, mealCount: mealTypes.length,
-            calorieTarget: target.calories, proteinTarget: target.proteinG, caloriesUsed, proteinUsed, remainingSlots: mealTypes.length - mealIndex, highProtein: !!options.highProtein, preferredMethods,
+          }) -
+          planCandidateScore(right, {
+            used,
+            methodUse,
+            familyUse,
+            familyLastDay,
+            historyByRecipe,
+            dayIndex,
+            mealCount: mealTypes.length,
+            calorieTarget: target.calories / projectedMainServings,
+            proteinTarget: target.proteinG / projectedMainServings,
+            carbsTarget: target.carbsG / projectedMainServings,
+            fatTarget: target.fatG / projectedMainServings,
+            caloriesUsed,
+            proteinUsed,
+            carbsUsed,
+            fatUsed,
+            remainingSlots: mealTypes.length - mealIndex,
+            highProtein: !!options.highProtein,
+            goal: profile.goal,
+            preferredMethods,
             avoidPreferredMethod: balance === 'spread' && !shouldFeatureMethod,
             seed: `${weekOf}:${localDate}:${mealType}`,
-          });
-        });
+          })
+        );
+      });
       const recipe = candidates[0];
       if (!recipe) continue;
       entries.push(recipeToPlanEntry(recipe, localDate));
       caloriesUsed += recipe.nutrition.calories;
       proteinUsed += recipe.nutrition.proteinG;
+      carbsUsed += recipe.nutrition.carbsG;
+      fatUsed += recipe.nutrition.fatG;
       used.set(recipe.id, (used.get(recipe.id) ?? 0) + 1);
-      for (const method of recipe.preparationMethods) methodUse.set(method, (methodUse.get(method) ?? 0) + 1);
+      for (const method of recipe.preparationMethods)
+        methodUse.set(method, (methodUse.get(method) ?? 0) + 1);
       const family = recipeFamily(recipe);
       familyUse.set(family, (familyUse.get(family) ?? 0) + 1);
       familyLastDay.set(family, dayIndex);
+    }
+    const baseServings = Math.min(
+      1.5,
+      Math.max(1, Math.round(((target.calories - Math.min(650, target.calories * 0.23)) / Math.max(1, caloriesUsed)) * 4) / 4),
+    );
+    if (baseServings > 1) {
+      for (let index = 0; index < entries.length; index += 1) {
+        const entry = entries[index];
+        if (entry.localDate !== localDate || !entry.nutrition) continue;
+        entries[index] = {
+          ...entry,
+          servingQuantity: baseServings,
+          nutrition: scaleNutrition(entry.nutrition as CompleteNutrition, baseServings),
+        };
+      }
+    }
+    let dayEntries = entries.filter((entry) => entry.localDate === localDate);
+    let additions = completeDayNutrition(
+      dayEntries,
+      recipes,
+      profile,
+      target,
+      used,
+      historyByRecipe,
+      localDate,
+    );
+    if (!planDayMeetsTarget(
+      [...dayEntries, ...additions.map((item) => recipeToPlanEntry(item.recipe, localDate, item.servings, 'snack'))],
+      target,
+    )) {
+      const repaired = repairDayNutrition(dayEntries, recipes, profile, target, used, historyByRecipe, localDate);
+      if (repaired) {
+        const originalIds = new Set(dayEntries.map((entry) => entry.recipeId));
+        const replacement = repaired.entries.find((entry) => !originalIds.has(entry.recipeId));
+        const removed = dayEntries.find((entry) => !repaired.entries.some((item) => item.recipeId === entry.recipeId));
+        if (removed?.recipeId) used.set(removed.recipeId, Math.max(0, (used.get(removed.recipeId) ?? 1) - 1));
+        if (replacement?.recipeId) used.set(replacement.recipeId, (used.get(replacement.recipeId) ?? 0) + 1);
+        entries.splice(entries.length - dayEntries.length, dayEntries.length, ...repaired.entries);
+        dayEntries = repaired.entries;
+        additions = repaired.additions;
+      }
+    }
+    for (const addition of additions) {
+      entries.push(recipeToPlanEntry(addition.recipe, localDate, addition.servings, 'snack'));
+      used.set(addition.recipe.id, (used.get(addition.recipe.id) ?? 0) + 1);
     }
   }
 
@@ -139,23 +262,227 @@ export function buildCatalogPlan({ recipes, profile, target, weekOf, options, hi
   };
 }
 
-export function catalogSubstitutions(recipes: readonly CatalogRecipe[], entry: MealPlanEntry, profile: NutritionProfile): CatalogRecipe[] {
+function repairDayNutrition(
+  dayEntries: readonly MealPlanEntry[],
+  recipes: readonly CatalogRecipe[],
+  profile: NutritionProfile,
+  target: DailyNutritionTarget,
+  used: ReadonlyMap<string, number>,
+  historyByRecipe: ReadonlyMap<string, { count: number; daysAgo: number }>,
+  localDate: string,
+): { entries: MealPlanEntry[]; additions: PlannedAddition[] } | null {
+  const existingIds = new Set(dayEntries.map((entry) => entry.recipeId));
+  const totals = planDayTotals(dayEntries);
+  const macroKeys: (keyof CompleteNutrition)[] = ['carbsG', 'proteinG', 'fatG'];
+  const missingMacro = macroKeys.sort(
+    (left, right) =>
+      (target[right] - totals[right]) / target[right] -
+      (target[left] - totals[left]) / target[left],
+  )[0];
+  for (const allowRepeated of [false, true]) {
+    for (const original of dayEntries) {
+      const alternatives = recipes
+        .filter((recipe) =>
+          recipe.mealType === original.mealType &&
+          !existingIds.has(recipe.id) &&
+          isRecipeAllowed(recipe, profile) &&
+          (allowRepeated || !used.get(recipe.id)),
+        )
+        .sort((left, right) => right.nutrition[missingMacro] - left.nutrition[missingMacro]);
+      for (const recipe of alternatives) {
+        const entries = dayEntries.map((entry) =>
+          entry.id === original.id
+            ? recipeToPlanEntry(recipe, localDate, original.servingQuantity, original.mealType)
+            : entry,
+        );
+        const additions = completeDayNutrition(entries, recipes, profile, target, used, historyByRecipe, localDate);
+        const completed = [
+          ...entries,
+          ...additions.map((item) => recipeToPlanEntry(item.recipe, localDate, item.servings, 'snack')),
+        ];
+        if (planDayMeetsTarget(completed, target)) return { entries, additions };
+      }
+    }
+  }
+  return null;
+}
+
+type PlannedAddition = { recipe: CatalogRecipe; servings: number };
+type DayTotals = CompleteNutrition;
+
+const supplementServings = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+
+export function planDayTotals(entries: readonly MealPlanEntry[]): DayTotals {
+  return entries.reduce(
+    (totals, entry) => ({
+      calories: totals.calories + (entry.nutrition?.calories ?? 0),
+      proteinG: totals.proteinG + (entry.nutrition?.proteinG ?? 0),
+      carbsG: totals.carbsG + (entry.nutrition?.carbsG ?? 0),
+      fatG: totals.fatG + (entry.nutrition?.fatG ?? 0),
+    }),
+    { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
+  );
+}
+
+export function planDayMeetsTarget(entries: readonly MealPlanEntry[], target: DailyNutritionTarget) {
+  const totals = planDayTotals(entries);
+  return (
+    totals.calories >= target.calories &&
+    totals.calories <= Math.ceil(target.calories * 1.05) &&
+    totals.proteinG >= target.proteinG &&
+    totals.carbsG >= target.carbsG &&
+    totals.fatG >= target.fatG
+  );
+}
+
+export function planNutritionGaps(plan: MealPlan, target: DailyNutritionTarget, days: number) {
+  return Array.from({ length: days }, (_, index) => addDays(plan.weekOf, index)).filter(
+    (localDate) =>
+      !planDayMeetsTarget(
+        plan.entries.filter((entry) => entry.localDate === localDate),
+        target,
+      ),
+  );
+}
+
+function completeDayNutrition(
+  dayEntries: readonly MealPlanEntry[],
+  recipes: readonly CatalogRecipe[],
+  profile: NutritionProfile,
+  target: DailyNutritionTarget,
+  used: ReadonlyMap<string, number>,
+  historyByRecipe: ReadonlyMap<string, { count: number; daysAgo: number }>,
+  localDate: string,
+): PlannedAddition[] {
+  if (planDayMeetsTarget(dayEntries, target)) return [];
+  const supplements = recipes.filter(
+    (recipe) =>
+      (recipe.mealType === 'snack' || /smoothie|shake/i.test(recipe.name)) &&
+      isRecipeAllowed(recipe, profile),
+  );
+  type Candidate = { additions: PlannedAddition[]; totals: DayTotals; score: number };
+  const initialTotals = planDayTotals(dayEntries);
+  const existingIds = new Set(dayEntries.map((entry) => entry.recipeId));
+
+  for (const allowRepeated of [false, true]) {
+    let frontier: Candidate[] = [{ additions: [], totals: initialTotals, score: 0 }];
+    for (let depth = 0; depth < 4; depth += 1) {
+      const next: Candidate[] = [];
+      const complete: Candidate[] = [];
+      for (const state of frontier) {
+        for (const recipe of supplements) {
+          if (existingIds.has(recipe.id) || state.additions.some((item) => item.recipe.id === recipe.id)) continue;
+          if (!allowRepeated && used.get(recipe.id)) continue;
+          for (const servings of supplementServings) {
+            const nutrition = scaleNutrition(recipe.nutrition, servings);
+            const totals = addNutrition(state.totals, nutrition);
+            if (totals.calories > Math.ceil(target.calories * 1.05)) continue;
+            const additions = [...state.additions, { recipe, servings }];
+            const score = nutritionGapScore(totals, target) +
+              (used.get(recipe.id) ?? 0) * 0.4 +
+              (historyByRecipe.get(recipe.id)?.count ?? 0) * 0.12 +
+              additions.length * 0.02 +
+              stablePlanIndex(`${localDate}:${recipe.id}`) / 1_000_000_000_000;
+            const candidate = { additions, totals, score };
+            if (totalsMeetTarget(totals, target)) complete.push(candidate);
+            else next.push(candidate);
+          }
+        }
+      }
+      if (complete.length) {
+        complete.sort((left, right) => left.score - right.score);
+        return complete[0].additions;
+      }
+      next.sort((left, right) => left.score - right.score);
+      frontier = next.slice(0, 80);
+      if (!frontier.length) break;
+    }
+  }
+  return [];
+}
+
+function totalsMeetTarget(totals: DayTotals, target: DailyNutritionTarget) {
+  return totals.calories >= target.calories && totals.proteinG >= target.proteinG &&
+    totals.carbsG >= target.carbsG && totals.fatG >= target.fatG;
+}
+
+function nutritionGapScore(totals: DayTotals, target: DailyNutritionTarget) {
+  return (
+    10 * Math.max(0, target.calories - totals.calories) / target.calories +
+    7 * Math.max(0, target.proteinG - totals.proteinG) / target.proteinG +
+    4 * Math.max(0, target.carbsG - totals.carbsG) / target.carbsG +
+    4 * Math.max(0, target.fatG - totals.fatG) / target.fatG +
+    2 * Math.max(0, totals.calories - target.calories) / target.calories +
+    Math.max(0, totals.proteinG - target.proteinG) / target.proteinG +
+    Math.max(0, totals.carbsG - target.carbsG) / target.carbsG +
+    Math.max(0, totals.fatG - target.fatG) / target.fatG
+  );
+}
+
+function addNutrition(left: DayTotals, right: DayTotals): DayTotals {
+  return {
+    calories: left.calories + right.calories,
+    proteinG: left.proteinG + right.proteinG,
+    carbsG: left.carbsG + right.carbsG,
+    fatG: left.fatG + right.fatG,
+  };
+}
+
+function scaleNutrition(nutrition: CompleteNutrition, servings: number): CompleteNutrition {
+  return {
+    calories: Math.round(nutrition.calories * servings),
+    proteinG: Math.round(nutrition.proteinG * servings),
+    carbsG: Math.round(nutrition.carbsG * servings),
+    fatG: Math.round(nutrition.fatG * servings),
+  };
+}
+
+export function catalogSubstitutions(
+  recipes: readonly CatalogRecipe[],
+  entry: MealPlanEntry,
+  profile: NutritionProfile,
+): CatalogRecipe[] {
   return recipes
-    .filter((recipe) => recipe.id !== entry.recipeId && recipe.mealType === entry.mealType && isRecipeAllowed(recipe, profile))
+    .filter(
+      (recipe) =>
+        recipe.id !== entry.recipeId &&
+        recipe.mealType === entry.mealType &&
+        isRecipeAllowed(recipe, profile),
+    )
     .sort((left, right) => {
       const originalCalories = entry.nutrition?.calories ?? 0;
-      return Math.abs(left.nutrition.calories - originalCalories) - Math.abs(right.nutrition.calories - originalCalories);
+      return (
+        Math.abs(left.nutrition.calories - originalCalories) -
+        Math.abs(right.nutrition.calories - originalCalories)
+      );
     });
 }
 
-export function isRecipeAllowed(recipe: CatalogRecipe, profile: NutritionProfile): boolean {
+export function isRecipeAllowed(
+  recipe: CatalogRecipe,
+  profile: Pick<NutritionProfile, 'dietaryPreferences' | 'foodAllergies' | 'dislikedIngredients' | 'maxPrepMinutes'>,
+): boolean {
   const preferences = profile.dietaryPreferences ?? [];
-  if (preferences.length && !preferences.every((preference) => recipe.dietaryTags.includes(preference))) return false;
+  if (
+    preferences.length &&
+    !preferences.every((preference) => recipe.dietaryTags.includes(preference))
+  )
+    return false;
   const allergies = profile.foodAllergies ?? [];
   const dislikes = profile.dislikedIngredients ?? [];
-  if (recipe.ingredients.some((ingredient) => ingredientMatchesAvoidance(ingredient.name, allergies))) return false;
-  if (recipe.ingredients.some((ingredient) => ingredientMatchesCustomAvoidance(ingredient.name, dislikes))) return false;
-  const timeAgainstLimit = recipe.preparationMethods.includes('slow-cooker') ? recipe.prepMinutes : recipe.prepMinutes + recipe.cookMinutes;
+  if (
+    recipe.ingredients.some((ingredient) => ingredientMatchesAvoidance(ingredient.name, allergies))
+  )
+    return false;
+  if (
+    recipe.ingredients.some((ingredient) =>
+      ingredientMatchesCustomAvoidance(ingredient.name, dislikes),
+    )
+  )
+    return false;
+  const timeAgainstLimit = recipe.preparationMethods.includes('slow-cooker')
+    ? recipe.prepMinutes
+    : recipe.prepMinutes + recipe.cookMinutes;
   return timeAgainstLimit <= (profile.maxPrepMinutes ?? 60);
 }
 
@@ -169,10 +496,15 @@ type CandidateScoreContext = {
   mealCount: number;
   calorieTarget: number;
   proteinTarget: number;
+  carbsTarget: number;
+  fatTarget: number;
   caloriesUsed: number;
   proteinUsed: number;
+  carbsUsed: number;
+  fatUsed: number;
   remainingSlots: number;
   highProtein: boolean;
+  goal: NutritionProfile['goal'];
   preferredMethods: PreparationMethod[];
   avoidPreferredMethod: boolean;
   seed: string;
@@ -183,16 +515,57 @@ function planCandidateScore(recipe: CatalogRecipe, context: CandidateScoreContex
   const family = recipeFamily(recipe);
   const lastFamilyDay = context.familyLastDay.get(family);
   const currentWeekPenalty = (context.used.get(recipe.id) ?? 0) * 20_000;
-  const historyPenalty = history ? history.count * 700 + Math.max(0, 15 - history.daysAgo) * 450 : 0;
-  const familyPenalty = (context.familyUse.get(family) ?? 0) * 65 + (lastFamilyDay != null && context.dayIndex - lastFamilyDay <= 1 ? 500 : 0);
-  const methodVarietyPenalty = Math.min(...recipe.preparationMethods.map((method) => context.methodUse.get(method) ?? 0)) * 18;
-  const unwantedMethodPenalty = context.avoidPreferredMethod && recipe.preparationMethods.some((method) => context.preferredMethods.includes(method)) ? 650 : 0;
-  const desiredCalories = Math.max(0, context.calorieTarget - context.caloriesUsed) / Math.max(1, context.remainingSlots);
-  const desiredProtein = Math.max(0, context.proteinTarget - context.proteinUsed) / Math.max(1, context.remainingSlots);
+  const historyPenalty = history
+    ? history.count * 700 + Math.max(0, 15 - history.daysAgo) * 450
+    : 0;
+  const familyPenalty =
+    (context.familyUse.get(family) ?? 0) * 65 +
+    (lastFamilyDay != null && context.dayIndex - lastFamilyDay <= 1 ? 500 : 0);
+  const methodVarietyPenalty =
+    Math.min(...recipe.preparationMethods.map((method) => context.methodUse.get(method) ?? 0)) * 18;
+  const unwantedMethodPenalty =
+    context.avoidPreferredMethod &&
+    recipe.preparationMethods.some((method) => context.preferredMethods.includes(method))
+      ? 650
+      : 0;
+  const desiredCalories =
+    Math.max(0, context.calorieTarget - context.caloriesUsed) / Math.max(1, context.remainingSlots);
+  const desiredProtein =
+    Math.max(0, context.proteinTarget - context.proteinUsed) / Math.max(1, context.remainingSlots);
+  const desiredCarbs =
+    Math.max(0, context.carbsTarget - context.carbsUsed) / Math.max(1, context.remainingSlots);
+  const desiredFat =
+    Math.max(0, context.fatTarget - context.fatUsed) / Math.max(1, context.remainingSlots);
   const caloriePenalty = Math.abs(desiredCalories - recipe.nutrition.calories) / 3;
-  const proteinPenalty = Math.abs(desiredProtein - recipe.nutrition.proteinG) * 14;
+  const minimumSlotCalories = desiredCalories * 0.75;
+  const lowEnergyPenalty =
+    recipe.nutrition.calories < minimumSlotCalories
+      ? (minimumSlotCalories - recipe.nutrition.calories) * 10
+      : 0;
+  const proteinDifference = recipe.nutrition.proteinG - desiredProtein;
+  const proteinPenalty =
+    proteinDifference < 0 ? Math.abs(proteinDifference) * 24 : proteinDifference * 8;
   const proteinBoost = context.highProtein ? recipe.nutrition.proteinG * -18 : 0;
-  return currentWeekPenalty + historyPenalty + familyPenalty + methodVarietyPenalty + unwantedMethodPenalty + caloriePenalty + proteinPenalty + proteinBoost + stablePlanIndex(`${context.seed}:${recipe.id}`) / 100_000;
+  const carbDifference = recipe.nutrition.carbsG - desiredCarbs;
+  const carbPenalty = carbDifference < 0 ? Math.abs(carbDifference) * 45 : carbDifference * 2;
+  const fatDifference = recipe.nutrition.fatG - desiredFat;
+  const fatPenalty = fatDifference > 0 ? fatDifference * 16 : Math.abs(fatDifference) * 2;
+  const goalFitBoost = recipeGoalFit(recipe, context.goal, context.highProtein) * -12;
+  return (
+    currentWeekPenalty +
+    historyPenalty +
+    familyPenalty +
+    methodVarietyPenalty +
+    unwantedMethodPenalty +
+    caloriePenalty +
+    lowEnergyPenalty +
+    proteinPenalty +
+    carbPenalty +
+    fatPenalty +
+    proteinBoost +
+    goalFitBoost +
+    stablePlanIndex(`${context.seed}:${recipe.id}`) / 1_000_000_000
+  );
 }
 
 function summarizeHistory(history: readonly MealPlanHistoryEntry[], weekOf: string) {
@@ -210,8 +583,25 @@ function summarizeHistory(history: readonly MealPlanHistoryEntry[], weekOf: stri
 }
 
 function recipeFamily(recipe: CatalogRecipe) {
-  const text = `${recipe.name} ${recipe.ingredients.map((ingredient) => ingredient.name).join(' ')}`.toLowerCase();
-  const families = ['chicken', 'turkey', 'beef', 'pork', 'salmon', 'tuna', 'cod', 'prawn', 'tofu', 'egg', 'lentil', 'chickpea', 'bean', 'yogurt', 'cottage cheese'];
+  const text =
+    `${recipe.name} ${recipe.ingredients.map((ingredient) => ingredient.name).join(' ')}`.toLowerCase();
+  const families = [
+    'chicken',
+    'turkey',
+    'beef',
+    'pork',
+    'salmon',
+    'tuna',
+    'cod',
+    'prawn',
+    'tofu',
+    'egg',
+    'lentil',
+    'chickpea',
+    'bean',
+    'yogurt',
+    'cottage cheese',
+  ];
   return families.find((family) => text.includes(family)) ?? recipe.dietaryTags[0] ?? 'mixed';
 }
 
@@ -222,7 +612,9 @@ function daysBetween(from: string, to: string) {
 }
 
 function planTitle(highProtein: boolean | undefined, preferred: PreparationMethod[]) {
-  const methodLabel = preferred.length ? preferred.map((method) => method.replace(/-/g, ' ')).join(' + ') : null;
+  const methodLabel = preferred.length
+    ? preferred.map((method) => method.replace(/-/g, ' ')).join(' + ')
+    : null;
   if (highProtein && methodLabel) return `High-protein ${methodLabel} week`;
   if (highProtein) return 'High-protein week';
   if (methodLabel) return `${methodLabel.charAt(0).toUpperCase()}${methodLabel.slice(1)} week`;
@@ -231,7 +623,8 @@ function planTitle(highProtein: boolean | undefined, preferred: PreparationMetho
 
 function stablePlanIndex(value: string) {
   let hash = 0;
-  for (let index = 0; index < value.length; index += 1) hash = (hash * 33 + value.charCodeAt(index)) >>> 0;
+  for (let index = 0; index < value.length; index += 1)
+    hash = (hash * 33 + value.charCodeAt(index)) >>> 0;
   return hash;
 }
 
@@ -240,30 +633,71 @@ export function recipeIdentityForMeal(meal: Pick<MealLogRecord, 'providerId'>): 
   return providerId || null;
 }
 
-function isLoggedRecipe(recipe: CatalogRecipe, loggedRecipeIdentities: ReadonlySet<string>): boolean {
+function isLoggedRecipe(
+  recipe: CatalogRecipe,
+  loggedRecipeIdentities: ReadonlySet<string>,
+): boolean {
   const providerId = recipe.providerId?.trim();
   return providerId ? loggedRecipeIdentities.has(providerId) : false;
 }
 
-function isRecommendationCandidate(recipe: CatalogRecipe, profile: NutritionProfile, loggedRecipeIdentities: ReadonlySet<string>): boolean {
+function isRecommendationCandidate(
+  recipe: CatalogRecipe,
+  profile: NutritionProfile,
+  loggedRecipeIdentities: ReadonlySet<string>,
+): boolean {
   return !isLoggedRecipe(recipe, loggedRecipeIdentities) && isRecipeAllowed(recipe, profile);
 }
 
-function recipeToPlanEntry(recipe: CatalogRecipe, localDate: string): MealPlanEntry {
+function recipeToPlanEntry(
+  recipe: CatalogRecipe,
+  localDate: string,
+  servingQuantity = 1,
+  mealType = recipe.mealType,
+): MealPlanEntry {
   return {
-    id: makeUuid(), localDate, mealType: recipe.mealType, name: recipe.name, source: 'curated', servingQuantity: 1,
-    servingUnit: 'serving', recipeId: recipe.id, providerId: recipe.providerId, nutrition: recipe.nutrition,
+    id: makeUuid(),
+    localDate,
+    mealType,
+    name: recipe.name,
+    source: 'curated',
+    servingQuantity,
+    servingUnit: 'serving',
+    recipeId: recipe.id,
+    providerId: recipe.providerId,
+    nutrition: scaleNutrition(recipe.nutrition, servingQuantity),
     imageUri: recipeImageUri(recipe),
     recipeSnapshot: recipe,
   };
 }
 
-function scoreRecipe(recipe: CatalogRecipe, target: DailyNutritionTarget, proteinLogged: number, remainingCalories: number, recentRecipeIds: string[]) {
+function scoreRecipe(
+  recipe: CatalogRecipe,
+  profile: NutritionProfile,
+  target: DailyNutritionTarget,
+  proteinLogged: number,
+  remainingCalories: number,
+  recentRecipeIds: string[],
+) {
   const proteinNeed = Math.max(0, target.proteinG - proteinLogged);
   const proteinScore = Math.min(recipe.nutrition.proteinG, proteinNeed) * 3;
   const calorieFit = 40 * (1 - recipe.nutrition.calories / Math.max(1, remainingCalories));
   const repetitionPenalty = recentRecipeIds.includes(recipe.id) ? 120 : 0;
-  return proteinScore + calorieFit - repetitionPenalty;
+  return (
+    proteinScore + calorieFit + recipeGoalFit(recipe, profile.goal, false) * 24 - repetitionPenalty
+  );
+}
+
+function recipeGoalFit(
+  recipe: CatalogRecipe,
+  goal: NutritionProfile['goal'],
+  highProtein: boolean,
+) {
+  const goalTag = goal === 'lose' ? 'fat-loss' : goal === 'gain' ? 'weight-gain' : 'maintain';
+  return (
+    Number(recipe.goalTags?.includes(goalTag) ?? false) +
+    Number(highProtein && (recipe.goalTags?.includes('muscle-gain') ?? false))
+  );
 }
 
 function addDays(localDate: string, days: number) {

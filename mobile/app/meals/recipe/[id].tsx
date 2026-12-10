@@ -5,34 +5,52 @@ import { palette, radii, spacing, type } from '@luminary/design-system';
 
 import { MealScreen } from '@/components/meals/MealScreen';
 import { Icon } from '@/components/ui/Icon';
+import { NumberField } from '@/components/ui';
 import { useRecipeImage } from '@/hooks/useRecipeImage';
 import { getRecipeById } from '@/lib/meals/catalog';
 import { localDateKey, mealWindowFor } from '@/lib/meals/dates';
 import { makeUuid } from '@/lib/meals/state';
 import { recipeImageUri } from '@/lib/meals/recipeImages';
 import { getRecipeVisualSource } from '@/lib/meals/recipeVisuals';
+import { scaleComponentNutrition } from '@/lib/meals/componentNutrition';
 import type { CatalogRecipe } from '@/lib/meals/catalog';
 import type { Recipe } from '@/lib/meals/types';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
 export default function RecipeDetailScreen() {
   const router = useRouter();
-  const { id, entryId } = useLocalSearchParams<{ id: string; entryId?: string }>();
+  const { id, entryId, suggestion } = useLocalSearchParams<{ id: string; entryId?: string; suggestion?: string }>();
   const user = useMealsStore(activeMealsUser);
-  const snapshot = useMemo(() => (Array.isArray(user?.plans) ? user.plans : [])
+  const plannedEntry = useMemo(() => (Array.isArray(user?.plans) ? user.plans : [])
     .flatMap((plan) => Array.isArray(plan.entries) ? plan.entries : [])
-    .find((entry) => entry.id === entryId)?.recipeSnapshot, [entryId, user?.plans]);
+    .find((entry) => entry.id === entryId), [entryId, user?.plans]);
+  const snapshot = plannedEntry?.recipeSnapshot;
   const recipe = getRecipeById(id) ?? (snapshot?.id === id ? snapshot : undefined);
   const addMeal = useMealsStore((state) => state.addMeal);
+  const recordFeedback = useMealsStore((state) => state.recordSuggestionFeedback);
+  const defaultPortion = plannedEntry?.servingQuantity ?? 1;
+  const [portion, setPortion] = useState(String(defaultPortion));
+  const portionAmount = Number(portion.replace(',', '.'));
+  const portionValid = Number.isFinite(portionAmount) && portionAmount >= 0.25 && portionAmount <= 20;
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
   const [imageFailed, setImageFailed] = useState(false);
   const localImageSource = getRecipeVisualSource(recipe?.id);
   const imageMatch = useRecipeImage({ name: recipe?.name ?? '', imageUri: recipe ? recipeImageUri(recipe) : undefined }, !!localImageSource);
   const displayImageUri = imageMatch?.uri;
-  const ingredientRows = useMemo(() => recipe?.ingredients ?? [], [recipe]);
+  const ingredientRows = useMemo(() => recipe?.ingredients.map((ingredient) => ({
+    ...ingredient,
+    quantity: typeof ingredient.quantity === 'number'
+      ? Math.round(ingredient.quantity * (portionValid ? portionAmount : defaultPortion) / Math.max(1, recipe.servings) * 100) / 100
+      : ingredient.quantity,
+  })) ?? [], [defaultPortion, portionAmount, portionValid, recipe]);
   const instructionRows = useMemo(() => recipe?.steps ?? [], [recipe]);
+  const basis = plannedEntry?.nutrition ?? recipe?.nutrition;
+  const displayedNutrition = basis && portionValid
+    ? scaleComponentNutrition(basis, plannedEntry?.nutrition ? defaultPortion : 1, portionAmount)
+    : null;
 
   useEffect(() => setImageFailed(false), [displayImageUri]);
+  useEffect(() => setPortion(String(defaultPortion)), [id, defaultPortion]);
 
   if (!recipe || !recipe.nutrition) {
     return (
@@ -43,13 +61,16 @@ export default function RecipeDetailScreen() {
   }
 
   const logRecipe = () => {
+    if (!displayedNutrition) return;
     const now = new Date();
-    addMeal({ id: makeUuid(), name: recipe.name, localDate: localDateKey(now), consumedAt: now.toISOString(), timezone: currentTimezone(), mealType: mealWindowFor(now), servingQuantity: 1, servingUnit: 'serving', nutrition: recipe.nutrition!, source: recipe.source, providerId: recipe.providerId, imageUri: displayImageUri });
+    const mealType = plannedEntry?.mealType ?? getRecipeById(id)?.mealType ?? mealWindowFor(now);
+    addMeal({ id: makeUuid(), name: recipe.name, localDate: localDateKey(now), consumedAt: now.toISOString(), timezone: currentTimezone(), mealType, servingQuantity: portionAmount, servingUnit: 'serving', nutrition: displayedNutrition, source: recipe.source, providerId: recipe.providerId, imageUri: displayImageUri });
+    if (suggestion === '1') recordFeedback(recipe.id, 'accepted', { mealType });
     router.replace('/(tabs)/meals');
   };
 
   return (
-    <MealScreen title={recipe.name} subtitle={`${recipeDuration(recipe)} min / ${recipe.servings} ${recipe.servings === 1 ? 'serving' : 'servings'}`}>
+    <MealScreen title={recipe.name} subtitle={plannedEntry ? `${recipeDuration(recipe)} min / ${plannedEntry.servingQuantity} planned ${plannedEntry.servingQuantity === 1 ? 'serving' : 'servings'}` : `${recipeDuration(recipe)} min / ${recipe.servings} ${recipe.servings === 1 ? 'serving' : 'servings'}`}>
       <View style={styles.hero}>
         {(localImageSource || displayImageUri) && !imageFailed
           ? <Image source={localImageSource ?? { uri: displayImageUri! }} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setImageFailed(true)} accessibilityLabel={recipe.name} />
@@ -60,16 +81,34 @@ export default function RecipeDetailScreen() {
           <Text style={[type.labelSm, styles.attribution]}>Photo by {imageMatch.creator}{imageMatch.license ? ` / CC ${imageMatch.license.replace(/^CC\s+/i, '')}` : ''}</Text>
         </Pressable>
       ) : null}
-      <View style={styles.summary}><Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>{recipe.description}</Text><View style={styles.stats}><Stat label="Calories" value={`${recipe.nutrition.calories}`} /><Stat label="Protein" value={`${recipe.nutrition.proteinG}g`} /><Stat label="Carbs" value={`${recipe.nutrition.carbsG}g`} /><Stat label="Fat" value={`${recipe.nutrition.fatG}g`} /></View></View>
+      <View style={styles.summary}>
+        <Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>{recipe.description}</Text>
+        <NumberField label="Servings" value={portion} onChangeText={setPortion} min={0.25} max={20} step={0.25} />
+        {displayedNutrition ? (
+          <View style={styles.stats}>
+            <Stat label="Calories" value={formatValue(displayedNutrition.calories)} />
+            <Stat label="Protein" value={formatValue(displayedNutrition.proteinG, ' g')} />
+            <Stat label="Carbs" value={formatValue(displayedNutrition.carbsG, ' g')} />
+            <Stat label="Fat" value={formatValue(displayedNutrition.fatG, ' g')} />
+          </View>
+        ) : (
+          <Text accessibilityRole="alert" style={[type.bodySm, { color: palette.error }]}>Enter between 0.25 and 20 servings.</Text>
+        )}
+      </View>
       <View style={styles.section}><Text style={[type.headlineSm, { color: palette.onSurface }]}>Ingredients</Text>{ingredientRows.map((ingredient) => { const done = checked.has(ingredient.id); return <Pressable key={ingredient.id} onPress={() => setChecked((current) => { const next = new Set(current); if (next.has(ingredient.id)) next.delete(ingredient.id); else next.add(ingredient.id); return next; })} style={styles.ingredient} accessibilityRole="checkbox" accessibilityState={{ checked: done }}><View style={[styles.checkbox, done && styles.checkboxDone]}>{done ? <Icon name="check" size={14} color={palette.onPrimary} /> : null}</View><Text style={[type.bodyMd, { color: done ? palette.onSurfaceVariant : palette.onSurface, flex: 1 }]}>{ingredient.quantity} {ingredient.unit} {ingredient.name}{ingredient.note ? `, ${ingredient.note}` : ''}</Text></Pressable>; })}</View>
       <View style={styles.section}><Text style={[type.headlineSm, { color: palette.onSurface }]}>Instructions</Text>{instructionRows.map((step, index) => <View key={step.id} style={styles.step}><View style={styles.stepNumber}><Text style={[type.labelSm, { color: palette.primary }]}>{index + 1}</Text></View><View style={{ flex: 1 }}><Text style={[type.bodyMd, { color: palette.onSurface }]}>{step.text}</Text><Text style={[type.bodySm, { color: palette.onSurfaceVariant, marginTop: spacing.xs }]}>{step.durationMinutes} min / {step.cue}</Text></View></View>)}</View>
       {entryId ? <Pressable onPress={() => router.push({ pathname: '/meals/substitute', params: { id: entryId } })} style={styles.secondary}><Icon name="swap" size={18} color={palette.primary} /><Text style={[type.labelMd, { color: palette.primary }]}>Substitute meal</Text></Pressable> : null}
-      <Pressable onPress={logRecipe} style={styles.primary}><Text style={[type.labelMd, { color: palette.onPrimary }]}>Log this meal</Text></Pressable>
+      <Pressable onPress={logRecipe} disabled={!displayedNutrition} style={[styles.primary, !displayedNutrition && { opacity: 0.5 }]} accessibilityRole="button">
+        <Text style={[type.labelMd, { color: palette.onPrimary }]}>Log this portion</Text>
+      </Pressable>
     </MealScreen>
   );
 }
 
 function Stat({ label, value }: { label: string; value: string }) { return <View style={styles.stat}><Text style={[type.titleMd, { color: palette.onSurface }]}>{value}</Text><Text style={[type.labelSm, { color: palette.onSurfaceVariant }]}>{label}</Text></View>; }
+function formatValue(value: number | null, unit = '') {
+  return value == null ? '—' : `${Math.round(value * 10) / 10}${unit}`;
+}
 function recipeDuration(recipe: Recipe | CatalogRecipe) { return (recipe.prepMinutes ?? 0) + (recipe.cookMinutes ?? recipe.steps.reduce((sum, step) => sum + (step.durationMinutes ?? 0), 0)); }
 function currentTimezone() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } }
 

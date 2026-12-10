@@ -155,7 +155,7 @@ export function createMealsApiHandler(dependencies: MealsApiDependencies) {
     return null;
   }
 
-  async function handleSearch(user: AuthenticatedUser, input: Record<string, unknown>) {
+  async function handleSearch(user: AuthenticatedUser, input: Record<string, unknown>, catalogueOnly = false) {
     const query = typeof input.query === 'string' ? input.query.trim() : '';
     if (!query) return error('invalid_query', 'A food search query is required.', 400);
     const locale = typeof input.locale === 'string' ? input.locale : 'en-ZA';
@@ -170,6 +170,7 @@ export function createMealsApiHandler(dependencies: MealsApiDependencies) {
     let cached = false;
 
     if (
+      !catalogueOnly &&
       (isWeakOrAmbiguousQuery(query) || !hasRelevantFoodMatch(initial.results, query)) &&
       aiProvider.available
     ) {
@@ -245,8 +246,14 @@ export function createMealsApiHandler(dependencies: MealsApiDependencies) {
       expanded.degradedProviders.forEach((providerId) => degradedProviders.add(providerId));
     }
 
-    let ranked = rankFoodResults(allResults, interpretedTerms[0] ?? query, preferredProviderIds);
+    let ranked = rankFoodResults(
+      allResults,
+      interpretedTerms[0] ?? query,
+      preferredProviderIds,
+      locale,
+    );
     if (
+      !catalogueOnly &&
       (!hasUsefulNutrition(ranked) ||
         !hasRelevantFoodMatch(ranked, interpretedTerms[0] ?? query)) &&
       dependencies.groundedProvider?.enabled
@@ -260,7 +267,12 @@ export function createMealsApiHandler(dependencies: MealsApiDependencies) {
             limit: 5,
           });
           allResults = allResults.concat(grounded);
-          ranked = rankFoodResults(allResults, interpretedTerms[0] ?? query, preferredProviderIds);
+          ranked = rankFoodResults(
+            allResults,
+            interpretedTerms[0] ?? query,
+            preferredProviderIds,
+            locale,
+          );
           await emitSafely(dependencies.telemetry, {
             userId: user.id,
             jobType: 'grounded_food_retrieval',
@@ -289,6 +301,39 @@ export function createMealsApiHandler(dependencies: MealsApiDependencies) {
         interpretation: { mode, normalizedTerms: interpretedTerms, cached },
         degradedProviders: [...degradedProviders].sort(),
       },
+    });
+  }
+
+  async function handlePhotoIngredientResolution(input: Record<string, unknown>) {
+    const ingredients = sanitizeVisionTerms(
+      Array.isArray(input.ingredients)
+        ? input.ingredients.filter((item): item is string => typeof item === 'string')
+        : [],
+    );
+    if (!ingredients.length) {
+      return error('invalid_ingredients', 'At least one ingredient is required.', 400);
+    }
+    const locale = typeof input.locale === 'string' ? input.locale : 'en-ZA';
+    // Product databases are useful for barcodes, but generic composition records are safer for
+    // visible meal components. Users can still replace a component with a branded match later.
+    const ingredientProviders = dependencies.foodProviders.filter(
+      (provider) => provider.id !== 'open_food_facts' && provider.id !== 'commercial',
+    );
+    const degradedProviders = new Set<string>();
+    const resolutions = await Promise.all(
+      ingredients.map(async (ingredient) => {
+        const collected = await collectProviderResults(ingredientProviders, (provider) =>
+          provider.search({ query: ingredient, locale, limit: 5 }),
+        );
+        collected.degradedProviders.forEach((provider) => degradedProviders.add(provider));
+        return {
+          ingredient,
+          candidates: rankFoodResults(collected.results, ingredient, new Set(), locale).slice(0, 3),
+        };
+      }),
+    );
+    return json({
+      data: { resolutions, degradedProviders: [...degradedProviders].sort() },
     });
   }
 
@@ -379,6 +424,10 @@ export function createMealsApiHandler(dependencies: MealsApiDependencies) {
     const input = objectInput(body.input);
 
     if (body.action === 'search-foods') return handleSearch(user, input);
+    if (body.action === 'catalogue-lookup-foods') return handleSearch(user, input, true);
+    if (body.action === 'resolve-meal-photo-ingredients') {
+      return handlePhotoIngredientResolution(input);
+    }
     if (body.action === 'lookup-barcode') {
       const barcode = typeof input.barcode === 'string' ? input.barcode.trim() : '';
       if (!/^\d{6,14}$/.test(barcode)) {
@@ -389,7 +438,12 @@ export function createMealsApiHandler(dependencies: MealsApiDependencies) {
       );
       return json({
         data: {
-          results: rankFoodResults(lookup.results, barcode),
+          results: rankFoodResults(
+            lookup.results,
+            barcode,
+            new Set(),
+            typeof input.locale === 'string' ? input.locale : 'en-ZA',
+          ),
           degradedProviders: lookup.degradedProviders.sort(),
         },
       });

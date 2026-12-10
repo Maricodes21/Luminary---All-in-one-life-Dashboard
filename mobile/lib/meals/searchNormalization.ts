@@ -45,6 +45,13 @@ export function normalizeGatewayResults(value: unknown): FoodSearchResult[] {
             ? row.verificationStatus
             : undefined,
         countryRelevance: text(row.countryRelevance),
+        sourceVersion: text(row.sourceVersion),
+        nutritionBasis:
+          row.nutritionBasis === 'per_100_g' ||
+          row.nutritionBasis === 'per_serving' ||
+          row.nutritionBasis === 'label_serving'
+            ? row.nutritionBasis
+            : undefined,
         nutrition,
         servings: [
           {
@@ -64,6 +71,7 @@ export function normalizeGatewayResults(value: unknown): FoodSearchResult[] {
 export function sourceFor(provider: string): MealSource {
   const normalized = provider.trim().toLocaleLowerCase('en').replaceAll(' ', '_');
   if (normalized === 'usda' || normalized === 'usda_fooddata_central') return 'usda';
+  if (normalized === 'cofid' || normalized === 'uk_cofid') return 'cofid';
   if (normalized === 'open_food_facts') return 'open_food_facts';
   if (normalized === 'community') return 'community';
   if (normalized === 'commercial') return 'commercial';

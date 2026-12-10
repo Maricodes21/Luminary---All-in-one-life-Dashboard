@@ -18,6 +18,14 @@ require.extensions['.ts'] = function loadTs(module, filename) {
   module._compile(output.outputText, filename);
 };
 
+// Metro turns bundled image imports into numeric asset IDs. Node tests only
+// need the file to resolve so missing recipe images still fail immediately.
+for (const extension of ['.jpg', '.png']) {
+  require.extensions[extension] = function loadImage(module) {
+    module.exports = 1;
+  };
+}
+
 const testDirectory = path.resolve(__dirname, '../lib/meals');
 for (const filename of fs.readdirSync(testDirectory).filter((name) => name.endsWith('.test.ts')).sort()) {
   require(path.join(testDirectory, filename));

@@ -38,7 +38,7 @@ export type PersonalizationContext = {
   commitments: { completed: number; scheduled: number };
   movement?: { workoutCompleted: boolean; sessionTitle?: string };
   meals?: { loggedMealCount: number };
-  ritual: { recentCompletionRate: number };
+  ritual?: { recentCompletionRate: number };
 };
 
 export type NightlyReflection = {

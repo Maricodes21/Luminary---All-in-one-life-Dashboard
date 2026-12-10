@@ -1,10 +1,11 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { accountStorage } from '@/lib/accountStorage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { BodyProfile } from '@/lib/nutrition';
 import { parseExpenseNotification } from '@/lib/expenseNotifications';
 import { buildMealPlanWeek } from '@/lib/planning';
 import { buildWorkoutPlan, type WorkoutFocus, type WorkoutSession } from '@/lib/workoutPlanning';
+import { moveWorkoutToWeekday, replaceWorkoutSession } from '@/lib/workoutPlanEditing';
 import { localDateKey, previousLocalDate } from '@/lib/habits';
 
 type SyncAction = 'create' | 'update' | 'delete';
@@ -58,6 +59,9 @@ export type LocalJournalEntry = {
   writtenAt: string;
   deletedAt?: string;
 };
+
+type JournalDraft = { body: string; prompt: string | null; tags: string[] };
+const emptyJournalDraft: JournalDraft = { body: '', prompt: null, tags: [] };
 
 export type MealLog = {
   id: string;
@@ -137,6 +141,7 @@ export type LocalWorkoutLog = {
   workoutType: WorkoutPlan['category'];
   title: string;
   durationMinutes: number;
+  guidedWorkoutId?: string;
   notes?: string;
 };
 
@@ -194,6 +199,7 @@ type ProductionState = {
   bodyProfile: BodyProfile;
   habits: Habit[];
   journalEntries: LocalJournalEntry[];
+  journalDraft: JournalDraft;
   meals: MealLog[];
   mealPlan: MealPlanDay[];
   workoutPlans: WorkoutPlan[];
@@ -217,6 +223,9 @@ type ProductionState = {
   toggleHabitSkip: (id: string, date: string) => void;
   toggleHabitPause: (id: string, date: string) => void;
   addJournalEntry: (body: string, title?: string, tags?: string[]) => void;
+  updateJournalDraft: (draft: Partial<JournalDraft>) => void;
+  clearJournalDraft: () => void;
+  saveJournalDraft: () => void;
   deleteJournalEntry: (id: string) => void;
   updateBodyProfile: (profile: Partial<BodyProfile>) => void;
   addMeal: (meal: Omit<MealLog, 'id' | 'mealDate'> & { mealDate?: string }) => void;
@@ -232,6 +241,8 @@ type ProductionState = {
     updates: Pick<WorkoutPlan, 'durationMinutes' | 'intensity' | 'adjustmentReason'>,
   ) => void;
   moveWorkoutDay: (id: string, fromIndex: number, toIndex: number) => void;
+  rescheduleWorkoutDay: (id: string, fromWeekday: number, toWeekday: number) => void;
+  replaceWorkoutDay: (id: string, index: number, session: WorkoutSession) => void;
   completeWorkout: (workout: Omit<LocalWorkoutLog, 'id' | 'workoutDate'> & { workoutDate?: string }) => void;
   addExpense: (expense: Omit<Expense, 'id' | 'transactionDate' | 'source'> & Partial<Pick<Expense, 'transactionDate' | 'source'>>) => void;
   addBudget: (category: ExpenseCategory, limit: number) => void;
@@ -291,20 +302,16 @@ export const useProductionStore = create<ProductionState>()(
         { id: 'habit_reset', name: 'Reset the room', position: 2, completedOn: [], category: 'Home', schedule: { days: [0, 1, 2, 3, 4, 5, 6], timeWindow: 'evening', weeklyTarget: 5 }, pausedOn: [] },
       ],
       journalEntries: [],
+      journalDraft: emptyJournalDraft,
       meals: [],
       mealPlan: [],
       workoutPlans: [],
       workoutLogs: [],
       workoutAdjustments: {},
       expenses: [],
-      monthlyIncome: 30000,
-      monthlyBudget: 23000,
-      budgets: [
-        { id: 'budget_needs', category: 'Needs', limit: 12000 },
-        { id: 'budget_wants', category: 'Wants', limit: 3500 },
-        { id: 'budget_savings', category: 'Savings', limit: 6000 },
-        { id: 'budget_emergencies', category: 'Emergencies', limit: 1500 },
-      ],
+      monthlyIncome: 0,
+      monthlyBudget: 0,
+      budgets: [],
       savingGoals: [],
       expensePrompts: [],
       syncQueue: [],
@@ -384,7 +391,12 @@ export const useProductionStore = create<ProductionState>()(
             const completedOn = habit.completedOn.includes(date)
               ? habit.completedOn.filter((value) => value !== date)
               : [...habit.completedOn, date];
-            return { ...habit, completedOn };
+            return {
+              ...habit,
+              completedOn,
+              skippedOn: (habit.skippedOn ?? habit.pausedOn ?? []).filter((value) => value !== date),
+              pausedOn: habit.pausedOn?.filter((value) => value !== date),
+            };
           }),
           syncQueue: [...state.syncQueue, enqueue('habit', 'update', { id: habitId, completedOn: date })],
         })),
@@ -395,7 +407,9 @@ export const useProductionStore = create<ProductionState>()(
             const skippedOn = habit.skippedOn ?? habit.pausedOn ?? [];
             return {
               ...habit,
+              completedOn: habit.completedOn.filter((value) => value !== date),
               skippedOn: skippedOn.includes(date) ? skippedOn.filter((value) => value !== date) : [...skippedOn, date],
+              pausedOn: habit.pausedOn?.filter((value) => value !== date),
             };
           }),
           syncQueue: [...state.syncQueue, enqueue('habit', 'update', { id: habitId, skippedOn: date })],
@@ -416,6 +430,22 @@ export const useProductionStore = create<ProductionState>()(
           ),
           syncQueue: [...state.syncQueue, enqueue('journal', 'delete', { id: entryId })],
         })),
+      updateJournalDraft: (draft) =>
+        set((state) => ({ journalDraft: { ...state.journalDraft, ...draft } })),
+      clearJournalDraft: () => set({ journalDraft: emptyJournalDraft }),
+      saveJournalDraft: () =>
+        set((state) => {
+          const { body, prompt, tags } = state.journalDraft;
+          if (!body.trim()) return state;
+          const entry = {
+            id: id('journal'), title: prompt ?? '', body: body.trim(), tags, writtenAt: now(),
+          };
+          return {
+            journalEntries: [entry, ...state.journalEntries],
+            journalDraft: emptyJournalDraft,
+            syncQueue: [...state.syncQueue, enqueue('journal', 'create', entry)],
+          };
+        }),
       updateBodyProfile: (profile) => set((state) => ({ bodyProfile: { ...state.bodyProfile, ...profile } })),
       addMeal: (meal) =>
         set((state) => {
@@ -528,8 +558,51 @@ export const useProductionStore = create<ProductionState>()(
             enqueue('workout_plan', 'update', { id: planId, fromIndex, toIndex, scope: 'order' }),
           ],
         })),
+      rescheduleWorkoutDay: (planId, fromWeekday, toWeekday) =>
+        set((state) => {
+          const original = state.workoutPlans.find((plan) => plan.id === planId);
+          if (!original) return state;
+          const updated = moveWorkoutToWeekday(original, fromWeekday, toWeekday);
+          if (updated === original) return state;
+          return {
+            workoutPlans: state.workoutPlans.map((plan) => plan.id === planId ? updated : plan),
+            syncQueue: [
+              ...state.syncQueue,
+              enqueue('workout_plan', 'update', {
+                id: planId,
+                scheduledWeekdays: updated.scheduledWeekdays,
+                sessions: updated.sessions,
+                days: updated.days,
+                scope: 'schedule',
+              }),
+            ],
+          };
+        }),
+      replaceWorkoutDay: (planId, index, session) =>
+        set((state) => {
+          const original = state.workoutPlans.find((plan) => plan.id === planId);
+          if (!original) return state;
+          const updated = replaceWorkoutSession(original, index, session);
+          if (updated === original) return state;
+          return {
+            workoutPlans: state.workoutPlans.map((plan) => plan.id === planId ? updated : plan),
+            syncQueue: [
+              ...state.syncQueue,
+              enqueue('workout_plan', 'update', {
+                id: planId,
+                index,
+                session,
+                sessions: updated.sessions,
+                days: updated.days,
+                scope: 'day-content',
+              }),
+            ],
+          };
+        }),
       completeWorkout: (workout) =>
         set((state) => {
+          if (workout.guidedWorkoutId &&
+              state.workoutLogs.some((log) => log.guidedWorkoutId === workout.guidedWorkoutId)) return state;
           const item = {
             ...workout,
             id: id('workout_log'),
@@ -633,12 +706,13 @@ export const useProductionStore = create<ProductionState>()(
     }),
     {
       name: 'luminary.production.store',
-      storage: createJSONStorage(() => AsyncStorage),
+      skipHydration: true, storage: createJSONStorage(() => accountStorage),
       partialize: (state) => ({
         profileSettings: state.profileSettings,
         bodyProfile: state.bodyProfile,
         habits: state.habits,
         journalEntries: state.journalEntries,
+        journalDraft: state.journalDraft,
         meals: state.meals,
         mealPlan: state.mealPlan,
         workoutPlans: state.workoutPlans,

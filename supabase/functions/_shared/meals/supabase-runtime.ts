@@ -178,7 +178,8 @@ class SupabaseCommunityFoodProvider implements FoodSearchProvider {
     const query = input.query.trim().replace(/[,*()]/g, ' ');
     if (!query) return [];
     const params = new URLSearchParams({
-      select: 'id,name,brand,barcode,image_url,calories,protein_g,carbs_g,fat_g,food_servings(label,quantity,unit,calories,protein_g,carbs_g,fat_g,is_default)',
+      select:
+        'id,name,brand,barcode,image_url,calories,protein_g,carbs_g,fat_g,food_servings(label,quantity,unit,calories,protein_g,carbs_g,fat_g,is_default)',
       verification_status: 'eq.verified',
       or: `(name.ilike.*${query}*,brand.ilike.*${query}*)`,
       limit: String(Math.min(Math.max(input.limit ?? 20, 1), 50)),
@@ -188,7 +189,8 @@ class SupabaseCommunityFoodProvider implements FoodSearchProvider {
 
   async lookupBarcode(barcode: string): Promise<FoodSearchResult[]> {
     const params = new URLSearchParams({
-      select: 'id,name,brand,barcode,image_url,calories,protein_g,carbs_g,fat_g,food_servings(label,quantity,unit,calories,protein_g,carbs_g,fat_g,is_default)',
+      select:
+        'id,name,brand,barcode,image_url,calories,protein_g,carbs_g,fat_g,food_servings(label,quantity,unit,calories,protein_g,carbs_g,fat_g,is_default)',
       verification_status: 'eq.verified',
       barcode: `eq.${barcode}`,
       limit: '1',
@@ -197,7 +199,10 @@ class SupabaseCommunityFoodProvider implements FoodSearchProvider {
   }
 
   private async fetchFoods(params: URLSearchParams): Promise<FoodSearchResult[]> {
-    const response = await this.fetcher(`${this.config.supabaseUrl}/rest/v1/food_items?${params.toString()}`, { headers: serviceHeaders(this.config) });
+    const response = await this.fetcher(
+      `${this.config.supabaseUrl}/rest/v1/food_items?${params.toString()}`,
+      { headers: serviceHeaders(this.config) },
+    );
     await ensureOk(response, 'community_food_search_failed');
     const rows = await response.json();
     if (!Array.isArray(rows)) return [];
@@ -205,24 +210,27 @@ class SupabaseCommunityFoodProvider implements FoodSearchProvider {
       const item = safeObject(row);
       if (typeof item.id !== 'string' || typeof item.name !== 'string') return [];
       const servings = Array.isArray(item.food_servings) ? item.food_servings.map(safeObject) : [];
-      const selected = servings.find((serving) => serving.is_default === true) ?? servings[0] ?? item;
-      return [{
-        provider: 'community',
-        providerId: `community:${item.id}`,
-        name: item.name,
-        brand: optionalString(item.brand, 200),
-        barcode: optionalString(item.barcode, 32),
-        imageUrl: optionalString(item.image_url, 1000),
-        serving: {
-          label: optionalString(selected.label, 100) ?? '1 serving',
-          quantity: finiteRuntimeNumber(selected.quantity) ?? 1,
-          unit: optionalString(selected.unit, 30) ?? 'serving',
-          calories: finiteRuntimeNumber(selected.calories),
-          proteinG: finiteRuntimeNumber(selected.protein_g),
-          carbsG: finiteRuntimeNumber(selected.carbs_g),
-          fatG: finiteRuntimeNumber(selected.fat_g),
+      const selected =
+        servings.find((serving) => serving.is_default === true) ?? servings[0] ?? item;
+      return [
+        {
+          provider: 'community',
+          providerId: `community:${item.id}`,
+          name: item.name,
+          brand: optionalString(item.brand, 200),
+          barcode: optionalString(item.barcode, 32),
+          imageUrl: optionalString(item.image_url, 1000),
+          serving: {
+            label: optionalString(selected.label, 100) ?? '1 serving',
+            quantity: finiteRuntimeNumber(selected.quantity) ?? 1,
+            unit: optionalString(selected.unit, 30) ?? 'serving',
+            calories: finiteRuntimeNumber(selected.calories),
+            proteinG: finiteRuntimeNumber(selected.protein_g),
+            carbsG: finiteRuntimeNumber(selected.carbs_g),
+            fatG: finiteRuntimeNumber(selected.fat_g),
+          },
         },
-      }];
+      ];
     });
   }
 }
@@ -244,7 +252,11 @@ class SupabaseAiUsageStore implements PilotQuotaStore, PaidBudgetStore {
     return this.getUsageSince(userId, feature, utcStartOfWeek());
   }
 
-  private async getUsageSince(userId: string, feature: MealAIJobType, since: string): Promise<number> {
+  private async getUsageSince(
+    userId: string,
+    feature: MealAIJobType,
+    since: string,
+  ): Promise<number> {
     const params = new URLSearchParams({
       select: 'id',
       user_id: `eq.${userId}`,
@@ -271,7 +283,7 @@ class SupabaseAiUsageStore implements PilotQuotaStore, PaidBudgetStore {
   async getMonthlySpendUsd(): Promise<number> {
     const params = new URLSearchParams({
       select: 'estimated_cost_usd',
-      status: 'eq.succeeded',
+      status: 'in.(succeeded,failed)',
       created_at: `gte.${utcStartOfMonth()}`,
     });
     const response = await this.fetcher(

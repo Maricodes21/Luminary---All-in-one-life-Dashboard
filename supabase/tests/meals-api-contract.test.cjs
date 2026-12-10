@@ -18,6 +18,7 @@ const modules = Promise.all([
 ]);
 const runtimeModule = import(shared('supabase-runtime.ts'));
 const groundedModule = import(shared('grounded.ts'));
+const cofidModule = import(shared('cofid.ts'));
 
 test('grounded food retrieval accepts only allowlisted cited nutrition panels', async () => {
   const { FirecrawlGroundedFoodProvider } = await groundedModule;
@@ -77,9 +78,11 @@ test('publishes the complete meals action contract', async () => {
 
   assert.deepEqual(MEALS_ACTIONS, [
     'search-foods',
+    'catalogue-lookup-foods',
     'lookup-barcode',
     'submit-food',
     'analyze-meal-photo',
+    'resolve-meal-photo-ingredients',
     'daily-suggestions',
     'generate-meal-plan',
     'substitute-meal',
@@ -87,7 +90,7 @@ test('publishes the complete meals action contract', async () => {
   ]);
 });
 
-test('ranks localized branded records before generic records deterministically', async () => {
+test('ranks official complete generic records deterministically', async () => {
   const [, { rankFoodResults }] = await modules;
   const results = [
     {
@@ -113,8 +116,23 @@ test('ranks localized branded records before generic records deterministically',
   const forward = rankFoodResults(results, 'apple').map((item) => item.providerId);
   const reversed = rankFoodResults([...results].reverse(), 'apple').map((item) => item.providerId);
 
-  assert.deepEqual(forward, ['off:2', 'usda:1', 'usda:2']);
+  assert.deepEqual(forward, ['usda:1', 'off:2', 'usda:2']);
   assert.deepEqual(reversed, forward);
+});
+
+test('searches the versioned CoFID projection with source and serving provenance', async () => {
+  const { CofidFoodProvider } = await cofidModule;
+  const provider = new CofidFoodProvider();
+  const results = await provider.search({ query: 'porridge oats', locale: 'en-GB', limit: 5 });
+
+  assert.ok(results.length > 0);
+  assert.equal(results[0].provider, 'cofid');
+  assert.match(results[0].providerId, /^cofid:2021:/);
+  assert.equal(results[0].serving.quantity, 100);
+  assert.equal(results[0].serving.unit, 'g');
+  assert.equal(results[0].verificationStatus, 'verified');
+  assert.equal(results[0].sourceVersion, 'CoFID 2021');
+  assert.equal(results[0].nutritionBasis, 'per_100_g');
 });
 
 test('compound meal searches reject partial-name distractions', async () => {
@@ -589,8 +607,19 @@ test('uses AI only for weak searches and gracefully degrades every AI action', a
   assert.equal(interpretationCalls, 1);
   assert.equal(weakBody.data.interpretation.mode, 'ai');
 
+  const catalogueResponse = await aiHandler(new Request('https://example.test/meals-api', {
+    method: 'POST',
+    headers: { authorization: 'Bearer token', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'catalogue-lookup-foods', input: { query: 'bar' } }),
+  }));
+  assert.equal(catalogueResponse.status, 200);
+  assert.equal((await catalogueResponse.json()).data.interpretation.mode, 'deterministic');
+  assert.equal(interpretationCalls, 1);
+
   const disabledHandler = createMealsApiHandler({ ...common });
-  for (const action of MEALS_ACTIONS.slice(3)) {
+  for (const action of MEALS_ACTIONS.slice(4).filter(
+    (item) => item !== 'resolve-meal-photo-ingredients',
+  )) {
     const response = await disabledHandler(
       new Request('https://example.test/meals-api', {
         method: 'POST',
@@ -606,6 +635,68 @@ test('uses AI only for weak searches and gracefully degrades every AI action', a
     assert.equal(body.data.mode, 'deterministic', action);
     assert.equal(body.data.reason, 'ai_unavailable', action);
   }
+});
+
+test('resolves photo ingredients with deterministic generic providers and no second AI call', async () => {
+  const [, , , , , , , { createMealsApiHandler }] = await modules;
+  let aiCalls = 0;
+  const handler = createMealsApiHandler({
+    authenticate: async () => ({ id: 'user-a' }),
+    foodProviders: [
+      {
+        id: 'usda',
+        enabled: true,
+        search: async ({ query }) => [
+          {
+            provider: 'usda',
+            providerId: `usda:${query}`,
+            name: query,
+            verificationStatus: 'verified',
+            serving: { label: '100 g', quantity: 100, unit: 'g', calories: 100 },
+          },
+        ],
+        lookupBarcode: async () => [],
+      },
+      {
+        id: 'open_food_facts',
+        enabled: true,
+        search: async () => {
+          throw new Error('packaged provider should not run');
+        },
+        lookupBarcode: async () => [],
+      },
+    ],
+    aiProvider: {
+      available: true,
+      paid: false,
+      model: 'vision-test',
+      interpretQuery: async () => ({ normalizedTerms: [], providerIds: [] }),
+      run: async () => {
+        aiCalls += 1;
+        return {};
+      },
+    },
+  });
+
+  const response = await handler(
+    new Request('https://example.test/meals-api', {
+      method: 'POST',
+      headers: { authorization: 'Bearer token', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'resolve-meal-photo-ingredients',
+        input: { ingredients: [' tomato ', 'Tomato', 'brown rice'], locale: 'en-ZA' },
+      }),
+    }),
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    body.data.resolutions.map((item) => item.ingredient),
+    ['tomato', 'brown rice'],
+  );
+  assert.equal(body.data.resolutions[0].candidates[0].providerId, 'usda:tomato');
+  assert.equal(aiCalls, 0);
 });
 
 test('reuses locale-scoped AI query interpretations without another model call', async () => {

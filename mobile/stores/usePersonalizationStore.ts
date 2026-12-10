@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { accountStorage } from '@/lib/accountStorage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { NightlyReflection } from '@/lib/personalization';
@@ -52,6 +52,6 @@ export const usePersonalizationStore = create<PersonalizationState>()(
         }),
       clearPrivateCache: () => set({ reflections: [] }),
     }),
-    { name: 'luminary.personalization.v1', storage: createJSONStorage(() => AsyncStorage) },
+    { name: 'luminary.personalization.v1', skipHydration: true, storage: createJSONStorage(() => accountStorage) },
   ),
 );

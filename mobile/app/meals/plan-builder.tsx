@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 
 import { MealScreen } from '@/components/meals/MealScreen';
 import { recipeCatalog, type PreparationMethod } from '@/lib/meals/catalog';
 import { localDateKey } from '@/lib/meals/dates';
-import { buildCatalogPlan, type PreparationBalance } from '@/lib/meals/recommendations';
+import { buildCatalogPlan, planNutritionGaps, type PreparationBalance } from '@/lib/meals/recommendations';
 import type { MealType } from '@/lib/meals/types';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
@@ -27,8 +27,9 @@ export default function PlanBuilderScreen() {
   const replacePlans = useMealsStore((state) => state.replacePlans);
   const [days, setDays] = useState<5 | 7>(7);
   const [mealTypes, setMealTypes] = useState<MealType[]>(['breakfast', 'lunch', 'dinner']);
-  const [includeSnack, setIncludeSnack] = useState(false);
   const [highProtein, setHighProtein] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [planError, setPlanError] = useState('');
   const [preparationMethods, setPreparationMethods] = useState<PreparationMethod[]>([]);
   const [preparationBalance, setPreparationBalance] = useState<PreparationBalance>('spread');
   const today = localDateKey(new Date());
@@ -39,7 +40,9 @@ export default function PlanBuilderScreen() {
   const toggleMeal = (mealType: MealType) => setMealTypes((current) => current.includes(mealType) ? current.filter((item) => item !== mealType) : [...current, mealType]);
   const toggleMethod = (method: PreparationMethod) => setPreparationMethods((current) => current.includes(method) ? current.filter((item) => item !== method) : [...current, method]);
   const generate = () => {
+    if (isGenerating) return;
     if (!user?.profile) {
+      setPlanError('Set your nutrition profile first so we can build a plan for your goals and food preferences.');
       Alert.alert('Set your nutrition profile first', 'Your weight, goal, timing, allergies, and food preferences shape the plan.', [
         { text: 'Not now', style: 'cancel' },
         { text: 'Set profile', onPress: () => router.push('/meals/profile') },
@@ -47,30 +50,45 @@ export default function PlanBuilderScreen() {
       return;
     }
     if (!target || !mealTypes.length) {
+      setPlanError('Choose at least one meal time and make sure your nutrition target is ready.');
       Alert.alert('Choose at least one meal', 'Select the meal times you want Luminary to plan.');
       return;
     }
-    const plan = buildCatalogPlan({
-      recipes: recipeCatalog,
-      profile: user.profile,
-      target,
-      weekOf: today,
-      options: {
-        days,
-        mealTypes,
-        includeSnack,
-        highProtein,
-        preparationMethods,
-        preparationBalance,
-      },
-      history: user.planHistory ?? [],
-    });
-    if (!plan.entries.length) {
-      Alert.alert('No recipes fit yet', 'Try another cooking style or update your food preferences. You can still add meals from search.');
-      return;
-    }
-    replacePlans([plan]);
-    router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan' } });
+    const profile = user.profile;
+    const planTarget = target;
+    const planHistory = user.planHistory ?? [];
+    setPlanError('');
+    setIsGenerating(true);
+    requestAnimationFrame(() => setTimeout(() => {
+      try {
+        const plan = buildCatalogPlan({
+          recipes: recipeCatalog,
+          profile,
+          target: planTarget,
+          weekOf: today,
+          options: {
+            days,
+            mealTypes,
+            highProtein,
+            preparationMethods,
+            preparationBalance,
+          },
+          history: planHistory,
+        });
+        const gapDays = planNutritionGaps(plan, planTarget, days);
+        if (gapDays.length) {
+          setPlanError(`${gapDays.length} of ${days} days could not reach all your nutrition targets. Try more meal times or adjust your food preferences.`);
+          Alert.alert('This plan needs another pass', 'The available recipes cannot cover every day within your nutrition target and food preferences. Try more meal times or adjust your preferences before saving.');
+          return;
+        }
+        replacePlans([plan]);
+        router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan' } });
+      } catch {
+        setPlanError('We could not build your plan this time. Please try again.');
+      } finally {
+        setIsGenerating(false);
+      }
+    }, 0));
   };
 
   return (
@@ -80,7 +98,7 @@ export default function PlanBuilderScreen() {
         <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Meals to plan</Text>
         <View style={styles.row}>{planMealTypes.map((mealType) => <Toggle key={mealType} label={mealType} selected={mealTypes.includes(mealType)} onPress={() => toggleMeal(mealType)} />)}</View>
       </View>
-      <Setting label="Add a snack when it fits" detail="Snacks are skipped if they would exceed the daily target." selected={includeSnack} onPress={() => setIncludeSnack((value) => !value)} />
+      <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>We will add a measured snack or smoothie when your meals need more to cover the day.</Text>
       <View style={styles.group}>
         <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>How do you want to cook?</Text>
         <View style={styles.methodRow}>
@@ -109,9 +127,14 @@ export default function PlanBuilderScreen() {
       <View style={styles.profileSummary}>
         <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Your settings</Text>
         <Text style={[type.bodyMd, { color: palette.onSurface, marginTop: spacing.xs }]}>{user?.profile ? `${user.profile.goal} goal / ${target?.calories ?? '--'} calories / up to ${user.profile.maxPrepMinutes ?? 60} min` : 'Add your food preferences first'}</Text>
+        {target ? <Text style={[type.bodySm, { color: palette.onSurfaceVariant, marginTop: spacing.xs }]}>{target.proteinG}g protein · {target.carbsG}g carbs · {target.fatG}g fat each day</Text> : null}
         <Pressable onPress={() => router.push('/meals/profile')} style={styles.editProfile}><Text style={[type.labelSm, { color: palette.primary }]}>Edit preferences</Text></Pressable>
       </View>
-      <Pressable onPress={generate} style={styles.generate}><Text style={[type.labelMd, { color: palette.onPrimary }]}>Build my plan</Text></Pressable>
+      {planError ? <Text style={[type.bodySm, { color: palette.error }]}>{planError}</Text> : null}
+      <Pressable onPress={generate} disabled={isGenerating} style={styles.generate} accessibilityRole="button" accessibilityLabel={isGenerating ? 'Building your plan' : 'Build my plan'}>
+        {isGenerating ? <ActivityIndicator color={palette.onPrimary} /> : null}
+        <Text style={[type.labelMd, { color: palette.onPrimary }]}>{isGenerating ? 'Building your plan' : 'Build my plan'}</Text>
+      </Pressable>
     </MealScreen>
   );
 }
@@ -146,5 +169,5 @@ const styles = StyleSheet.create({
   knobOn: { alignSelf: 'flex-end', backgroundColor: palette.onPrimary },
   profileSummary: { backgroundColor: palette.surfaceContainerLow, borderRadius: radii.sm, padding: spacing.md },
   editProfile: { minHeight: 38, alignSelf: 'flex-start', justifyContent: 'center', marginTop: spacing.xs },
-  generate: { minHeight: 52, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.primary, borderRadius: radii.sm },
+  generate: { minHeight: spacing['2xl'] + spacing.xs, flexDirection: 'row', gap: spacing.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.primary, borderRadius: radii.sm },
 });

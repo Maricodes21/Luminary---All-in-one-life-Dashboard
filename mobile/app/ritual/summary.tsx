@@ -16,7 +16,7 @@ import { Card } from '@/components/ui/Card';
 import { SectionLabel } from '@/components/ui/SectionLabel';
 import { moodCopy } from '@/lib/mood';
 import { requestCompactNightlyReflection, compactAiConfigured } from '@/lib/ai/localGateway';
-import type { PersonalizationContext } from '@/lib/personalization';
+import type { NightlyReflection, PersonalizationContext } from '@/lib/personalization';
 import { persistReflection, removePersistedReflection } from '@/lib/personalizationPersistence';
 import { localDateKey } from '@/lib/meals/dates';
 import { useRitualStore } from '@/stores/useRitualStore';
@@ -45,9 +45,11 @@ export default function RitualSummary() {
   const workoutLogs = useProductionStore((state) => state.workoutLogs);
   const addJournalEntry = useProductionStore((state) => state.addJournalEntry);
   const mealsUser = useMealsStore(activeMealsUser);
-  const reflection = usePersonalizationStore((state) =>
+  const storedReflection = usePersonalizationStore((state) =>
     state.reflections.find((item) => item.localDate === session.localDate),
   );
+  const [draftReflection, setDraftReflection] = useState<NightlyReflection | null>(null);
+  const reflection = draftReflection?.localDate === session.localDate ? draftReflection : storedReflection;
   const saveReflection = usePersonalizationStore((state) => state.saveReflection);
   const acceptReflection = usePersonalizationStore((state) => state.acceptReflection);
   const rejectReflection = usePersonalizationStore((state) => state.rejectReflection);
@@ -84,6 +86,7 @@ export default function RitualSummary() {
   }
 
   async function generateReflection() {
+    if (!userId) return;
     if (!profileSettings.aiPersonalization) {
       Alert.alert(
         'Turn on optional AI reflection?',
@@ -114,33 +117,47 @@ export default function RitualSummary() {
           : {}),
       },
       commitments: { completed: habitsCompleted.length, scheduled: totalHabits },
-      movement: {
-        workoutCompleted: workoutLogs.some((workout) => workout.workoutDate === localDate),
-        sessionTitle: workoutLogs.find((workout) => workout.workoutDate === localDate)?.title,
-      },
+      ...(profileSettings.aiHealthContext ? {
+        movement: { workoutCompleted: workoutLogs.some((workout) => workout.workoutDate === localDate) },
+      } : {}),
       meals: {
         loggedMealCount:
           mealsUser?.meals.filter((meal) => meal.localDate === localDate).length ?? 0,
       },
-      ritual: { recentCompletionRate: 1 },
     };
     const generated = await requestCompactNightlyReflection(context);
+    const auth = useAuthStore.getState();
+    const permissions = useProductionStore.getState().profileSettings;
+    if (auth.authResolving || auth.user?.id !== userId) return;
+    if (!permissions.aiPersonalization ||
+        (profileSettings.aiJournalText && !permissions.aiJournalText) ||
+        (profileSettings.aiHealthContext && !permissions.aiHealthContext)) {
+      setGenerating(false);
+      return;
+    }
     if (generated) {
-      saveReflection(generated);
-      void persistReflection(generated);
-    } else
+      setDraftReflection(generated);
+    } else {
       setReflectionError(
         compactAiConfigured()
           ? 'Compact AI could not finish this reflection. Nothing was saved; try again when the model is available.'
           : 'Compact AI is not connected on this build. Add the local Luminary AI address to enable reflections.',
       );
+    }
     setGenerating(false);
   }
 
   function keepReflection() {
-    if (!reflection || reflection.status === 'accepted') return;
-    acceptReflection(reflection.id);
-    void persistReflection({ ...reflection, status: 'accepted' });
+    if (!reflection || reflection.status === 'accepted' || !userId ||
+        useAuthStore.getState().user?.id !== userId) return;
+    const accepted = { ...reflection, status: 'accepted' as const };
+    if (draftReflection?.id === reflection.id) {
+      saveReflection(accepted);
+      setDraftReflection(null);
+    } else {
+      acceptReflection(reflection.id);
+    }
+    void persistReflection(accepted, userId);
     const alreadySaved = journalEntries.some(
       (entry) =>
         entry.title === `Nightly reflection · ${reflection.theme}` &&
@@ -157,6 +174,10 @@ export default function RitualSummary() {
 
   function discardReflection() {
     if (!reflection) return;
+    if (draftReflection?.id === reflection.id) {
+      setDraftReflection(null);
+      return;
+    }
     rejectReflection(reflection.id);
     void removePersistedReflection(reflection);
   }

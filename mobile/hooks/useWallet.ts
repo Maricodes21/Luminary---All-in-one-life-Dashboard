@@ -27,42 +27,44 @@ export type BudgetBill = {
 };
 
 export function useWallet() {
-  const session = useAuthStore((s) => s.session);
+  const owner = useAuthStore((s) => s.authResolving ? null : s.user?.id ?? null);
 
   const transactionsQuery = useQuery({
-    queryKey: ['wallet_transactions'],
-    queryFn: async (): Promise<Transaction[]> => {
-      if (!session) return [];
+    queryKey: ['wallet_transactions', owner],
+    queryFn: async ({ signal }): Promise<Transaction[]> => {
+      if (!owner) return [];
       const { data, error } = await supabase
         .from('budget_transactions')
         .select('*')
-        .order('transaction_date', { ascending: false });
+        .eq('user_id', owner)
+        .order('transaction_date', { ascending: false })
+        .abortSignal(signal);
       if (error) throw new Error(error.message);
       return data as Transaction[];
     },
-    enabled: !!session,
+    enabled: !!owner,
   });
 
   const goalsQuery = useQuery({
-    queryKey: ['wallet_goals'],
-    queryFn: async (): Promise<BudgetGoal[]> => {
-      if (!session) return [];
-      const { data, error } = await supabase.from('budget_goals').select('*');
+    queryKey: ['wallet_goals', owner],
+    queryFn: async ({ signal }): Promise<BudgetGoal[]> => {
+      if (!owner) return [];
+      const { data, error } = await supabase.from('budget_goals').select('*').eq('user_id', owner).abortSignal(signal);
       if (error) throw new Error(error.message);
       return data as BudgetGoal[];
     },
-    enabled: !!session,
+    enabled: !!owner,
   });
 
   const billsQuery = useQuery({
-    queryKey: ['wallet_bills'],
-    queryFn: async (): Promise<BudgetBill[]> => {
-      if (!session) return [];
-      const { data, error } = await supabase.from('budget_bills').select('*');
+    queryKey: ['wallet_bills', owner],
+    queryFn: async ({ signal }): Promise<BudgetBill[]> => {
+      if (!owner) return [];
+      const { data, error } = await supabase.from('budget_bills').select('*').eq('user_id', owner).abortSignal(signal);
       if (error) throw new Error(error.message);
       return data as BudgetBill[];
     },
-    enabled: !!session,
+    enabled: !!owner,
   });
 
   return {

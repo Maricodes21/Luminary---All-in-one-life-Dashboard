@@ -12,21 +12,23 @@ export type JournalEntry = {
 };
 
 export function useJournalEntries() {
-  const session = useAuthStore((s) => s.session);
+  const owner = useAuthStore((s) => s.authResolving ? null : s.user?.id ?? null);
 
   return useQuery({
-    queryKey: ['journal_entries'],
-    queryFn: async (): Promise<JournalEntry[]> => {
-      if (!session) return [];
+    queryKey: ['journal_entries', owner],
+    queryFn: async ({ signal }): Promise<JournalEntry[]> => {
+      if (!owner) return [];
       const { data, error } = await supabase
         .from('journal_entries')
         .select('id, written_at, title, body, tags')
-        .order('written_at', { ascending: false });
+        .eq('user_id', owner)
+        .order('written_at', { ascending: false })
+        .abortSignal(signal);
 
       if (error) throw new Error(error.message);
       return data as JournalEntry[];
     },
-    enabled: !!session,
+    enabled: !!owner,
   });
 }
 

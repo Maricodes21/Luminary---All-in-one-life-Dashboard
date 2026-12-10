@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { getRecipeById, recipeCatalog } from './catalog';
+import { getRecipeVisualSource, recipeVisualIds } from './recipeVisuals';
 
 const mealTypes = ['breakfast', 'lunch', 'dinner', 'snack'] as const;
 
@@ -54,7 +55,10 @@ test('every recipe has quantified ingredients covered by detailed timed steps', 
       assert.ok(ingredient.name.trim().length > 0, `${recipe.id} has an unnamed ingredient`);
       assert.ok(ingredient.quantity > 0, `${recipe.id}/${ingredient.id} needs a quantity`);
       assert.ok(ingredient.unit.trim().length > 0, `${recipe.id}/${ingredient.id} needs a unit`);
-      assert.ok(coveredIngredientIds.has(ingredient.id), `${recipe.id}/${ingredient.id} is not used`);
+      assert.ok(
+        coveredIngredientIds.has(ingredient.id),
+        `${recipe.id}/${ingredient.id} is not used`,
+      );
     }
 
     for (const step of recipe.steps) {
@@ -62,7 +66,10 @@ test('every recipe has quantified ingredients covered by detailed timed steps', 
       assert.ok(step.durationMinutes > 0, `${recipe.id}/${step.id} needs a duration`);
       assert.ok(step.cue.trim().length >= 8, `${recipe.id}/${step.id} needs a cooking cue`);
       for (const ingredientId of step.ingredientIds) {
-        assert.ok(ingredientIds.has(ingredientId), `${recipe.id}/${step.id} has an unknown ingredient`);
+        assert.ok(
+          ingredientIds.has(ingredientId),
+          `${recipe.id}/${step.id} has an unknown ingredient`,
+        );
       }
     }
   }
@@ -94,13 +101,57 @@ test('every plan-ready recipe has an exact or bundled image', () => {
       assert.equal(recipe.imageUri, undefined, recipe.id);
       assert.equal(recipe.image.assetKey, recipe.id);
       assert.ok(recipe.image.alt.trim().length > 0, recipe.id);
+      assert.notEqual(getRecipeVisualSource(recipe.id), undefined, `${recipe.id} has no bundled asset`);
     } else assert.fail(`${recipe.id} is missing a meal image`);
   }
+  assert.equal(recipeVisualIds.length, recipeCatalog.length);
 });
 
 test('catalog exposes preparation methods and enough air-fryer variety for planning', () => {
   assert.ok(recipeCatalog.every((recipe) => recipe.preparationMethods.length > 0));
-  assert.ok(recipeCatalog.filter((recipe) => recipe.preparationMethods.includes('air-fryer')).length >= 4);
+  assert.ok(
+    recipeCatalog.filter((recipe) => recipe.preparationMethods.includes('air-fryer')).length >= 4,
+  );
   assert.ok(recipeCatalog.some((recipe) => recipe.preparationMethods.includes('slow-cooker')));
   assert.ok(recipeCatalog.some((recipe) => recipe.preparationMethods.includes('no-cook')));
+});
+
+test('researched recipes carry reviewable source, goal, and nutrition provenance', () => {
+  const researched = recipeCatalog.filter((recipe) => recipe.id.startsWith('recipe_research_'));
+
+  assert.equal(researched.length, 40);
+  assert.equal(researched.filter((recipe) => recipe.provenance?.platform === 'tiktok').length, 20);
+  assert.equal(
+    researched.filter((recipe) => recipe.provenance?.platform === 'pinterest').length,
+    16,
+  );
+  assert.equal(new Set(researched.map((recipe) => recipe.provenance?.sourceUrl)).size, 40);
+  for (const recipe of researched) {
+    assert.match(recipe.provenance?.sourceUrl ?? '', /^https:\/\//, recipe.id);
+    assert.match(recipe.provenance?.reviewedAt ?? '', /^\d{4}-\d{2}-\d{2}$/, recipe.id);
+    assert.ok((recipe.provenance?.revision.length ?? 0) > 0, recipe.id);
+    assert.ok((recipe.provenance?.nutritionSources.length ?? 0) >= 2, recipe.id);
+    assert.ok(
+      recipe.provenance?.nutritionSources.some(
+        (source) => source.evidenceType === 'creator_claim' || source.evidenceType == null,
+      ),
+      recipe.id,
+    );
+    assert.ok((recipe.goalTags?.length ?? 0) >= 3, recipe.id);
+    assert.ok(
+      recipe.goalTags?.some((tag) =>
+        [
+          'low-calorie',
+          'high-calorie',
+          'high-protein',
+          'low-fat',
+          'fat-loss',
+          'maintain',
+          'muscle-gain',
+          'weight-gain',
+        ].includes(tag),
+      ),
+      recipe.id,
+    );
+  }
 });

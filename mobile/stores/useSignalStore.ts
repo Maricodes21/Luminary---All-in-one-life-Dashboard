@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { accountStorage } from '@/lib/accountStorage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { DailySignal, DailySignalResponse, SignalInteraction } from '@/lib/dailySignals';
@@ -31,6 +31,6 @@ export const useSignalStore = create<SignalState>()(
         interactions: state.interactions.filter((item) => Date.now() - new Date(item.occurredAt).getTime() < 45 * 86_400_000),
       })),
     }),
-    { name: 'luminary.daily-signals.v1', storage: createJSONStorage(() => AsyncStorage) },
+    { name: 'luminary.daily-signals.v1', skipHydration: true, storage: createJSONStorage(() => accountStorage) },
   ),
 );

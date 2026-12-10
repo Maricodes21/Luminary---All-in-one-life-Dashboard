@@ -180,6 +180,7 @@ export default function FoodSearchScreen() {
 
 function sourceLabel(source: FoodSearchResult['source']) {
   if (source === 'usda') return 'USDA FoodData Central';
+  if (source === 'cofid') return 'UK CoFID 2021';
   if (source === 'open_food_facts') return 'Open Food Facts';
   if (source === 'community') return 'Verified Luminary community';
   if (source === 'grounded_web') return 'Cited online nutrition source';

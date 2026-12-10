@@ -27,6 +27,11 @@ jobs:
         id: pages
         continue-on-error: true
       - run: npm ci
+      - name: Check meal workflows
+        run: |
+          npm run test:meals --workspace=mobile
+          npm run test:meals:backend
+          node --test tools/luminary/meal-ai-gateway.test.cjs
       - name: Export Luminary for the web
         env:
           PAGES_CONFIGURED: ${{ steps.pages.outcome == 'success' }}
@@ -34,9 +39,14 @@ jobs:
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
           EXPO_PUBLIC_SPOTIFY_CLIENT_ID: ${{ vars.EXPO_PUBLIC_SPOTIFY_CLIENT_ID }}
+          EXPO_PUBLIC_LUMINARY_MEALS_AI_URL: ${{ vars.EXPO_PUBLIC_LUMINARY_MEALS_AI_URL }}
         run: |
           if [[ "$PAGES_CONFIGURED" != "true" ]]; then
             export PAGES_BASE_PATH="/${GITHUB_REPOSITORY##*/}"
+          fi
+          if [[ -n "$EXPO_PUBLIC_LUMINARY_MEALS_AI_URL" && "$EXPO_PUBLIC_LUMINARY_MEALS_AI_URL" != https://* ]]; then
+            echo '::error::The meal AI gateway URL for Pages must use HTTPS.'
+            exit 1
           fi
           npm run web:export
           if [[ "$PAGES_CONFIGURED" != "true" ]]; then
