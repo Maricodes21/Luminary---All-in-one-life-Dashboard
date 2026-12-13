@@ -147,13 +147,13 @@ async function rankRecipeIdeas(input, requestModel) {
   return { rankedIds: [...requested, ...ids.filter((id) => !requested.includes(id))] };
 }
 
-async function requestLocalModel(model, system, input, format) {
+async function requestLocalModel(model, system, input, format, keepAlive = '30m') {
   const response = await fetch('http://127.0.0.1:11437/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(75000),
     body: JSON.stringify({
-      model, stream: false, think: false, format, keep_alive: '30m',
+      model, stream: false, think: false, format, keep_alive: keepAlive,
       messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(input) }],
       options: { temperature: 0, num_ctx: 4096, num_predict: 450 },
     }),
@@ -179,6 +179,7 @@ function serve() {
   ]);
   const testers = configured(process.env.LUMINARY_MEALS_TESTER_IDS);
   const model = process.env.LUMINARY_MEALS_MODEL || 'gemma4:e2b';
+  const keepAlive = process.env.LUMINARY_MEALS_KEEP_WARM === '1' ? -1 : '30m';
   const port = Number(process.env.LUMINARY_MEALS_PORT ?? '11438');
   const server = createMealAiGateway({
     origins,
@@ -193,7 +194,7 @@ function serve() {
       const user = await response.json();
       return typeof user.id === 'string' ? user.id : null;
     },
-    requestModel: (system, input, format) => requestLocalModel(model, system, input, format),
+    requestModel: (system, input, format) => requestLocalModel(model, system, input, format, keepAlive),
   });
   server.requestTimeout = 18000;
   server.headersTimeout = 8000;
@@ -202,10 +203,11 @@ function serve() {
     void fetch('http://127.0.0.1:11437/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages: [], keep_alive: '30m', stream: false }),
+      body: JSON.stringify({ model, messages: [], keep_alive: keepAlive, stream: false, options: { num_ctx: 4096 } }),
       signal: AbortSignal.timeout(180000),
     }).then((response) => {
-      if (!response.ok) console.warn('Meal model will load on the first request.');
+      if (response.ok) console.log(`Meal model ready: ${model}`);
+      else console.warn('Meal model will load on the first request.');
     }).catch(() => console.warn('Meal model will load on the first request.'));
   });
 }

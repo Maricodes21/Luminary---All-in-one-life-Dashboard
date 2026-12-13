@@ -22,7 +22,7 @@ $env:LUMINARY_SUPABASE_PUBLISHABLE_KEY = 'your-public-project-key'
 node tools/luminary/meal-ai-gateway.cjs
 ```
 
-Gemma 4 E2B is the default. The gateway preloads the model at startup and asks Ollama to keep it warm for 30 minutes. The mobile form uses catalogue lookup if AI does not respond within about seven seconds.
+Gemma 4 E2B is the default. The gateway preloads the model at startup and asks Ollama to keep it warm for 30 minutes. On the dedicated preview runner, set `LUMINARY_MEALS_KEEP_WARM=1` to keep the model resident while Ollama is running. If Gemma cannot fit in memory, set `LUMINARY_MEALS_MODEL` to a locally verified smaller text model. The mobile form uses catalogue lookup if AI does not respond within about seven seconds.
 
 Start the app from a third shell and sign in to the configured test account.
 
@@ -34,6 +34,10 @@ npm run web --workspace=mobile
 The gateway validates the user's Supabase session and accepts the two meal operations. `LUMINARY_MEALS_TESTER_IDS` can limit an internet-accessible test endpoint to a comma-separated set of Supabase user IDs. The original catalogue search stays available if the gateway is absent. To use live catalogue-only lookup as well as the bundled records, deploy the updated `meals-api` Edge Function to the test project.
 
 ## Mobile testing from GitHub Pages
+
+The Luminary preview uses `https://luminary-meal-ai.kulture-kawaki-orders.workers.dev`. The Worker in `tools/luminary/meal-ai-edge.mjs` accepts the two meal routes from the GitHub Pages origin and forwards them through a Cloudflare VPC Service to `127.0.0.1:11438` on the Windows host. The gateway verifies the Supabase session and the preview account allowlist. Ollama stays on its separate loopback port.
+
+The hostname remains available across connector restarts. Live AI requires the Windows host, the Cloudflare connector, the local gateway and Ollama to be running.
 
 1. Decide which Supabase test project and accounts the Pages build will use. Start the meal gateway against that project.
 2. Make the gateway reachable through your HTTPS reverse proxy. Forward the two meal routes to `127.0.0.1:11438`. Add the site's exact origin to `LUMINARY_MEALS_ORIGINS`, for example `https://your-account.github.io`. Keep Ollama on loopback.
