@@ -27,6 +27,25 @@ export function isHabitSkippedOn(habit: Habit, date: string): boolean {
   return Boolean(habit.skippedOn?.includes(date) || habit.pausedOn?.includes(date));
 }
 
+export function isHabitDoneOn(habit: Habit, date: string): boolean {
+  return habit.completedOn.includes(date) && !isHabitSkippedOn(habit, date);
+}
+
+export function habitAndReplacements(habits: readonly Habit[], rootId: string): Habit[] {
+  const family = new Set([rootId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const habit of habits) {
+      if (habit.replacesId && family.has(habit.replacesId) && !family.has(habit.id)) {
+        family.add(habit.id);
+        grew = true;
+      }
+    }
+  }
+  return habits.filter((habit) => family.has(habit.id));
+}
+
 export function isHabitDueOn(habit: Habit, date: string): boolean {
   if (!isHabitActiveOn(habit, date)) return false;
   const schedule = habit.schedule ?? DEFAULT_HABIT_SCHEDULE;
@@ -44,7 +63,7 @@ export function scheduledHabitsForDate(habits: Habit[], date: string): Habit[] {
 export function habitDayLog(habits: Habit[], date: string) {
   const entries = sortHabits(habits).flatMap((habit) => {
     const skipped = isHabitSkippedOn(habit, date);
-    const done = !skipped && habit.completedOn.includes(date);
+    const done = isHabitDoneOn(habit, date);
     // Historical records still belong to this day after a schedule changes.
     if (!done && !skipped && !isHabitDueOn(habit, date)) return [];
     return [{ habit, done, skipped }];

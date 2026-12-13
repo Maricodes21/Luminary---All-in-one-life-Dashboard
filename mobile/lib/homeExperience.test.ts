@@ -22,12 +22,22 @@ test('home Spotify recap matches the Luminary editorial card and keeps four trac
   assert.doesNotMatch(source, /compactTrackGrid|compactArtistRow|compactCenteredText/);
 });
 
-test('Today gives goals and commitments priority while keeping the evening invitation', () => {
+test('Today leads with dashboard tiles and keeps the full habits list and evening check-in', () => {
   const source = fs.readFileSync(path.join(mobileRoot, 'app/(tabs)/index.tsx'), 'utf8');
   assert.match(source, /isRitualCompletedForDate\(ritualSession, today\)/);
   assert.match(source, /<WorkspaceScreen title="Today"/);
-  assert.ok(source.indexOf('Set a first step') < source.indexOf('>Habits<'));
-  assert.match(source, /scheduledHabitsForDate\(habits, today\)/);
+  const sections = ['label="Meals"', 'label="Health"', 'label="Money"', 'label="Journal"', '>Habits<', 'label="Listening today"', '>Evening check-in<'];
+  let previous = -1;
+  for (const section of sections) {
+    const position = source.indexOf(section);
+    assert.ok(position > previous, `${section} should follow the previous section`);
+    previous = position;
+  }
+  assert.match(source, /Next planned/);
+  assert.match(source, /Change workout time/);
+  assert.match(source, /habitDayLog\(habits, today\)/);
+  assert.match(source, /habitsToday\.entries\.map/);
+  assert.doesNotMatch(source, /Choose an action|scheduled\.slice/);
   assert.match(source, /Evening check-in/);
   assert.match(source, /isSpotifyRecapEligible\(recap\.data\)/);
   assert.match(source, /correctedListeningTag=\{listeningTag\}/);
@@ -36,12 +46,14 @@ test('Today gives goals and commitments priority while keeping the evening invit
   assert.doesNotMatch(source, /ritualDoneToday = habits/);
 });
 
-test('Spotify connection lives in Profile and Today can retry a failed recap', () => {
+test('both Today recap states open listening details with access to Spotify settings and retry', () => {
   const source = fs.readFileSync(path.join(mobileRoot, 'app/(tabs)/index.tsx'), 'utf8');
+  const music = fs.readFileSync(path.join(mobileRoot, 'app/music.tsx'), 'utf8');
   const profile = fs.readFileSync(path.join(mobileRoot, 'app/settings.tsx'), 'utf8');
-  assert.doesNotMatch(source, /Connect Spotify/);
-  assert.match(source, /spotify\.isConnected && recap\.isError/);
-  assert.match(source, /recap\.refetch\(\)/);
+  assert.match(source, /label="Listening today" onPress=\{\(\) => router\.push\('\/music'\)\}/);
+  assert.match(source, /No plays recorded today/);
+  assert.match(music, /Open Spotify settings/);
+  assert.match(music, /onPress=\{\(\) => refetch\(\)\}/);
   assert.match(profile, /label="Spotify"/);
 });
 

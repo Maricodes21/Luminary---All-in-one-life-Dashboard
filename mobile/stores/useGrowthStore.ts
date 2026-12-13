@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { accountStorage } from '@/lib/accountStorage';
-import { goalPlanOn, shiftDay, weekStart, type Goal, type GoalPlan } from '@/lib/growth';
+import { goalChangeDate, goalPlanOn, type Goal, type GoalPlan } from '@/lib/growth';
 import { localDateKey } from '@/lib/meals/dates';
 import { makeUuid } from '@/lib/meals/state';
 
@@ -35,11 +35,7 @@ export const useGrowthStore = create<GrowthState>()(persist((set) => ({
   revise: (id, plan) => set(({ goals }) => ({
     goals: goals.map((goal) => {
       if (goal.id !== id) return goal;
-      const day = today();
-      const active = goalPlanOn(goal, day);
-      // Choosing the first action takes effect today. Later edits preserve this week's report.
-      const from = active && !active.action && !active.paused && plan.action && !plan.paused
-        ? day : localDateKey(shiftDay(weekStart(new Date()), 7));
+      const from = goalChangeDate(goal, today(), plan, Boolean(plan.habitId));
       return { ...goal, plans: [...goal.plans.filter((item) => item.from < from), { ...plan, from }] };
     }),
   })),
@@ -48,7 +44,7 @@ export const useGrowthStore = create<GrowthState>()(persist((set) => ({
       if (goal.id !== id) return goal;
       const day = today();
       const plan = goalPlanOn(goal, day);
-      if (!plan || plan.paused || !plan.action || plan.source !== 'manual') return goal;
+      if (!plan || plan.paused || !plan.action || plan.source !== 'manual' || plan.habitId) return goal;
       return { ...goal, checked: checked ? [...new Set([...goal.checked, day])] : goal.checked.filter((date) => date !== day) };
     }),
   })),

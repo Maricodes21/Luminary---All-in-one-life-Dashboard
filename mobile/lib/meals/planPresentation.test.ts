@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { currentMealPlan } from './planPresentation';
-import type { MealPlan } from './types';
+import { currentMealPlan, nextPlannedMeal } from './planPresentation';
+import type { MealLogRecord, MealPlan } from './types';
 
 const current: MealPlan = {
   id: 'new-week',
@@ -27,4 +27,16 @@ test('newly created plan remains visible with five planned days and imperfect ma
   assert.equal(currentMealPlan([previous, current], '2026-09-24')?.id, current.id);
   assert.equal(currentMealPlan([previous], '2026-09-24'), null);
   assert.equal(currentMealPlan([{ ...current, entries: [] }], '2026-09-24'), null);
+});
+
+test('Today points to an unlogged meal in the current or next meal window', () => {
+  const date = '2026-09-24';
+  const plan = { ...current, entries: [...current.entries,
+    { ...current.entries[0], id: 'lunch', name: 'Rice bowl', mealType: 'lunch' as const },
+    { ...current.entries[0], id: 'dinner', name: 'Bean tacos', mealType: 'dinner' as const },
+  ] };
+  const lunch: MealLogRecord = { ...plan.entries[5], consumedAt: '2026-09-24T12:00:00.000Z', timezone: 'Africa/Johannesburg' };
+  assert.equal(nextPlannedMeal([plan], [], date, new Date(`${date}T12:00:00`))?.name, 'Rice bowl');
+  assert.equal(nextPlannedMeal([plan], [lunch], date, new Date(`${date}T12:00:00`))?.name, 'Bean tacos');
+  assert.equal(nextPlannedMeal([plan], [], date, new Date(`${date}T23:30:00`)), undefined);
 });

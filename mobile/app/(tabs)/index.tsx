@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import type { ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { palette, radii, spacing, type } from '@luminary/design-system';
@@ -7,15 +9,17 @@ import { GoalButton } from '@/components/growth/GoalButton';
 import { SpotifyDailyRecap } from '@/components/spotify/SpotifyDailyRecap';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Card } from '@/components/ui/Card';
-import { Icon } from '@/components/ui/Icon';
+import { Icon, type IconName } from '@/components/ui/Icon';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { WorkspaceScreen } from '@/components/ui/WorkspaceScreen';
 import { InstallLuminaryCard } from '@/components/web/InstallLuminaryCard';
 import { useGrowth } from '@/hooks/useGrowth';
 import { useSpotifyAuth } from '@/hooks/useSpotifyAuth';
 import { formatHomeDate, isRitualCompletedForDate, selectDailyRitualSignals } from '@/lib/dailyRitual';
-import { goalSources } from '@/lib/growth';
-import { scheduledHabitsForDate } from '@/lib/habits';
+import { habitDayLog } from '@/lib/habits';
+import { nextPlannedMeal } from '@/lib/meals/planPresentation';
+import { calculateMealTotals } from '@/lib/meals/totals';
+import { mergeTransactions, transactionsForMonth } from '@/lib/monthlySpending';
 import { fetchRecap } from '@/lib/spotify';
 import { isSpotifyRecapEligible } from '@/lib/spotifyRecap';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -28,18 +32,19 @@ import { useRitualStore } from '@/stores/useRitualStore';
 
 export default function TodayScreen() {
   const router = useRouter();
-  const { date, today, progress, records } = useGrowth();
+  const { width, fontScale } = useWindowDimensions();
+  const sideBySide = width / fontScale >= 350;
+  const { date, today, progress, records, expenses, habits, wallet } = useGrowth();
   const owner = useAuthStore((s) => s.user?.id);
   const checkToday = useGrowthStore((s) => s.checkToday);
-  const [lastChecked, setLastChecked] = useState<{ id: string; date: string }>();
-  const habits = useProductionStore((s) => s.habits);
   const toggleHabit = useProductionStore((s) => s.toggleHabitCompletion);
   const recordDecision = useDecisionStore((s) => s.record);
   const workoutPlan = useProductionStore((s) => s.workoutPlans[0]);
   const workoutAdjustment = useProductionStore((s) => s.workoutAdjustments?.[today]);
   const adjustWorkoutDay = useProductionStore((s) => s.adjustWorkoutDay);
   const [workoutMinutes, setWorkoutMinutes] = useState<number | null>(null);
-  const meals = useMealsStore(activeMealsUser)?.meals;
+  const mealsUser = useMealsStore(activeMealsUser);
+  const ensureNutritionTarget = useMealsStore((s) => s.ensureTarget);
   const ritualSession = useRitualStore((s) => s.session);
   const ritualHydrated = useRitualStore((s) => s.hasHydrated);
   const ensureRitual = useRitualStore((s) => s.ensureSession);
@@ -52,30 +57,44 @@ export default function TodayScreen() {
     enabled: Boolean(owner && spotify.isConnected),
     staleTime: 60 * 60 * 1000,
   });
+  const listeningTotals = recap.data ? `${recap.data.minutesListened} min · ${recap.data.trackCount} plays` : null;
 
   useEffect(() => {
     if (ritualHydrated) ensureRitual(today);
   }, [ensureRitual, ritualHydrated, today]);
 
+  useEffect(() => {
+    if (mealsUser?.profile) ensureNutritionTarget();
+  }, [ensureNutritionTarget, mealsUser?.profile, today]);
+
   const ritualDone = ritualHydrated && isRitualCompletedForDate(ritualSession, today);
   const ritualStarted = ritualSession.localDate === today && ritualSession.status === 'in_progress';
-  const scheduled = scheduledHabitsForDate(habits, today);
-  const focus = progress.find((item) => lastChecked?.date === today && item.goal.id === lastChecked.id)
-    ?? progress.find((item) => item.plan.action && !item.completed.includes(today) && item.completed.length < item.target)
-    ?? progress.find((item) => !item.plan.action)
-    ?? progress[0];
-  const doneToday = focus?.completed.includes(today) ?? false;
-  const focusRoute = focus ? goalSources[focus.plan.source].route : null;
+  const habitsToday = habitDayLog(habits, today);
+  const legacyCheckoffs = progress.filter(({ plan }) => plan.source === 'manual' && !plan.habitId && plan.action);
+  const doneHabits = habitsToday.completed + legacyCheckoffs.filter(({ completed }) => completed.includes(today)).length;
+  const totalHabits = habitsToday.total + legacyCheckoffs.length;
+  const mealsToday = mealsUser?.meals.filter((meal) => meal.localDate === today) ?? [];
+  const calories = Math.round(calculateMealTotals(mealsToday).calories);
+  const caloriesTarget = mealsUser?.targets[today]?.calories;
+  const upcomingMeal = nextPlannedMeal(mealsUser?.plans ?? [], mealsToday, today, new Date());
+  const moneyHistory = mergeTransactions(
+    expenses.map(({ id, transactionDate, amount }) => ({ id, date: transactionDate, amount })),
+    wallet.transactions.map(({ id, transaction_date, amount }) => ({ id, date: transaction_date, amount: Number(amount) })),
+  );
+  const monthLogged = transactionsForMonth(moneyHistory, date).reduce((total, item) => total + item.amount, 0);
   const workoutIndex = workoutPlan?.scheduledWeekdays?.indexOf(date.getDay()) ?? -1;
   const workout = workoutIndex >= 0 ? workoutPlan?.sessions?.[workoutIndex] : undefined;
   const activeAdjustment = workoutAdjustment && workoutAdjustment.planId === workoutPlan?.id &&
     workoutAdjustment.sessionId === workout?.id ? workoutAdjustment : undefined;
   const currentMinutes = activeAdjustment?.durationMinutes ?? workout?.durationMinutes;
+  const workoutLogged = records.health.has(today);
+  const plannedWorkout = !workoutLogged && workout && currentMinutes;
+  const spendingLoading = wallet.isLoading && !moneyHistory.length;
 
   function startCheckIn() {
     const signals = selectDailyRitualSignals({
       now: new Date(),
-      loggedMealTypes: meals?.filter((meal) => meal.localDate === today).map((meal) => meal.mealType) ?? [],
+      loggedMealTypes: mealsToday.map((meal) => meal.mealType),
       purchaseCount: records.money.has(today) ? 1 : 0,
       workoutPlanned: Boolean(workout),
       workoutCompleted: records.health.has(today),
@@ -87,63 +106,82 @@ export default function TodayScreen() {
 
   return (
     <WorkspaceScreen title="Today" description={formatHomeDate(date)}>
-      <Card variant="featured" style={styles.stack}>
-        {focus ? (
-          <>
-            <Text style={[type.bodySm, styles.muted]}>{focus.plan.title}</Text>
-            <Text accessibilityRole="header" style={[type.headlineLg, styles.title]}>{focus.plan.action || 'Set a first step'}</Text>
-            {focus.plan.action ? <>
-              <Text style={[type.bodyMd, doneToday ? styles.complete : styles.muted]}>
-                {doneToday ? 'Recorded today · ' : ''}{focus.completed.length} of {focus.target} days this week
+      <View style={styles.stack}>
+        <DashboardCard icon="meals" label="Meals" featured onPress={() => router.navigate('/(tabs)/meals')}>
+          {caloriesTarget || mealsToday.length ? (
+            <Text style={[type.displaySm, styles.metric]}>
+              {calories.toLocaleString()} <Text style={[type.bodyMd, styles.muted]}>
+                {caloriesTarget ? `/ ${caloriesTarget.toLocaleString()} kcal` : 'kcal logged'}
               </Text>
-              <ProgressBar value={focus.completed.length} max={focus.target} />
-              {focusRoute ? (
-                <GoalButton label={doneToday ? 'View log' : goalSources[focus.plan.source].action}
-                  onPress={() => router.navigate(focusRoute)} primary={!doneToday} />
-              ) : (
-                <GoalButton label={doneToday ? 'Undo check-off' : 'Mark done'}
-                  onPress={() => { setLastChecked({ id: focus.goal.id, date: today }); checkToday(focus.goal.id, !doneToday); }} primary={!doneToday} />
-              )}
-            </> : (
-              <GoalButton label="Choose an action" onPress={() => router.navigate({ pathname: '/(tabs)/growth', params: { edit: focus.goal.id } })} primary />
-            )}
-          </>
-        ) : (
-          <>
-            <Text accessibilityRole="header" style={[type.headlineLg, styles.title]}>What would you like to work on?</Text>
-            <GoalButton label="Add a goal" onPress={() => router.navigate({ pathname: '/(tabs)/growth', params: { edit: 'new' } })} primary />
-          </>
-        )}
-        {focus ? <GoalButton label="See weekly progress" onPress={() => router.navigate('/(tabs)/growth')} /> : null}
-      </Card>
+            </Text>
+          ) : <Text style={[type.bodyMd, styles.muted]}>No meals logged today</Text>}
+          {caloriesTarget ? <ProgressBar value={calories} max={caloriesTarget} style={styles.calorieTrack} /> : null}
+          {upcomingMeal ? (
+            <Text style={[type.bodySm, styles.muted]}>
+              Next planned · <Text style={styles.title}>{upcomingMeal.name}</Text>
+            </Text>
+          ) : null}
+        </DashboardCard>
+
+        <View style={[styles.stack, sideBySide && styles.tilePair]}>
+          <DashboardCard icon="health" label="Health" style={sideBySide ? styles.pairedTile : undefined}
+            onPress={() => router.navigate('/(tabs)/health')}
+            footer={plannedWorkout ? <GoalButton label="Change workout time" onPress={() => setWorkoutMinutes(currentMinutes)} /> : null}>
+            {plannedWorkout ? <>
+              <Text style={[type.headlineSm, styles.metric]}>{currentMinutes} min</Text>
+              <Text style={[type.bodySm, styles.muted]}>{workout.title}</Text>
+            </> : <Text style={[type.bodyMd, styles.muted]}>{workoutLogged ? 'Workout logged today' : 'No workout scheduled today'}</Text>}
+          </DashboardCard>
+          <DashboardCard icon="money" label="Money" style={sideBySide ? styles.pairedTile : undefined}
+            onPress={() => router.navigate('/(tabs)/money')}>
+            {spendingLoading ? <Text style={[type.bodyMd, styles.muted]}>Loading spending…</Text> : <>
+              <Text style={[type.headlineSm, styles.metric]}>
+                {monthLogged.toLocaleString('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 })}
+              </Text>
+              <Text style={[type.bodySm, styles.muted]}>Logged this month</Text>
+            </>}
+          </DashboardCard>
+        </View>
+
+        <DashboardCard icon="journal" label="Journal" onPress={() => router.navigate('/(tabs)/journal')}>
+          <Text style={[type.bodyMd, styles.muted]}>{records.journal.has(today) ? 'Note saved today' : 'No note yet today'}</Text>
+        </DashboardCard>
+      </View>
 
       <Card style={styles.stack}>
         <View style={styles.spread}>
           <Text accessibilityRole="header" style={[type.headlineSm, styles.sectionTitle]}>Habits</Text>
           <GoalButton label="View habits" onPress={() => router.push('/habits')} />
         </View>
-        {scheduled.length ? scheduled.slice(0, 3).map((habit) => {
-          const done = habit.completedOn.includes(today);
-          return (
-            <Pressable
-              key={habit.id}
-              accessibilityRole="checkbox"
-              aria-checked={done}
-              accessibilityState={{ checked: done }}
-              style={styles.habit}
-              onPress={() => {
-                toggleHabit(habit.id, today);
-                recordDecision({ domain: 'habits', action: 'commitment', outcome: done ? 'undone' : 'completed', localDate: today });
-              }}
-            >
-              <View style={[styles.habitIcon, done && styles.habitDone]}>
-                <Icon name={done ? 'check' : 'calendar'} color={done ? palette.onPrimary : palette.onSurfaceVariant} size={18} />
-              </View>
-              <Text style={[type.bodyMd, styles.sectionTitle]}>{habit.name}</Text>
-            </Pressable>
-          );
-        }) : <Text style={[type.bodyMd, styles.muted]}>Nothing scheduled today.</Text>}
+        {totalHabits ? <Text accessibilityLiveRegion="polite" style={[type.bodyMd, styles.muted]}>{doneHabits} of {totalHabits} done today</Text> : null}
+        {habitsToday.entries.map(({ habit, done, skipped }) => (
+          <HabitCheck key={habit.id} name={habit.name} done={done} skipped={skipped} onPress={() => {
+            toggleHabit(habit.id, today);
+            recordDecision({ domain: 'habits', action: 'commitment', outcome: done ? 'undone' : 'completed', localDate: today });
+          }} />
+        ))}
+        {legacyCheckoffs.map(({ goal, plan, completed }) => (
+          <HabitCheck key={goal.id} name={plan.action} done={completed.includes(today)}
+            onPress={() => checkToday(goal.id, !completed.includes(today))} />
+        ))}
+        {!habitsToday.entries.length && !legacyCheckoffs.length ? <Text style={[type.bodyMd, styles.muted]}>No habits scheduled today.</Text> : null}
       </Card>
+
+      {spotify.isConnected && isSpotifyRecapEligible(recap.data) ? (
+        <SpotifyDailyRecap recap={recap.data} compact
+          correctedListeningTag={listeningTag}
+          onOpenSummary={() => router.push('/music')}
+        />
+      ) : (
+        <DashboardCard icon="headphones" label="Listening today" onPress={() => router.push('/music')}>
+          <Text style={[type.bodyMd, styles.muted]}>
+            {!spotify.isConnected ? 'Connect Spotify for your recap'
+              : recap.isError ? 'Couldn’t load your listening'
+              : recap.isFetching ? 'Checking today’s listening…'
+              : listeningTotals ?? 'No plays recorded today'}
+          </Text>
+        </DashboardCard>
+      )}
 
       <Card variant="recessed" style={styles.spread}>
         <View style={styles.sectionTitle}>
@@ -154,15 +192,6 @@ export default function TodayScreen() {
           : <GoalButton label={ritualStarted ? 'Resume' : 'Start'} onPress={startCheckIn} />}
       </Card>
 
-      {workout && currentMinutes && !records.health.has(today) ? (
-        <Card variant="recessed" style={styles.spread}>
-          <View style={styles.sectionTitle}>
-            <Text accessibilityRole="header" style={[type.headlineSm, styles.title]}>{workout.title}</Text>
-            <Text style={[type.bodySm, styles.muted]}>{currentMinutes} min planned</Text>
-          </View>
-          <GoalButton label="Change time" onPress={() => setWorkoutMinutes(currentMinutes)} />
-        </Card>
-      ) : null}
       {workout && workoutPlan && workoutMinutes != null ? (
         <ActionSheet title="Time for today’s workout" visible onClose={() => setWorkoutMinutes(null)}>
           {[...new Set([15, 25, 40, 55, 60, workout.durationMinutes, workoutMinutes])].sort((a, b) => a - b).map((minutes) => (
@@ -177,16 +206,47 @@ export default function TodayScreen() {
         </ActionSheet>
       ) : null}
 
-      {isSpotifyRecapEligible(recap.data) ? (
-        <SpotifyDailyRecap recap={recap.data} compact
-          correctedListeningTag={listeningTag}
-          onOpenSummary={() => router.push('/music')}
-        />
-      ) : spotify.isConnected && recap.isError ? (
-        <GoalButton label="Retry listening recap" onPress={() => void recap.refetch()} />
-      ) : null}
       <InstallLuminaryCard />
     </WorkspaceScreen>
+  );
+}
+
+function HabitCheck({ name, done, skipped = false, onPress }: {
+  name: string; done: boolean; skipped?: boolean; onPress: () => void;
+}) {
+  return (
+    <Pressable accessibilityRole="checkbox" accessibilityLabel={skipped ? `${name}, skipped` : name}
+      accessibilityState={{ checked: done, disabled: skipped }} disabled={skipped} style={styles.habit} onPress={onPress}>
+      <View style={[styles.habitIcon, done && styles.habitDone]}>
+        <Icon name={done ? 'check' : 'calendar'} color={done ? palette.onPrimary : palette.onSurfaceVariant} size={18} />
+      </View>
+      <Text style={[type.bodyMd, styles.sectionTitle]}>{name}</Text>
+      {skipped ? <Text style={[type.bodySm, styles.muted]}>Skipped</Text> : null}
+    </Pressable>
+  );
+}
+
+function DashboardCard({ icon, label, onPress, children, featured, footer, style }: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  children: ReactNode;
+  featured?: boolean;
+  footer?: ReactNode;
+  style?: ViewStyle;
+}) {
+  return (
+    <Card variant={featured ? 'featured' : 'default'} style={[styles.tile, style]}>
+      <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.tileLink, pressed && styles.pressed]}>
+        <View style={styles.tileHeader}>
+          <Icon name={icon} color={palette.primary} size={18} />
+          <Text style={[type.titleMd, styles.sectionTitle]}>{label}</Text>
+          <View style={styles.forward}><Icon name="back" size={16} color={palette.onSurfaceVariant} /></View>
+        </View>
+        {children}
+      </Pressable>
+      {footer ? <View style={styles.tileFooter}>{footer}</View> : null}
+    </Card>
   );
 }
 
@@ -196,8 +256,17 @@ const styles = StyleSheet.create({
   title: { color: palette.onSurface },
   sectionTitle: { color: palette.onSurface, flex: 1 },
   muted: { color: palette.onSurfaceVariant },
-  complete: { color: palette.tertiary },
   habit: { minHeight: spacing['2xl'], flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingRight: spacing.sm },
+  tile: { padding: 0, minWidth: 0 },
+  tilePair: { flexDirection: 'row' },
+  pairedTile: { flex: 1 },
+  tileHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  tileLink: { flexGrow: 1, minHeight: spacing['3xl'], padding: spacing.md, gap: spacing.sm },
+  tileFooter: { paddingHorizontal: spacing.xs, paddingBottom: spacing.xs },
+  metric: { color: palette.onSurface, fontVariant: ['tabular-nums'] },
+  calorieTrack: { backgroundColor: palette.surfaceContainerHighest },
+  pressed: { opacity: 0.7 },
+  forward: { transform: [{ rotate: '180deg' }] },
   habitIcon: { alignItems: 'center', justifyContent: 'center', width: spacing.xl, height: spacing.xl, borderRadius: radii.sm, backgroundColor: palette.surfaceContainerHighest },
   habitDone: { backgroundColor: palette.primary },
 });

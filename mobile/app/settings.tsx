@@ -19,6 +19,7 @@ import { Icon } from '@/components/ui/Icon';
 import { QuickActionTile } from '@/components/ui/QuickActionTile';
 import { SectionLabel } from '@/components/ui/SectionLabel';
 import { scheduleEveningReminder } from '@/lib/notifications';
+import { compactAiConfigured } from '@/lib/ai/localGateway';
 import { supabase } from '@/lib/supabase';
 import { useSpotifyAuth } from '@/hooks/useSpotifyAuth';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -83,14 +84,14 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
         const consentRows = [
           ['ai_personalization', aiPersonalization, ['derived_first_party_signals']],
           ['ai_journal_text', aiJournalText, ['raw_journal_text']],
-          ['ai_health', aiHealthContext, ['health_connect_context']],
+          ['ai_health', aiHealthContext, ['workout_completion']],
         ] as const;
         const { error: consentError } = await supabase.from('integration_consents').upsert(
           consentRows.map(([integration, enabled, scope]) => ({
             user_id: session.user.id,
             integration,
             scope: [...scope],
-            consent_copy_version: 'luminary-ai-v1',
+            consent_copy_version: 'luminary-ai-v2',
             granted_at: new Date().toISOString(),
             revoked_at: enabled ? null : new Date().toISOString(),
           })),
@@ -192,25 +193,29 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
         <Text
           style={[type.bodySm, { color: palette.onSurfaceVariant, marginVertical: spacing.sm }]}
         >
-          Choose what AI can use for reflections.
+          {compactAiConfigured()
+            ? 'Choose what to include when you request an evening reflection.'
+            : 'Evening reflection AI is unavailable in this build. You can save your choices.'}
         </Text>
         <ToggleRow
           label="AI reflections"
-          detail="Offer reflections based on your check-ins and logs."
+          detail="Use your check-in and log summaries to draft a reflection when you ask."
           value={aiPersonalization}
           onValueChange={setAiPersonalization}
         />
         <ToggleRow
-          label="Journal text"
-          detail="Allow raw journal text in an AI reflection. Tags still work without this."
+          label="Include journal entries"
+          detail="Use excerpts from up to three notes from that day. Journal tags can guide a reflection with this off."
           value={aiJournalText}
           onValueChange={setAiJournalText}
+          disabled={!aiPersonalization}
         />
         <ToggleRow
-          label="Workout activity"
-          detail="Share whether you completed a workout."
+          label="Include workout check-off"
+          detail="Use whether you logged a workout that day, for example to ask how it felt."
           value={aiHealthContext}
           onValueChange={setAiHealthContext}
+          disabled={!aiPersonalization}
         />
       </Card>
 
@@ -269,11 +274,13 @@ function ToggleRow({
   detail,
   value,
   onValueChange,
+  disabled = false,
 }: {
   label: string;
   detail: string;
   value: boolean;
   onValueChange: (next: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <View style={styles.toggleRow}>
@@ -287,6 +294,7 @@ function ToggleRow({
         accessibilityLabel={label}
         value={value}
         onValueChange={onValueChange}
+        disabled={disabled}
         trackColor={{ false: palette.surfaceContainerHighest, true: `${palette.primary}80` }}
         thumbColor={value ? palette.primary : palette.onSurfaceVariant}
       />

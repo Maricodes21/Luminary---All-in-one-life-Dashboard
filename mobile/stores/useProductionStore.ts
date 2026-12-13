@@ -40,6 +40,7 @@ export type Habit = {
   schedule?: HabitSchedule;
   activeFrom?: string;
   activeUntil?: string;
+  replacesId?: string;
   skippedOn?: string[];
   /** Legacy persisted field. New writes use skippedOn. */
   pausedOn?: string[];
@@ -213,7 +214,7 @@ type ProductionState = {
   expensePrompts: ExpensePrompt[];
   syncQueue: SyncQueueItem[];
   updateProfileSettings: (settings: Partial<ProfileSettings>) => void;
-  addHabit: (name: string, options?: { category?: string; schedule?: HabitSchedule; activeFrom?: string }) => void;
+  addHabit: (name: string, options?: { category?: string; schedule?: HabitSchedule; activeFrom?: string }) => string;
   loadStarterHabits: (names: string[]) => void;
   updateHabit: (id: string, name: string) => void;
   updateHabitDetails: (id: string, details: Partial<Pick<Habit, 'name' | 'category' | 'schedule'>>) => void;
@@ -337,10 +338,11 @@ export const useProductionStore = create<ProductionState>()(
         }
         return { habits };
       }),
-      addHabit: (name, options = {}) =>
+      addHabit: (name, options = {}) => {
+        const habitId = id('habit');
         set((state) => {
           const habit = {
-            id: id('habit'),
+            id: habitId,
             name: name.trim(),
             position: state.habits.length,
             completedOn: [],
@@ -350,7 +352,9 @@ export const useProductionStore = create<ProductionState>()(
             schedule: options.schedule ?? { days: [0, 1, 2, 3, 4, 5, 6], timeWindow: 'anytime' as const, weeklyTarget: 5 },
           };
           return { habits: [...state.habits, habit], syncQueue: [...state.syncQueue, enqueue('habit', 'create', habit)] };
-        }),
+        });
+        return habitId;
+      },
       updateHabit: (habitId, name) =>
         set((state) => ({
           habits: state.habits.map((habit) => (habit.id === habitId ? { ...habit, name: name.trim() } : habit)),
@@ -388,6 +392,7 @@ export const useProductionStore = create<ProductionState>()(
             category: replacement.category ?? previous.category,
             schedule: replacement.schedule ?? previous.schedule,
             activeFrom: effectiveDate,
+            replacesId: habitId,
           };
           return {
             habits: [...state.habits.map((item) => (item.id === habitId ? { ...item, activeUntil } : item)), habit],

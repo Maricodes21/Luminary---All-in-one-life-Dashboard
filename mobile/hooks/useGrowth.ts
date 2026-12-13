@@ -3,7 +3,7 @@ import { useHealthMetrics } from '@/hooks/useHealthMetrics';
 import { useJournalEntries } from '@/hooks/useJournalEntries';
 import { useWallet } from '@/hooks/useWallet';
 import { localDateKey } from '@/lib/meals/dates';
-import { goalWeek, shiftDay, weekStart } from '@/lib/growth';
+import { goalWeek, shiftDay, weekStart, weeklyHabits } from '@/lib/growth';
 import { useGrowthStore } from '@/stores/useGrowthStore';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { useProductionStore } from '@/stores/useProductionStore';
@@ -17,6 +17,7 @@ export function useGrowth(weeksBack = 0) {
   const date = new Date(`${today}T12:00:00`);
   const week = shiftDay(weekStart(date), -7 * weeksBack);
   const goals = useGrowthStore((s) => s.goals);
+  const habits = useProductionStore((s) => s.habits);
   const meals = useMealsStore(activeMealsUser)?.meals;
   const workoutLogs = useProductionStore((s) => s.workoutLogs);
   const journal = useProductionStore((s) => s.journalEntries);
@@ -34,5 +35,8 @@ export function useGrowth(weeksBack = 0) {
     ]),
     money: new Set([...expenses.map((item) => item.transactionDate), ...wallet.transactions.map((item) => item.transaction_date)]),
   };
-  return { date, today, week, goals, pending, records, progress: goalWeek(goals, week, today, records) };
+  const progress = goalWeek(goals, week, today, records, habits);
+  const linkedIds = new Set(progress.flatMap(({ habitFamily }) => habitFamily.map(({ id }) => id)));
+  const habitProgress = weeklyHabits(habits, week, today, linkedIds);
+  return { date, today, week, goals, habits, pending, records, progress, habitProgress, expenses, wallet };
 }

@@ -21,6 +21,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { isRunningInExpoGo } from 'expo';
 import * as AuthSession from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
+import { useFocusEffect } from 'expo-router';
 import { Platform } from 'react-native';
 import { z } from 'zod';
 import { saveTokens, loadTokens, clearTokens } from '@/lib/spotify';
@@ -81,12 +82,16 @@ export function useSpotifyAuth() {
     discovery,
   );
 
-  // Hydrate connected state from stored tokens on mount.
-  useEffect(() => {
+  // Refresh when returning from another screen that can change the connection.
+  useFocusEffect(useCallback(() => {
+    let active = true;
     loadTokens().then((tokens) => {
-      if (tokens) setAuthState({ status: 'connected' });
-    });
-  }, []);
+      if (active) setAuthState((previous) => previous.status === 'loading'
+        ? previous
+        : tokens ? { status: 'connected' } : previous.status === 'connected' ? { status: 'idle' } : previous);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []));
 
   // Handle the redirect response from Spotify.
   useEffect(() => {

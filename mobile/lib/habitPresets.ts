@@ -15,13 +15,13 @@ export const habitPresets: Record<HabitCategory, PresetGroup> = {
     icon: 'sparkles',
     timeWindow: 'morning',
     names: [
-      'Open the curtains',
+      'Spend 10 minutes outside before checking your phone',
       'Drink a glass of water after waking',
-      'Make the bed',
+      'Prepare breakfast the night before',
       'Plan one priority',
       'Eat breakfast',
       'Step outside for daylight',
-      'Check today’s calendar',
+      'Block 25 minutes for your most important task',
       'Stretch for 2 minutes after waking',
       'Fill a water bottle',
       'Keep the phone away until breakfast',
@@ -37,14 +37,14 @@ export const habitPresets: Record<HabitCategory, PresetGroup> = {
       'Stretch your hips and neck',
       'Take the stairs',
       'Stand up and stretch at lunch',
-      'Go for an easy bike ride',
+      'Ride a bike for 20 minutes',
       'Do 10 bodyweight squats',
       'Practise yoga for 5 minutes',
       'Eat a piece of fruit',
       'Add vegetables to lunch',
       'Take a short walk after lunch',
       'Refill your water bottle at lunch',
-      'Follow a short mobility routine',
+      'Complete one planned strength session',
     ],
   },
   Mind: {
@@ -54,14 +54,14 @@ export const habitPresets: Record<HabitCategory, PresetGroup> = {
       'Read ten pages',
       'Write one sentence in your journal',
       'Sit quietly for 2 minutes',
-      'Take three slow breaths',
+      'Write down one thing you learned and how you’ll use it',
       'Note one thing that went well',
       'Name how you’re feeling',
       'Spend 10 minutes on a hobby',
       'Write down what’s on your mind',
       'Draw one small sketch',
       'Learn a word in another language',
-      'Read one poem',
+      'Read for 20 minutes with notifications off',
       'Do one task with notifications off',
     ],
   },
@@ -80,7 +80,7 @@ export const habitPresets: Record<HabitCategory, PresetGroup> = {
       'Add missing groceries to the list',
       'Wipe down the dining table',
       'Cook a meal at home',
-      'Put keys back in their place',
+      'Spend 15 minutes on a home project you’ve been putting off',
     ],
   },
   Money: {
@@ -88,14 +88,14 @@ export const habitPresets: Record<HabitCategory, PresetGroup> = {
     timeWindow: 'evening',
     names: [
       'Log one expense',
-      'Check your account balance',
+      'Review what you can spend before your next payday',
       'Plan tomorrow’s spending',
-      'Put today’s receipts in one place',
+      'Move your planned amount into savings',
       'Check for bills due this week',
       'Review today’s purchases',
       'Check progress on one savings goal',
       'Put one purchase on a wait list',
-      'Check off a bill you paid',
+      'Set a grocery spending limit before shopping',
       'Plan spending before grocery shopping',
       'Categorize one expense',
       'Check which subscriptions renew soon',
@@ -108,7 +108,7 @@ export const habitPresets: Record<HabitCategory, PresetGroup> = {
       'Water before bed',
       'Put screens away before bed',
       'Dim the lights before bed',
-      'Set an alarm for tomorrow',
+      'Start winding down 30 minutes before bed',
       'Charge your phone outside the bedroom',
       'Read a few pages before bed',
       'Switch on Do Not Disturb',
@@ -116,7 +116,7 @@ export const habitPresets: Record<HabitCategory, PresetGroup> = {
       'Start your bedtime routine on time',
       'Close the bedroom curtains',
       'Floss before bed',
-      'Put on pyjamas before winding down',
+      'Keep the same wake-up time',
     ],
   },
   Social: {
@@ -138,3 +138,21 @@ export const habitPresets: Record<HabitCategory, PresetGroup> = {
     ],
   },
 };
+
+export function starterHabitsForGoal(title: string): readonly string[] {
+  const name = title.toLowerCase();
+  if (/sleep|bed|rest/.test(name)) return [
+    'Start winding down 30 minutes before bed', 'Charge your phone outside the bedroom', 'Keep the same wake-up time',
+  ];
+  if (/money|sav(ing|e)|budget|spend/.test(name)) return [
+    'Log one expense', 'Plan tomorrow’s spending', 'Move your planned amount into savings',
+  ];
+  if (/read|learn|focus|mind/.test(name)) return [
+    'Read ten pages', 'Read for 20 minutes with notifications off', 'Write down one thing you learned and how you’ll use it',
+  ];
+  if (/food|meal|cook|eat|nutrition/.test(name)) return [
+    'Eat breakfast', 'Cook a meal at home', 'Add vegetables to lunch',
+  ];
+  if (/water|hydrat/.test(name)) return ['Drink a glass of water after waking', 'Refill your water bottle at lunch'];
+  return ['Walk for 10 minutes', 'Write a short journal entry', 'Block 25 minutes for your most important task'];
+}

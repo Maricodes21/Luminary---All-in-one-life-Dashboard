@@ -6,35 +6,42 @@ import { GoalButton } from '@/components/growth/GoalButton';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Card } from '@/components/ui/Card';
 import { ProgressBar } from '@/components/ui/ProgressBar';
-import { SelectField } from '@/components/ui/SelectField';
+import { AutocompleteField } from '@/components/ui/AutocompleteField';
 import { WorkspaceScreen } from '@/components/ui/WorkspaceScreen';
 import { useGrowth } from '@/hooks/useGrowth';
-import { goalPlanOn, goalSources, shiftDay, weekStart, type Goal, type GoalPlan, type GoalSource } from '@/lib/growth';
+import { goalChangeDate, goalPlanOn, goalSources, shiftDay, weekStart, type Goal, type GoalPlan } from '@/lib/growth';
+import { starterHabitsForGoal } from '@/lib/habitPresets';
+import { DEFAULT_HABIT_SCHEDULE, habitAndReplacements, isHabitActiveOn } from '@/lib/habits';
 import { localDateKey } from '@/lib/meals/dates';
 import { useGrowthStore } from '@/stores/useGrowthStore';
+import { useProductionStore } from '@/stores/useProductionStore';
 
 const shortDate = (date: Date) => date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const dateLabel = (day: string) => shortDate(new Date(`${day}T12:00:00`));
-const sources = Object.values(goalSources).map(({ label }) => label);
+const daysLabel = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;
 
 export default function GrowthScreen() {
   const router = useRouter();
   const { edit } = useLocalSearchParams<{ edit?: string }>();
   const [weeksBack, setWeeksBack] = useState(0);
-  const { date, today, week, progress, goals, pending } = useGrowth(edit ? 0 : weeksBack);
+  const { date, today, week, progress, habitProgress, goals, habits, pending } = useGrowth(edit ? 0 : weeksBack);
   const [editing, setEditing] = useState<Goal | 'new' | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const checkToday = useGrowthStore((state) => state.checkToday);
   const nextWeek = localDateKey(shiftDay(weekStart(date), 7));
   const selected = edit === 'new' ? 'new' : goals.find((goal) => goal.id === edit) ?? editing;
   const editorPlan = selected && selected !== 'new' ? goalPlanOn(selected, nextWeek) : undefined;
   const currentWeek = edit ? true : weeksBack === 0;
   const weekEnd = shiftDay(week, 6);
-  const olderAvailable = goals.some((goal) => goal.plans[0]?.from < localDateKey(week));
-  const tracked = progress.filter(({ plan }) => plan.action);
+  const weekKey = localDateKey(week);
+  const olderAvailable = goals.some((goal) => goal.plans[0]?.from < weekKey) ||
+    habits.some((habit) => (habit.activeFrom && habit.activeFrom < weekKey) || habit.completedOn.some((day) => day < weekKey));
+  const tracked = new Map(progress.filter(({ plan, target }) => plan.action && target > 0)
+    .map((item) => [item.habit?.id ?? item.goal.id, item]));
   const paused = goals.filter((goal) => goalPlanOn(goal, today)?.paused);
   const upcoming = currentWeek ? goals.filter((goal) => goal.plans.some((plan) => plan.from === nextWeek)) : [];
-  const reached = tracked.filter(({ completed, target }) => completed.length >= target).length;
+  const reached = [...tracked.values()].filter(({ completed, target }) => completed.length >= target).length +
+    habitProgress.filter(({ completed, target }) => completed >= target).length;
+  const targetCount = tracked.size + habitProgress.length;
 
   const close = () => {
     setEditing(null);
@@ -54,23 +61,24 @@ export default function GrowthScreen() {
       <Card variant="featured" style={styles.stack}>
         <Text accessibilityRole="header" style={[type.headlineMd, styles.title]}>Weekly summary</Text>
         <Text accessibilityLiveRegion="polite" style={[type.bodyMd, styles.muted]}>
-          {tracked.length ? `${reached} of ${tracked.length} goals reached${currentWeek ? ' so far' : ''}.` : 'A weekly summary appears once you set up a goal.'}
+          {targetCount ? `${reached} of ${targetCount} weekly targets reached${currentWeek ? ' so far' : ''}.` : 'Add a habit to start tracking your week.'}
         </Text>
       </Card>
       <View style={styles.stack}>
-        {progress.map(({ goal, plan, completed, target, partial }) => (
+        {progress.map(({ goal, plan, habit, completed, target, partial }) => (
           <Card key={goal.id} style={styles.stack}>
             <View style={styles.spread}>
               <Text accessibilityRole="header" style={[type.headlineSm, styles.goalTitle]}>{plan.title}</Text>
-              {plan.action ? <Text style={[type.titleMd, completed.length >= target ? styles.complete : styles.muted]}>
-                {completed.length} of {target} days
+              {target > 0 && plan.action ? <Text style={[type.titleMd, completed.length >= target ? styles.complete : styles.muted]}>
+                {completed.length} of {daysLabel(target)}
               </Text> : null}
             </View>
             {plan.action ? <>
-              <Text style={[type.bodyMd, styles.muted]}>{plan.action}</Text>
-              <ProgressBar value={completed.length} max={target} color={completed.length >= target ? palette.tertiary : palette.primary} />
+              {habit?.name !== plan.title ? <Text style={[type.bodyMd, styles.muted]}>{habit?.name ?? plan.action}</Text> : null}
+              {target > 0 ? <ProgressBar value={completed.length} max={target} color={completed.length >= target ? palette.tertiary : palette.primary} /> :
+                <Text style={[type.bodySm, styles.muted]}>No days scheduled this week.</Text>}
               {partial ? <Text style={[type.bodySm, styles.muted]}>Started {dateLabel(plan.from)}.</Text> : null}
-            </> : <Text style={[type.bodyMd, styles.muted]}>Choose one action to start.</Text>}
+            </> : null}
             <View style={styles.goalActions}>
               {plan.action ? <Pressable
                 style={styles.detailButton}
@@ -81,14 +89,10 @@ export default function GrowthScreen() {
               >
                 <Text style={[type.titleMd, styles.link]}>{expanded === goal.id ? 'Hide records' : 'Records'}</Text>
               </Pressable> : null}
-              {currentWeek && plan.action && plan.source === 'manual' ? <GoalButton
-                label={completed.includes(today) ? 'Undo today' : 'Mark done today'}
-                onPress={() => checkToday(goal.id, !completed.includes(today))}
-              /> : null}
-              {currentWeek ? <GoalButton label={plan.action ? 'Edit' : 'Choose an action'} onPress={() => setEditing(goal)} /> : null}
+              {currentWeek ? <GoalButton label={plan.habitId || plan.source !== 'manual' ? 'Edit' : 'Link a habit'} onPress={() => setEditing(goal)} /> : null}
             </View>
             {plan.action && expanded === goal.id ? <View style={styles.stack}>
-                <Text style={[type.bodySm, styles.muted]}>{goalSources[plan.source].label}</Text>
+                <Text style={[type.bodySm, styles.muted]}>{plan.habitId ? 'Habit check-offs' : goalSources[plan.source].label}</Text>
                 {completed.length ? completed.map((day) => (
                   <Text key={day} style={[type.bodyMd, styles.title]}>{dateLabel(day)} · {goalSources[plan.source].record}</Text>
                 )) : <Text style={[type.bodyMd, styles.muted]}>{pending[plan.source] ? 'Loading records…' : 'No days recorded.'}</Text>}
@@ -97,6 +101,16 @@ export default function GrowthScreen() {
                   if (route) router.navigate(route);
                 }} /> : null}
             </View> : null}
+          </Card>
+        ))}
+        {habitProgress.length ? <Text accessibilityRole="header" style={[type.headlineSm, styles.title]}>Habit progress</Text> : null}
+        {habitProgress.map(({ habit, completed, target }) => (
+          <Card key={habit.id} style={styles.stack}>
+            <View style={styles.spread}>
+              <Text style={[type.titleMd, styles.goalTitle]}>{habit.name}</Text>
+              <Text style={[type.bodyMd, completed >= target ? styles.complete : styles.muted]}>{completed} of {daysLabel(target)}</Text>
+            </View>
+            <ProgressBar value={completed} max={target} color={completed >= target ? palette.tertiary : palette.primary} />
           </Card>
         ))}
         {currentWeek ? <GoalButton label="Add a goal" onPress={() => setEditing('new')} primary /> : null}
@@ -112,29 +126,47 @@ export default function GrowthScreen() {
         goal={selected}
         initial={editorPlan}
         onClose={close}
-        nextWeek={dateLabel(nextWeek)}
+        today={today}
       /> : null}
     </WorkspaceScreen>
   );
 }
 
-function GoalEditor({ goal, initial, onClose, nextWeek }: {
+function GoalEditor({ goal, initial, onClose, today }: {
   goal: Goal | 'new';
   initial?: GoalPlan;
   onClose: () => void;
-  nextWeek: string;
+  today: string;
 }) {
+  const habits = useProductionStore((state) => state.habits);
+  const addHabit = useProductionStore((state) => state.addHabit);
+  const [useHabit, setUseHabit] = useState(!initial || initial.source === 'manual');
   const [title, setTitle] = useState(initial?.title ?? '');
-  const [action, setAction] = useState(initial?.action ?? '');
+  const linked = initial?.habitId ? habitAndReplacements(habits, initial.habitId) : [];
+  const [action, setAction] = useState(linked.find((habit) => isHabitActiveOn(habit, today))?.name ?? initial?.action ?? '');
   const [target, setTarget] = useState(String(initial?.target ?? 3));
-  const [source, setSource] = useState<GoalSource>(initial?.source ?? 'manual');
   const add = useGrowthStore((state) => state.add);
   const revise = useGrowthStore((state) => state.revise);
-  const valid = Boolean(title.trim() && action.trim()) && /^[1-7]$/.test(target);
+  const actionName = action.trim();
+  const effectiveDate = goal === 'new' ? today : goalChangeDate(goal, today, { action: actionName }, useHabit);
+  const activeHabits = habits.filter((habit) => isHabitActiveOn(habit, effectiveDate));
+  const namedHabits = activeHabits.filter((habit) => habit.name.trim().toLowerCase() === actionName.toLowerCase());
+  const existingHabit = useHabit ? namedHabits.find(({ id }) => id === initial?.habitId) ?? namedHabits[0] : undefined;
+  const existingTarget = existingHabit ? (existingHabit.schedule ?? DEFAULT_HABIT_SCHEDULE).weeklyTarget : undefined;
+  const valid = actionName.length > 0 && actionName.length <= 100 && (existingTarget !== undefined || /^[1-7]$/.test(target));
 
   function save() {
     if (!valid) return;
-    const plan = { title: title.trim(), action: action.trim(), target: Number(target), source };
+    const weeklyTarget = existingTarget ?? Number(target);
+    const habitId = useHabit ? existingHabit?.id ?? addHabit(actionName, {
+      activeFrom: effectiveDate,
+      schedule: { ...DEFAULT_HABIT_SCHEDULE, weeklyTarget },
+    }) : undefined;
+    const plan = {
+      title: title.trim() || actionName, action: actionName, target: weeklyTarget,
+      source: useHabit ? 'manual' as const : initial?.source ?? 'manual',
+      habitId,
+    };
     if (goal === 'new') add(plan);
     else revise(goal.id, plan);
     onClose();
@@ -142,29 +174,27 @@ function GoalEditor({ goal, initial, onClose, nextWeek }: {
 
   return (
     <ActionSheet visible onClose={onClose} title={goal === 'new' ? 'New goal' : 'Edit goal'}>
-      <Text style={[type.bodySm, styles.muted]}>{initial?.action || initial?.paused ? `Changes start ${nextWeek}.` : 'Start with one action you can repeat.'}</Text>
-      <Text style={[type.titleMd, styles.title]}>Goal</Text>
-      <TextInput accessibilityLabel="Goal" style={styles.input} value={title} onChangeText={setTitle} maxLength={80} />
-      <Text style={[type.titleMd, styles.title]}>Action</Text>
-      <TextInput accessibilityLabel="Action" style={styles.input} value={action} onChangeText={setAction} maxLength={100} />
-      <Text style={[type.titleMd, styles.title]}>Days per week</Text>
-      <TextInput accessibilityLabel="Days per week" style={styles.input} value={target} onChangeText={setTarget} keyboardType="number-pad" maxLength={1} />
-      <SelectField
-        label="What counts"
-        value={goalSources[source].label}
-        options={sources}
-        onChange={(label) => {
-          const key = (Object.keys(goalSources) as GoalSource[]).find((item) => goalSources[item].label === label);
-          if (key) setSource(key);
-        }}
-      />
-      {source !== 'manual' ? <Text style={[type.bodySm, styles.muted]}>Any record in this log counts once per day. For a specific activity, check it off yourself.</Text> : null}
+      {actionName && effectiveDate !== today ? <Text style={[type.bodySm, styles.muted]}>Changes start {dateLabel(effectiveDate)}.</Text> : null}
+      {useHabit ? <AutocompleteField label="Habit" value={action} onChangeText={setAction}
+        suggestions={[...starterHabitsForGoal(title), ...activeHabits.map((habit) => habit.name)]}
+        placeholder="Pick a habit or type your own" /> : (
+        <View style={styles.stack}>
+          <Text style={[type.bodyMd, styles.muted]}>{initial ? goalSources[initial.source].label : 'Activity log'}</Text>
+          <TextInput accessibilityLabel="Action" style={styles.input} value={action} onChangeText={setAction} maxLength={100} />
+          <GoalButton label="Track a habit instead" onPress={() => setUseHabit(true)} />
+        </View>
+      )}
+      <Text style={[type.titleMd, styles.title]}>Goal name (optional)</Text>
+      <TextInput accessibilityLabel="Goal name (optional)" style={styles.input} value={title} onChangeText={setTitle} maxLength={80} />
+      {existingTarget === undefined ? <>
+        <Text style={[type.titleMd, styles.title]}>Days per week</Text>
+        <TextInput accessibilityLabel="Days per week" style={styles.input} value={target} onChangeText={setTarget} keyboardType="number-pad" maxLength={1} />
+      </> : <Text style={[type.bodySm, styles.muted]}>Habit target · {daysLabel(existingTarget)} a week</Text>}
       <GoalButton label={initial?.paused ? 'Resume goal' : 'Save goal'} onPress={save} primary disabled={!valid} />
       {goal !== 'new' && initial?.action && !initial.paused ? <GoalButton label="Pause from next week" onPress={() => {
         revise(goal.id, { ...initial, paused: true });
         onClose();
       }} /> : null}
-      <Text style={[type.bodySm, styles.muted]}>Goal settings and manual check-offs are saved on this device.</Text>
     </ActionSheet>
   );
 }

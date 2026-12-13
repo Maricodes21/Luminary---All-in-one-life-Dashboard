@@ -8,6 +8,7 @@ import { SpotifyDailyRecap, SpotifyRankingRow } from '@/components/spotify/Spoti
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { SectionLabel } from '@/components/ui/SectionLabel';
+import { useSpotifyAuth } from '@/hooks/useSpotifyAuth';
 import { fetchRecap } from '@/lib/spotify';
 import { getLocalDateKey, isSpotifyRecapEligible, LISTENING_TAGS, listeningTagLabels } from '@/lib/spotifyRecap';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -20,16 +21,18 @@ export default function MusicRecapScreen() {
   const insets = useSafeAreaInsets();
   const date = getLocalDateKey(new Date());
   const owner = useAuthStore((state) => state.user?.id);
+  const { isConnected } = useSpotifyAuth();
   const [correcting, setCorrecting] = useState(false);
   const correctionButton = useRef<View>(null);
   const { data: recap, isFetching, error, refetch } = useQuery({
     queryKey: ['spotify-recap', date, owner],
     queryFn: () => fetchRecap(CLIENT_ID, date),
-    enabled: Boolean(owner),
+    enabled: Boolean(owner && isConnected),
     staleTime: 60 * 60 * 1000,
   });
   const correctedTag = useDailySignalsStore((s) => s.musicTagCorrections[date]);
   const setMusicTag = useDailySignalsStore((s) => s.setMusicTag);
+  const earlyListening = recap ? `${recap.minutesListened} minutes · ${recap.trackCount} plays` : 'No plays recorded today';
 
   return (
     <View style={styles.root}>
@@ -40,7 +43,16 @@ export default function MusicRecapScreen() {
         <Text accessibilityRole="header" style={[type.headlineMd, styles.title]}>Listening today</Text>
       </View>
 
-      <ScrollView contentContainerStyle={[styles.column, styles.content, { paddingBottom: insets.bottom + spacing['2xl'] }]} showsVerticalScrollIndicator={false}>
+      {!isConnected ? (
+        <View style={[styles.column, styles.content]}>
+          <Card>
+            <Text style={[type.bodyMd, styles.muted]}>Connect Spotify to see your plays and top artists.</Text>
+            <Pressable onPress={() => router.navigate('/(tabs)/profile')} style={styles.primary} accessibilityRole="button">
+              <Text style={[type.labelMd, styles.onPrimary]}>Open Spotify settings</Text>
+            </Pressable>
+          </Card>
+        </View>
+      ) : <ScrollView contentContainerStyle={[styles.column, styles.content, { paddingBottom: insets.bottom + spacing['2xl'] }]} showsVerticalScrollIndicator={false}>
         {isFetching && !recap ? <ActivityIndicator color={palette.primary} style={styles.loading} /> : null}
         {error ? (
           <Card>
@@ -52,8 +64,8 @@ export default function MusicRecapScreen() {
         ) : null}
         {!isFetching && !error && !isSpotifyRecapEligible(recap) ? (
           <Card variant="recessed">
-            <Text style={[type.titleLg, styles.title]}>A recap is still taking shape.</Text>
-            <Text style={[type.bodySm, styles.muted, styles.metadata]}>It appears after at least 30 minutes and five plays today.</Text>
+            <Text style={[type.titleLg, styles.title]}>{earlyListening}</Text>
+            <Text style={[type.bodySm, styles.muted, styles.metadata]}>A listening tag appears after 30 minutes and five plays today.</Text>
           </Card>
         ) : null}
         {isSpotifyRecapEligible(recap) ? (
@@ -136,7 +148,7 @@ export default function MusicRecapScreen() {
             </Card>
           </>
         ) : null}
-      </ScrollView>
+      </ScrollView>}
     </View>
   );
 }
