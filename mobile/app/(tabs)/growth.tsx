@@ -33,9 +33,10 @@ export default function GrowthScreen() {
   const currentWeek = edit ? true : weeksBack === 0;
   const weekEnd = shiftDay(week, 6);
   const weekKey = localDateKey(week);
-  const olderAvailable = goals.some((goal) => goal.plans[0]?.from < weekKey) ||
+  const olderAvailable = goals.some((goal) => goal.plans.some((plan) => plan.action.trim() && plan.from < weekKey)) ||
     habits.some((habit) => (habit.activeFrom && habit.activeFrom < weekKey) || habit.completedOn.some((day) => day < weekKey));
-  const tracked = new Map(progress.filter(({ plan, target }) => plan.action && target > 0)
+  const activeGoals = progress.filter(({ plan }) => plan.action.trim());
+  const tracked = new Map(activeGoals.filter(({ target }) => target > 0)
     .map((item) => [item.habit?.id ?? item.goal.id, item]));
   const paused = goals.filter((goal) => goalPlanOn(goal, today)?.paused);
   const upcoming = currentWeek ? goals.filter((goal) => goal.plans.some((plan) => plan.from === nextWeek)) : [];
@@ -65,22 +66,20 @@ export default function GrowthScreen() {
         </Text>
       </Card>
       <View style={styles.stack}>
-        {progress.map(({ goal, plan, habit, completed, target, partial }) => (
+        {activeGoals.map(({ goal, plan, habit, completed, target, partial }) => (
           <Card key={goal.id} style={styles.stack}>
             <View style={styles.spread}>
               <Text accessibilityRole="header" style={[type.headlineSm, styles.goalTitle]}>{plan.title}</Text>
-              {target > 0 && plan.action ? <Text style={[type.titleMd, completed.length >= target ? styles.complete : styles.muted]}>
+              {target > 0 ? <Text style={[type.titleMd, completed.length >= target ? styles.complete : styles.muted]}>
                 {completed.length} of {daysLabel(target)}
               </Text> : null}
             </View>
-            {plan.action ? <>
-              {habit?.name !== plan.title ? <Text style={[type.bodyMd, styles.muted]}>{habit?.name ?? plan.action}</Text> : null}
-              {target > 0 ? <ProgressBar value={completed.length} max={target} color={completed.length >= target ? palette.tertiary : palette.primary} /> :
-                <Text style={[type.bodySm, styles.muted]}>No days scheduled this week.</Text>}
-              {partial ? <Text style={[type.bodySm, styles.muted]}>Started {dateLabel(plan.from)}.</Text> : null}
-            </> : null}
+            {habit?.name !== plan.title ? <Text style={[type.bodyMd, styles.muted]}>{habit?.name ?? plan.action}</Text> : null}
+            {target > 0 ? <ProgressBar value={completed.length} max={target} color={completed.length >= target ? palette.tertiary : palette.primary} /> :
+              <Text style={[type.bodySm, styles.muted]}>No days scheduled this week.</Text>}
+            {partial ? <Text style={[type.bodySm, styles.muted]}>Started {dateLabel(plan.from)}.</Text> : null}
             <View style={styles.goalActions}>
-              {plan.action ? <Pressable
+              <Pressable
                 style={styles.detailButton}
                 accessibilityRole="button"
                 accessibilityLabel={expanded === goal.id ? 'Hide recorded days' : 'See recorded days'}
@@ -88,10 +87,10 @@ export default function GrowthScreen() {
                 onPress={() => setExpanded((id) => id === goal.id ? null : goal.id)}
               >
                 <Text style={[type.titleMd, styles.link]}>{expanded === goal.id ? 'Hide records' : 'Records'}</Text>
-              </Pressable> : null}
-              {currentWeek ? <GoalButton label={plan.habitId || plan.source !== 'manual' ? 'Edit' : 'Link a habit'} onPress={() => setEditing(goal)} /> : null}
+              </Pressable>
+              {currentWeek ? <GoalButton label="Edit" onPress={() => setEditing(goal)} /> : null}
             </View>
-            {plan.action && expanded === goal.id ? <View style={styles.stack}>
+            {expanded === goal.id ? <View style={styles.stack}>
                 <Text style={[type.bodySm, styles.muted]}>{plan.habitId ? 'Habit check-offs' : goalSources[plan.source].label}</Text>
                 {completed.length ? completed.map((day) => (
                   <Text key={day} style={[type.bodyMd, styles.title]}>{dateLabel(day)} · {goalSources[plan.source].record}</Text>
@@ -103,11 +102,10 @@ export default function GrowthScreen() {
             </View> : null}
           </Card>
         ))}
-        {habitProgress.length ? <Text accessibilityRole="header" style={[type.headlineSm, styles.title]}>Habit progress</Text> : null}
         {habitProgress.map(({ habit, completed, target }) => (
           <Card key={habit.id} style={styles.stack}>
             <View style={styles.spread}>
-              <Text style={[type.titleMd, styles.goalTitle]}>{habit.name}</Text>
+              <Text accessibilityRole="header" style={[type.titleMd, styles.goalTitle]}>{habit.name}</Text>
               <Text style={[type.bodyMd, completed >= target ? styles.complete : styles.muted]}>{completed} of {daysLabel(target)}</Text>
             </View>
             <ProgressBar value={completed} max={target} color={completed >= target ? palette.tertiary : palette.primary} />
