@@ -103,7 +103,7 @@ function explanationFor(families: MoodEstimate['contributingFamilies']) {
     confirmed_mood: 'moods you confirmed before',
     listening_reaction: 'how you said the listening felt',
     journal: 'your journal tags',
-    commitments: 'today’s commitments',
+    commitments: 'today’s habits',
     movement: 'movement you recorded',
     meals: 'meal timing',
     ritual: 'your ritual rhythm',

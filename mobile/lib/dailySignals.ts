@@ -73,36 +73,36 @@ const plannedMeal = (context: DailySignalContext, type = expectedMeal(context.no
 const mealLogged = (context: DailySignalContext, type = expectedMeal(context.now)) => context.loggedMealTypes.some((meal) => meal.toLowerCase() === type);
 
 const rules: SignalRule[] = [
-  habitRule('commitment-morning', 'commitment-window-morning', 76, 0, 11, 'Your morning promises are here', 'A small start can carry the rest of the day.'),
-  habitRule('commitment-day', 'commitment-window-day', 72, 11, 17, 'A commitment fits here', 'There is still room for one thing you chose today.'),
-  habitRule('commitment-evening', 'commitment-window-evening', 78, 17, 24, 'One promise is still open', 'Choose what still fits tonight and leave the rest honestly.'),
+  habitRule('commitment-morning', 'commitment-window-morning', 76, 0, 11, 'Your morning habits', 'See what’s on your list today.'),
+  habitRule('commitment-day', 'commitment-window-day', 72, 11, 17, 'Habits still open today', 'Choose one that fits this part of your day.'),
+  habitRule('commitment-evening', 'commitment-window-evening', 78, 17, 24, 'Review today’s habits', 'Mark what you did or skip anything that didn’t fit.'),
   {
     id: 'commitments-several-open', source: 'commitments', family: 'commitment-load', confidence: .82, priority: 78,
-    route: '/habits', action: 'Review commitments', when: (c) => openHabits(c) >= 3,
-    evidence: (c) => [`${openHabits(c)} scheduled commitments remain`],
+    route: '/habits', action: 'Review habits', when: (c) => openHabits(c) >= 3,
+    evidence: (c) => [`${openHabits(c)} scheduled habits remain`],
     variants: [
-      { title: 'Choose the one that matters most', detail: 'Several commitments are open. You do not need to do them all at once.' },
-      { title: 'What still deserves today?', detail: 'Review the commitments that remain and keep the day realistic.' },
-      { title: 'Make the next promise smaller', detail: 'A few commitments are still open. Start with the easiest useful one.' },
+      { title: 'Choose one habit for today', detail: 'Several habits are still open. Start with one you have time for.' },
+      { title: 'What fits the rest of today?', detail: 'Review the habits still open today.' },
+      { title: 'Start with the smallest habit', detail: 'A few habits are still open.' },
     ],
   },
   {
     id: 'commitments-complete', source: 'commitments', family: 'commitment-complete', confidence: .98, priority: 42,
     route: '/habits', action: 'See your day', when: (c) => c.habits.length > 0 && openHabits(c) === 0,
-    evidence: (c) => [`${completedHabits(c)} of ${c.habits.length} commitments completed`],
+    evidence: (c) => [`${completedHabits(c)} of ${c.habits.length} ${c.habits.length === 1 ? 'habit' : 'habits'} done`],
     variants: [
-      { title: 'Your commitments are complete', detail: 'The things you chose for today are all accounted for.' },
-      { title: 'You kept today’s promises', detail: 'Every scheduled commitment has been checked in.' },
-      { title: 'Today’s list is settled', detail: 'Your commitments are complete. Let that be enough.' },
+      { title: 'Your habits are done for today', detail: 'See today’s completed habits.' },
+      { title: 'You finished today’s habits', detail: 'See what you checked off.' },
+      { title: 'Today’s habits are complete', detail: 'See today’s list in Habits.' },
     ],
   },
   {
     id: 'commitments-skipped', source: 'commitments', family: 'commitment-rest', confidence: .96, priority: 35,
-    route: '/habits', action: 'View commitments', when: (c) => c.habits.some((habit) => habit.skippedOn?.includes(dateKey(c.now))),
+    route: '/habits', action: 'View habits', when: (c) => c.habits.some((habit) => habit.skippedOn?.includes(dateKey(c.now))),
     evidence: (c) => [`${c.habits.filter((habit) => habit.skippedOn?.includes(dateKey(c.now))).length} intentionally skipped today`],
     variants: [
       { title: 'A lighter day is still a plan', detail: 'An intentional skip keeps the history honest without resetting anything.' },
-      { title: 'You made room today', detail: 'A commitment was skipped intentionally. Its earlier history stays intact.' },
+      { title: 'You made room today', detail: 'You skipped a habit. Its earlier history stays intact.' },
       { title: 'Rest can be deliberate', detail: 'Today’s exception is recorded without changing the rhythm ahead.' },
     ],
   },
@@ -256,7 +256,7 @@ const rules: SignalRule[] = [
     route: '/ritual', action: 'See tonight', when: (c) => c.ritual.status === 'not_started' && c.now.getHours() >= 18,
     evidence: () => ['Tonight’s ritual has not started'],
     variants: [
-      { title: 'Close the day while it is fresh', detail: 'Music, mood, commitments and tomorrow take about 75 seconds.' },
+      { title: 'Close the day while it is fresh', detail: 'Music, mood, habits and tomorrow take about 75 seconds.' },
       { title: 'Tonight is ready when you are', detail: 'Take a short look back before planning tomorrow.' },
       { title: 'Bring today to a gentle close', detail: 'Your nightly check-in is ready.' },
     ],
@@ -337,13 +337,13 @@ export function validateMoodPayload(payload: Record<string, unknown>): boolean {
 
 function habitRule(id: string, family: string, priority: number, fromHour: number, untilHour: number, title: string, detail: string): SignalRule {
   return {
-    id, source: 'commitments', family, confidence: .88, priority, route: '/habits', action: 'Open commitments',
+    id, source: 'commitments', family, confidence: .88, priority, route: '/habits', action: 'Open Habits',
     when: (c) => c.now.getHours() >= fromHour && c.now.getHours() < untilHour && openHabits(c) > 0,
-    evidence: (c) => [`${openHabits(c)} scheduled commitment${openHabits(c) === 1 ? '' : 's'} remain`],
+    evidence: (c) => [`${openHabits(c)} scheduled ${openHabits(c) === 1 ? 'habit remains' : 'habits remain'}`],
     variants: [
       { title, detail },
-      { title: 'One small promise can fit here', detail: 'Your open commitments are ready when the timing feels right.' },
-      { title: 'Your next commitment is close', detail: 'Open the Hub to choose what belongs in this part of the day.' },
+      { title: 'Time for one habit?', detail: 'See what’s still open today.' },
+      { title: 'Check your habit list', detail: 'Choose an open habit that fits your day.' },
     ],
   };
 }

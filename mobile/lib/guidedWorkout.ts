@@ -27,7 +27,6 @@ export function buildGuidedWorkoutSteps(session: WorkoutSession): GuidedWorkoutS
     prescription: formatDuration(secondsPerWarmup),
     mode: 'timer',
     durationSeconds: secondsPerWarmup,
-    visualId: warmup.visualId ?? session.exercises[Math.min(index, session.exercises.length - 1)]?.visualId,
   }));
 
   const exerciseBudget = Math.max(60, session.durationMinutes * 60 - warmupSeconds - 120);
@@ -74,7 +73,6 @@ export function buildGuidedWorkoutSteps(session: WorkoutSession): GuidedWorkoutS
     prescription: formatDuration(cooldownSeconds),
     mode: 'timer',
     durationSeconds: cooldownSeconds,
-    visualId: session.exercises.at(-1)?.visualId,
   });
   return steps;
 }
@@ -84,7 +82,6 @@ export function warmupExercisesForSession(session: WorkoutSession) {
     title: warmup.title,
     cue: `${warmup.setup} ${warmup.movement}`,
     durationSeconds: warmup.durationSeconds,
-    visualId: warmup.visualId,
   }));
   const duration = minutesFrom(session.warmup);
   const source = session.warmup
@@ -105,10 +102,10 @@ export function warmupExercisesForSession(session: WorkoutSession) {
   }));
 }
 
-export function exerciseProgress(steps: GuidedWorkoutStep[], stepIndex: number) {
+export function exerciseProgress(steps: GuidedWorkoutStep[], completedIds: string[] = []) {
   const exerciseSteps = steps.filter((step) => step.kind === 'exercise');
-  const completed = steps.slice(0, stepIndex).filter((step) => step.kind === 'exercise').length;
-  return { completed, total: exerciseSteps.length };
+  const completed = exerciseSteps.filter((step) => completedIds.includes(step.id)).length;
+  return { completed, total: exerciseSteps.length, complete: completed > 0 && completed === exerciseSteps.length };
 }
 
 export function secondsRemaining(endsAt: number | null, pausedSeconds: number, now = Date.now()) {

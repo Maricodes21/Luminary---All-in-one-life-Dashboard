@@ -24,7 +24,7 @@ export function AutocompleteField({ label, value, onChangeText, suggestions, onS
         style={[type.bodyMd, styles.input, multiline && styles.multiline]}
         accessibilityLabel={label ?? placeholder ?? 'Search suggestions'}
       />
-      <ScrollView
+      {matches.length > 0 ? <ScrollView
         style={styles.suggestions}
         contentContainerStyle={styles.suggestionContent}
         nestedScrollEnabled
@@ -37,7 +37,7 @@ export function AutocompleteField({ label, value, onChangeText, suggestions, onS
             <Text style={[type.bodySm, styles.suggestionText]}>{suggestion}</Text>
           </Pressable>
         ))}
-      </ScrollView>
+      </ScrollView> : null}
     </View>
   );
 }
@@ -47,7 +47,7 @@ const styles = StyleSheet.create({
   label: { color: palette.onSurfaceVariant },
   input: { minHeight: 48, paddingHorizontal: spacing.md, borderWidth: 1, borderColor: palette.outlineVariant, borderRadius: radii.sm, color: palette.onSurface, backgroundColor: palette.surfaceContainerLow },
   multiline: { minHeight: 108, paddingTop: spacing.md, textAlignVertical: 'top' },
-  suggestions: { height: 120, borderWidth: 1, borderColor: palette.outlineVariant, borderRadius: radii.sm, backgroundColor: palette.surfaceContainerLow },
+  suggestions: { maxHeight: 120, borderWidth: 1, borderColor: palette.outlineVariant, borderRadius: radii.sm, backgroundColor: palette.surfaceContainerLow },
   suggestionContent: { gap: spacing.xs, paddingVertical: spacing.xs },
   suggestion: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.md },
   suggestionText: { color: palette.onSurface },

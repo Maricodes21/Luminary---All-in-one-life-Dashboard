@@ -6,7 +6,7 @@ import { parseExpenseNotification } from '@/lib/expenseNotifications';
 import { buildMealPlanWeek } from '@/lib/planning';
 import { buildWorkoutPlan, type WorkoutFocus, type WorkoutSession } from '@/lib/workoutPlanning';
 import { moveWorkoutToWeekday, replaceWorkoutSession } from '@/lib/workoutPlanEditing';
-import { localDateKey, previousLocalDate } from '@/lib/habits';
+import { isHabitSkippedOn, localDateKey, previousLocalDate } from '@/lib/habits';
 
 type SyncAction = 'create' | 'update' | 'delete';
 type SyncEntity =
@@ -214,6 +214,7 @@ type ProductionState = {
   syncQueue: SyncQueueItem[];
   updateProfileSettings: (settings: Partial<ProfileSettings>) => void;
   addHabit: (name: string, options?: { category?: string; schedule?: HabitSchedule; activeFrom?: string }) => void;
+  loadStarterHabits: (names: string[]) => void;
   updateHabit: (id: string, name: string) => void;
   updateHabitDetails: (id: string, details: Partial<Pick<Habit, 'name' | 'category' | 'schedule'>>) => void;
   archiveHabit: (id: string) => void;
@@ -323,6 +324,19 @@ export const useProductionStore = create<ProductionState>()(
             syncQueue: [...state.syncQueue, enqueue('profile_settings', 'update', profileSettings)],
           };
         }),
+      loadStarterHabits: (names) => set((state) => {
+        const defaults = new Set(['habit_water', 'habit_read', 'habit_reset']);
+        const edited = new Set(state.syncQueue.filter((item) => item.entity === 'habit')
+          .map((item) => (item.payload as { id?: string } | undefined)?.id));
+        const habits = state.habits.filter((habit) => !defaults.has(habit.id) || edited.has(habit.id) || habit.completedOn.length || habit.skippedOn?.length);
+        const current = new Set(habits.map((habit) => habit.name.trim().toLowerCase()));
+        for (const name of names) {
+          if (current.has(name.toLowerCase())) continue;
+          current.add(name.toLowerCase());
+          habits.push({ id: id('habit'), name, position: habits.length, completedOn: [], skippedOn: [], activeFrom: today() });
+        }
+        return { habits };
+      }),
       addHabit: (name, options = {}) =>
         set((state) => {
           const habit = {
@@ -385,30 +399,33 @@ export const useProductionStore = create<ProductionState>()(
           };
         }),
       toggleHabitCompletion: (habitId, date) =>
-        set((state) => ({
-          habits: state.habits.map((habit) => {
-            if (habit.id !== habitId) return habit;
-            const completedOn = habit.completedOn.includes(date)
-              ? habit.completedOn.filter((value) => value !== date)
-              : [...habit.completedOn, date];
-            return {
-              ...habit,
-              completedOn,
-              skippedOn: (habit.skippedOn ?? habit.pausedOn ?? []).filter((value) => value !== date),
-              pausedOn: habit.pausedOn?.filter((value) => value !== date),
-            };
-          }),
-          syncQueue: [...state.syncQueue, enqueue('habit', 'update', { id: habitId, completedOn: date })],
-        })),
+        set((state) => {
+          if (date > today()) return state;
+          return {
+            habits: state.habits.map((habit) => {
+              if (habit.id !== habitId) return habit;
+              const completedOn = habit.completedOn.includes(date)
+                ? habit.completedOn.filter((value) => value !== date)
+                : [...habit.completedOn, date];
+              return {
+                ...habit,
+                completedOn,
+                skippedOn: habit.skippedOn?.filter((value) => value !== date),
+                pausedOn: habit.pausedOn?.filter((value) => value !== date),
+              };
+            }),
+            syncQueue: [...state.syncQueue, enqueue('habit', 'update', { id: habitId, completedOn: date })],
+          };
+        }),
       toggleHabitSkip: (habitId, date) =>
         set((state) => ({
           habits: state.habits.map((habit) => {
             if (habit.id !== habitId) return habit;
-            const skippedOn = habit.skippedOn ?? habit.pausedOn ?? [];
+            const skippedOn = habit.skippedOn ?? [];
             return {
               ...habit,
               completedOn: habit.completedOn.filter((value) => value !== date),
-              skippedOn: skippedOn.includes(date) ? skippedOn.filter((value) => value !== date) : [...skippedOn, date],
+              skippedOn: isHabitSkippedOn(habit, date) ? skippedOn.filter((value) => value !== date) : [...skippedOn, date],
               pausedOn: habit.pausedOn?.filter((value) => value !== date),
             };
           }),

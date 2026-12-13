@@ -1,23 +1,15 @@
-/**
- * Onboarding stack — 10 screens with a segmented dot progress bar.
- *
- * Routing order (matches ROADMAP.md Phase 1):
- *   welcome → account → profile → spotify → body →
- *   workout → goals → habits → personality → ready
- *
- * The progress bar maps screen name → step index. It is rendered once
- * here and updated via the route name so each child screen stays lean.
- */
+/** Core onboarding and optional music and health setup. */
 
 import { useEffect } from 'react';
 import { Stack } from 'expo-router';
-import { View, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { palette, spacing, radii } from '@luminary/design-system';
+import { palette, spacing, radii, type } from '@luminary/design-system';
 import { ONBOARDING_STEPS, type OnboardingStep } from '@/lib/authRouting';
 import { useOnboardingStore } from '@/stores/useOnboardingStore';
 
 const STEPS = ONBOARDING_STEPS;
+const coreSteps = ['account', 'profile', 'goals', 'habits', 'personality', 'ready'] as const;
 
 export default function OnboardingLayout() {
   return (
@@ -39,13 +31,19 @@ export default function OnboardingLayout() {
 export function OnboardingProgress({ step }: { step: OnboardingStep }) {
   const insets = useSafeAreaInsets();
   const setCurrentStep = useOnboardingStore((state) => state.setCurrentStep);
-  const currentIndex = STEPS.indexOf(step);
+  const currentIndex = coreSteps.findIndex((key) => key === step);
 
   useEffect(() => setCurrentStep(step), [setCurrentStep, step]);
 
+  if (step === 'welcome') return <View style={{ paddingTop: insets.top }} />;
+  if (currentIndex < 0) return (
+    <Text style={[type.bodySm, styles.counter, { paddingTop: insets.top + spacing.sm }]}>Optional setup</Text>
+  );
   return (
-    <View style={[styles.progressBar, { paddingTop: insets.top + spacing.sm }]}>
-      {STEPS.map((s, i) => (
+    <View style={{ paddingTop: insets.top + spacing.sm }}>
+      <Text style={[type.bodySm, styles.counter]}>Step {currentIndex + 1} of {coreSteps.length}</Text>
+      <View style={styles.progressBar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {coreSteps.map((s, i) => (
         <View
           key={s}
           style={[
@@ -55,6 +53,7 @@ export function OnboardingProgress({ step }: { step: OnboardingStep }) {
           accessibilityElementsHidden
         />
       ))}
+      </View>
     </View>
   );
 }
@@ -62,6 +61,7 @@ export function OnboardingProgress({ step }: { step: OnboardingStep }) {
 const DOT_SIZE = 6;
 
 const styles = StyleSheet.create({
+  counter: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, color: palette.onSurfaceVariant },
   progressBar: {
     flexDirection: 'row',
     gap: spacing.sm,

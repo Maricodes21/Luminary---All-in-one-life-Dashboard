@@ -151,9 +151,9 @@ async function requestLocalModel(model, system, input, format) {
   const response = await fetch('http://127.0.0.1:11437/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(75000),
     body: JSON.stringify({
-      model, stream: false, think: false, format, keep_alive: '5m',
+      model, stream: false, think: false, format, keep_alive: '30m',
       messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(input) }],
       options: { temperature: 0, num_ctx: 4096, num_predict: 450 },
     }),
@@ -179,6 +179,7 @@ function serve() {
   ]);
   const testers = configured(process.env.LUMINARY_MEALS_TESTER_IDS);
   const model = process.env.LUMINARY_MEALS_MODEL || 'gemma4:e2b';
+  const port = Number(process.env.LUMINARY_MEALS_PORT ?? '11438');
   const server = createMealAiGateway({
     origins,
     allowedUsers: testers.length ? new Set(testers) : null,
@@ -196,11 +197,17 @@ function serve() {
   });
   server.requestTimeout = 18000;
   server.headersTimeout = 8000;
-  const port = Number(process.env.LUMINARY_MEALS_PORT ?? 11438);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-    throw new Error('LUMINARY_MEALS_PORT must be a port between 1024 and 65535.');
-  }
-  server.listen(port, '127.0.0.1', () => console.log(`Luminary meal AI gateway ready on 127.0.0.1:${port}`));
+  server.listen(port, '127.0.0.1', () => {
+    console.log(`Luminary meal AI gateway ready on 127.0.0.1:${port}`);
+    void fetch('http://127.0.0.1:11437/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages: [], keep_alive: '30m', stream: false }),
+      signal: AbortSignal.timeout(180000),
+    }).then((response) => {
+      if (!response.ok) console.warn('Meal model will load on the first request.');
+    }).catch(() => console.warn('Meal model will load on the first request.'));
+  });
 }
 
 if (require.main === module) serve();

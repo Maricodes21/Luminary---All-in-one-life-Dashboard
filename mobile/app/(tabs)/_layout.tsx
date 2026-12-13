@@ -1,35 +1,27 @@
-/**
- * Tab navigator - 5 visible tabs (Home, Journal, Meals, Health, Money).
- */
 import { Tabs } from 'expo-router';
 import { View, StyleSheet } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { palette, glass } from '@luminary/design-system';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { palette, glass, spacing, type } from '@luminary/design-system';
 import { Icon } from '@/components/ui/Icon';
 
 export default function TabsLayout() {
+  const { bottom } = useSafeAreaInsets();
   return (
     <View style={styles.host}>
-      <Tabs
+      <Tabs backBehavior="history"
         screenOptions={{
           headerShown: false,
           tabBarShowLabel: true,
-          tabBarLabelStyle: {
-            fontFamily: 'Inter_700Bold',
-            fontSize: 10,
-            letterSpacing: 0.5,
-            textTransform: 'uppercase',
-            marginTop: 2,
-          },
+          tabBarLabelStyle: type.bodySm,
           tabBarActiveTintColor: palette.primary,
           tabBarInactiveTintColor: palette.onSurfaceVariant,
           tabBarStyle: {
-            position: 'absolute',
             borderTopWidth: 0,
-            backgroundColor: 'transparent',
-            height: 84,
-            paddingBottom: 18,
-            paddingTop: 8,
+            backgroundColor: palette.surfaceContainerLow,
+            height: spacing['3xl'] + bottom,
+            paddingBottom: spacing.xs + bottom,
+            paddingTop: spacing.xs,
           },
           tabBarBackground: () => (
             <BlurView intensity={glass.intensity} tint={glass.tint} style={StyleSheet.absoluteFill}>
@@ -41,38 +33,35 @@ export default function TabsLayout() {
         <Tabs.Screen
           name="index"
           options={{
-            title: 'Home',
+            title: 'Today',
             tabBarIcon: ({ color }) => <Icon name="home" color={color} />,
           }}
         />
         <Tabs.Screen
-          name="journal"
+          name="log"
           options={{
-            title: 'Journal',
+            title: 'Log',
             tabBarIcon: ({ color }) => <Icon name="journal" color={color} />,
           }}
         />
         <Tabs.Screen
-          name="meals"
+          name="growth"
           options={{
-            title: 'Meals',
-            tabBarIcon: ({ color }) => <Icon name="meals" color={color} />,
+            title: 'Growth',
+            tabBarIcon: ({ color }) => <Icon name="trend" color={color} />,
           }}
         />
         <Tabs.Screen
-          name="health"
+          name="profile"
           options={{
-            title: 'Health',
-            tabBarIcon: ({ color }) => <Icon name="health" color={color} />,
+            title: 'Profile',
+            tabBarIcon: ({ color }) => <Icon name="profile" color={color} />,
           }}
         />
-        <Tabs.Screen
-          name="money"
-          options={{
-            title: 'Money',
-            tabBarIcon: ({ color }) => <Icon name="money" color={color} />,
-          }}
-        />
+        <Tabs.Screen name="journal" options={{ href: null }} />
+        <Tabs.Screen name="meals" options={{ href: null }} />
+        <Tabs.Screen name="health" options={{ href: null }} />
+        <Tabs.Screen name="money" options={{ href: null }} />
       </Tabs>
     </View>
   );

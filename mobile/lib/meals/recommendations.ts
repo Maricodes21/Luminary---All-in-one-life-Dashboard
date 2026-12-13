@@ -86,6 +86,8 @@ type PlanOptions = {
   highProtein?: boolean;
   preparationMethods?: PreparationMethod[];
   preparationBalance?: PreparationBalance;
+  familiarRecipeIds?: ReadonlySet<string>;
+  rankedRecipeIds?: readonly string[];
 };
 
 export function buildCatalogPlan({
@@ -112,6 +114,7 @@ export function buildCatalogPlan({
   const preferredMethods = options.preparationMethods ?? [];
   const balance = options.preparationBalance ?? 'spread';
   const historyByRecipe = summarizeHistory(history, weekOf);
+  const rankedRecipeIds = options.rankedRecipeIds ?? [];
   const featuredOffset = stablePlanIndex(`${weekOf}:featured`) % Math.max(1, mealTypes.length);
   const methodOffset = stablePlanIndex(`${weekOf}:method`) % Math.max(1, preferredMethods.length);
   const projectedMainServings = Math.min(1.5, Math.max(1, target.calories / 2300));
@@ -150,6 +153,8 @@ export function buildCatalogPlan({
             familyUse,
             familyLastDay,
             historyByRecipe,
+            familiarRecipeIds: options.familiarRecipeIds,
+            rankedRecipeIds,
             dayIndex,
             mealCount: mealTypes.length,
             calorieTarget: target.calories / projectedMainServings,
@@ -173,6 +178,8 @@ export function buildCatalogPlan({
             familyUse,
             familyLastDay,
             historyByRecipe,
+            familiarRecipeIds: options.familiarRecipeIds,
+            rankedRecipeIds,
             dayIndex,
             mealCount: mealTypes.length,
             calorieTarget: target.calories / projectedMainServings,
@@ -492,6 +499,8 @@ type CandidateScoreContext = {
   familyUse: ReadonlyMap<string, number>;
   familyLastDay: ReadonlyMap<string, number>;
   historyByRecipe: ReadonlyMap<string, { count: number; daysAgo: number }>;
+  familiarRecipeIds?: ReadonlySet<string>;
+  rankedRecipeIds: readonly string[];
   dayIndex: number;
   mealCount: number;
   calorieTarget: number;
@@ -551,6 +560,9 @@ function planCandidateScore(recipe: CatalogRecipe, context: CandidateScoreContex
   const fatDifference = recipe.nutrition.fatG - desiredFat;
   const fatPenalty = fatDifference > 0 ? fatDifference * 16 : Math.abs(fatDifference) * 2;
   const goalFitBoost = recipeGoalFit(recipe, context.goal, context.highProtein) * -12;
+  const rank = context.rankedRecipeIds.indexOf(recipe.id);
+  const personalBoost = (context.familiarRecipeIds?.has(recipe.id) ? 200 : 0) +
+    (rank < 0 ? 0 : (context.rankedRecipeIds.length - rank) * 30);
   return (
     currentWeekPenalty +
     historyPenalty +
@@ -563,7 +575,7 @@ function planCandidateScore(recipe: CatalogRecipe, context: CandidateScoreContex
     carbPenalty +
     fatPenalty +
     proteinBoost +
-    goalFitBoost +
+    goalFitBoost - personalBoost +
     stablePlanIndex(`${context.seed}:${recipe.id}`) / 1_000_000_000
   );
 }

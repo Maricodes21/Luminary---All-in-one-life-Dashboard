@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, radii, spacing, type } from '@luminary/design-system';
@@ -9,17 +9,20 @@ import { DynamicMealCard } from '@/components/meals/DynamicMealCard';
 import { MacroProgress } from '@/components/meals/MacroProgress';
 import { MealsSegmentedControl, type MealsMode } from '@/components/meals/MealsSegmentedControl';
 import { Card } from '@/components/ui/Card';
-import { Icon, type IconName } from '@/components/ui/Icon';
+import { ActionSheet } from '@/components/ui/ActionSheet';
+import { QuickActionTile } from '@/components/ui/QuickActionTile';
+import { Icon } from '@/components/ui/Icon';
 import { SectionLabel } from '@/components/ui/SectionLabel';
 import { localDateKey, mealWindowFor } from '@/lib/meals/dates';
-import { recipeCatalog } from '@/lib/meals/catalog';
+import { getRecipeById, recipeCatalog } from '@/lib/meals/catalog';
 import { planDayMeetsTarget, planDayTotals, recommendForNow } from '@/lib/meals/recommendations';
 import { recipeImageUri } from '@/lib/meals/recipeImages';
 import { calculateMealTotals, calculateRemaining } from '@/lib/meals/totals';
 import type { DailyNutritionTarget, MealLogRecord, MealPlan, MealPlanEntry } from '@/lib/meals/types';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { buildDailyDecisionContext } from '@/lib/dailyDecisionSystem';
-import { currentMealPlan } from '@/lib/meals/planPresentation';
+import { confirmDestructiveAction } from '@/lib/forms/confirmDestructiveAction';
+import { currentMealPlan, recipeTotalMinutes } from '@/lib/meals/planPresentation';
 import { useDecisionStore } from '@/stores/useDecisionStore';
 
 export default function MealsScreen() {
@@ -29,6 +32,8 @@ export default function MealsScreen() {
   const [mode, setMode] = useState<MealsMode>(params.mode === 'plan' ? 'plan' : 'today');
   const [selectedDate, setSelectedDate] = useState(() => localDateKey(new Date()));
   const [staleDismissed, setStaleDismissed] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(false);
+  const [lookupOpen, setLookupOpen] = useState(false);
   const user = useMealsStore(activeMealsUser);
   const ensureTarget = useMealsStore((state) => state.ensureTarget);
   const deleteMeal = useMealsStore((state) => state.deleteMeal);
@@ -74,10 +79,15 @@ export default function MealsScreen() {
   }, [dates, mode, params.selectedDate, today]);
 
   const confirmMealDelete = (meal: MealLogRecord) => {
-    Alert.alert('Delete meal?', `${meal.name} will be removed from today.`, [
-      { text: 'Keep', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => deleteMeal(meal.id) },
-    ]);
+    confirmDestructiveAction('Delete meal?', `${meal.name} will be removed from today.`, 'Delete meal', () => deleteMeal(meal.id));
+  };
+  const closeCapture = () => {
+    setCaptureOpen(false);
+    setLookupOpen(false);
+  };
+  const openCaptureRoute = (route: string) => {
+    closeCapture();
+    router.push(route);
   };
 
   return (
@@ -85,15 +95,14 @@ export default function MealsScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + spacing.md, paddingBottom: 120 },
+          { paddingTop: insets.top + spacing.md, paddingBottom: spacing['2xl'] },
         ]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
           <View style={styles.headerCopy}>
-            <SectionLabel>Meals</SectionLabel>
-            <Text style={[type.headlineLg, { color: palette.onSurface, marginTop: 2 }]}>
-              Your day, fed well
+            <Text accessibilityRole="header" style={[type.displaySm, { color: palette.onSurface }]}>
+              Meals
             </Text>
           </View>
           <View style={styles.headerActions}>
@@ -108,12 +117,12 @@ export default function MealsScreen() {
               </Pressable>
             ) : null}
             <Pressable
-              onPress={() => router.push('/meals/manual')}
+              onPress={() => setCaptureOpen(true)}
               style={styles.primaryIconButton}
               accessibilityRole="button"
               accessibilityLabel="Log a meal"
             >
-              <Icon name="plus" color={palette.onPrimary} size={20} />
+              <Text style={[type.titleMd, { color: palette.onPrimary }]}>Log a meal</Text>
             </Pressable>
           </View>
         </View>
@@ -133,14 +142,6 @@ export default function MealsScreen() {
               router.push({ pathname: meal.components?.length ? '/meals/manual-parts' : '/meals/manual', params: { id: meal.id } })
             }
             onDeleteMeal={confirmMealDelete}
-            onOpenSearch={() => router.push('/meals/search')}
-            onOpenCamera={() => router.push('/meals/camera')}
-            onOpenBarcode={() =>
-              router.push({ pathname: '/meals/camera', params: { mode: 'barcode' } })
-            }
-            onOpenManual={() => router.push('/meals/manual')}
-            onDescribeMeal={() => router.push('/meals/describe')}
-            onOpenIdeas={() => router.push('/meals/ideas')}
             onOpenProfile={() => router.push('/meals/profile')}
             onOpenRecipe={(recipeId) =>
               router.push({ pathname: '/meals/recipe', params: { id: recipeId } })
@@ -186,6 +187,29 @@ export default function MealsScreen() {
           />
         )}
       </ScrollView>
+      <ActionSheet title="Log a meal" visible={captureOpen} onClose={closeCapture}>
+        <QuickActionTile label="Enter details" detail="Type the values or fill from a description." icon="edit" onPress={() => openCaptureRoute('/meals/manual')} />
+        <QuickActionTile label="Build from ingredients" icon="meals" onPress={() => openCaptureRoute('/meals/manual-parts')} />
+        <View style={styles.lookupGroup}>
+          <Pressable
+            onPress={() => setLookupOpen((current) => !current)}
+            style={styles.lookupHeader}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: lookupOpen }}
+          >
+            <View style={styles.lookupIcon}><Icon name="search" size={spacing.lg} color={palette.primary} /></View>
+            <Text style={[type.titleMd, styles.lookupTitle]}>Look up or scan</Text>
+            <Icon name={lookupOpen ? 'close' : 'plus'} size={spacing.md} color={palette.primary} />
+          </Pressable>
+          {lookupOpen ? (
+            <View style={styles.lookupOptions}>
+              <QuickActionTile label="Search food" icon="search" onPress={() => openCaptureRoute('/meals/search')} />
+              <QuickActionTile label="Scan barcode" icon="barcode" onPress={() => openCaptureRoute('/meals/camera?mode=barcode')} />
+              <QuickActionTile label="Take a photo" icon="camera" onPress={() => openCaptureRoute('/meals/camera')} />
+            </View>
+          ) : null}
+        </View>
+      </ActionSheet>
 
       {user?.undo?.kind === 'meal' ? (
         <View style={[styles.undo, { bottom: insets.bottom + 82 }]}>
@@ -224,12 +248,6 @@ function TodayMode({
   onDismissStale,
   onEditMeal,
   onDeleteMeal,
-  onOpenSearch,
-  onOpenCamera,
-  onOpenBarcode,
-  onOpenManual,
-  onDescribeMeal,
-  onOpenIdeas,
   onOpenProfile,
   onOpenRecipe,
   onReviewRecipe,
@@ -243,12 +261,6 @@ function TodayMode({
   onDismissStale: () => void;
   onEditMeal: (meal: MealLogRecord) => void;
   onDeleteMeal: (meal: MealLogRecord) => void;
-  onOpenSearch: () => void;
-  onOpenCamera: () => void;
-  onOpenBarcode: () => void;
-  onOpenManual: () => void;
-  onDescribeMeal: () => void;
-  onOpenIdeas: () => void;
   onOpenProfile: () => void;
   onOpenRecipe: (recipeId: string) => void;
   onReviewRecipe: (recipeId: string, entryId?: string) => void;
@@ -291,7 +303,7 @@ function TodayMode({
           <Pressable onPress={onOpenProfile} style={styles.reminderCopy} accessibilityRole="button">
             <Icon name="trend" size={20} color={palette.secondary} />
             <Text style={[type.bodySm, { color: palette.onSurface, flex: 1 }]}>
-              Has your weight changed? Refresh your targets when it feels useful.
+              Update weight and targets
             </Text>
           </Pressable>
           <Pressable
@@ -312,30 +324,6 @@ function TodayMode({
         onOpenRecipe={onOpenRecipe}
         onReviewRecipe={onReviewRecipe}
       />
-
-      <View style={styles.section}>
-        <Text style={[type.headlineMd, { color: palette.onSurface }]}>Log a meal</Text>
-        <Pressable onPress={onDescribeMeal} style={styles.mealEntryLink} accessibilityRole="button">
-          <Icon name="edit" size={20} color={palette.primary} />
-          <View style={{ flex: 1 }}>
-            <Text style={[type.titleMd, { color: palette.onSurface }]}>Describe a meal</Text>
-            <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>Review each ingredient and adjust the portion.</Text>
-          </View>
-        </Pressable>
-        <Pressable onPress={onOpenIdeas} style={styles.mealEntryLink} accessibilityRole="button">
-          <Icon name="sparkles" size={20} color={palette.primary} />
-          <View style={{ flex: 1 }}>
-            <Text style={[type.titleMd, { color: palette.onSurface }]}>Recipe ideas</Text>
-            <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>Find recipes for your preferences, time and ingredients.</Text>
-          </View>
-        </Pressable>
-        <View style={styles.actionsRow}>
-          <MealAction icon="edit" label="Enter meal" onPress={onOpenManual} />
-          <MealAction icon="search" label="Search" onPress={onOpenSearch} />
-          <MealAction icon="camera" label="Camera" onPress={onOpenCamera} />
-          <MealAction icon="barcode" label="Barcode" onPress={onOpenBarcode} />
-        </View>
-      </View>
 
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
@@ -360,7 +348,6 @@ function TodayMode({
           {!meals.length ? (
             <EmptyState
               title="Nothing logged yet"
-              detail="Search the full food library, scan a meal, or add exactly what you know."
             />
           ) : null}
         </View>
@@ -438,7 +425,7 @@ function SmartSuggestion({
     return (
       <View style={styles.suggestionBlock}>
         <View style={styles.suggestionLabel}>
-          <SectionLabel>Suggested for right now · from your plan</SectionLabel>
+          <SectionLabel>From your plan</SectionLabel>
         </View>
         <DynamicMealCard
           title={plannedNow.name}
@@ -477,7 +464,7 @@ function SmartSuggestion({
     <View style={styles.suggestionBlock}>
       <View style={styles.suggestion}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <SectionLabel>Suggested for right now</SectionLabel>
+          <SectionLabel>Suggested meal</SectionLabel>
         </View>
       </View>
       {suggested.map((recipe) => (
@@ -548,42 +535,29 @@ function PlanMode({
   onClearDay: () => void;
   onDeletePlan: () => void;
 }) {
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const entries = plan?.entries.filter((entry) => entry.localDate === selectedDate) ?? [];
   const plannedTotals = planDayTotals(entries);
   return (
     <>
-      <View style={styles.planHeader}>
-        <View style={{ flex: 1 }}>
-          <SectionLabel>Weekly planner</SectionLabel>
-          <Text style={[type.headlineMd, { color: palette.onSurface, marginTop: 2 }]}>
-            {plan?.title ?? (hasExpiredPlan ? 'This week needs a fresh plan' : 'Build a week around you')}
-          </Text>
-        </View>
-        {plan ? (
-          <View style={styles.planHeaderActions}>
-            <Pressable onPress={onEditDay} style={styles.textButton} accessibilityLabel="Edit day">
-              <Text style={[type.labelSm, { color: palette.primary }]}>Edit</Text>
-            </Pressable>
-            <Pressable
-              onPress={onClearDay}
-              style={styles.textButton}
-              accessibilityLabel="Clear day"
-            >
-              <Text style={[type.labelSm, { color: palette.onSurfaceVariant }]}>Clear</Text>
-            </Pressable>
-            <Pressable
-              onPress={onDeletePlan}
-              style={styles.iconAction}
-              accessibilityLabel="Delete full plan"
-            >
-              <Icon name="trash" size={17} color={palette.error} />
-            </Pressable>
-          </View>
-        ) : null}
-      </View>
-
       {plan ? (
         <>
+          <View style={styles.planHeader}>
+            <Text accessibilityRole="header" style={[type.headlineMd, { color: palette.onSurface }]}>{plan.title}</Text>
+          </View>
+          <View style={styles.planHeaderActions}>
+            <Pressable onPress={onCreatePlan} style={styles.textButton} accessibilityRole="button">
+              <Text style={[type.titleMd, { color: palette.primary }]}>New plan</Text>
+            </Pressable>
+            <Pressable onPress={() => setOptionsOpen(true)} style={styles.textButton} accessibilityRole="button">
+              <Text style={[type.titleMd, { color: palette.onSurface }]}>Plan options</Text>
+            </Pressable>
+          </View>
+          <ActionSheet title="Plan options" visible={optionsOpen} onClose={() => setOptionsOpen(false)}>
+            <QuickActionTile label="Edit day" icon="edit" disabled={!selectedDate} onPress={() => { setOptionsOpen(false); onEditDay(); }} />
+            <QuickActionTile label="Clear day" icon="calendar" disabled={!entries.length} onPress={() => { setOptionsOpen(false); onClearDay(); }} />
+            <QuickActionTile label="Delete plan" icon="trash" accent={palette.error} onPress={() => { setOptionsOpen(false); onDeletePlan(); }} />
+          </ActionSheet>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -597,6 +571,8 @@ function PlanMode({
                   key={date}
                   onPress={() => onSelectDate(date)}
                   style={[styles.dateButton, active && styles.dateButtonActive]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
                 >
                   <Text
                     style={[
@@ -618,13 +594,15 @@ function PlanMode({
               );
             })}
           </ScrollView>
-          {target && selectedDate ? (
+          {selectedDate ? (
             <View style={styles.planNutrition}>
-              <Text style={[type.labelSm, { color: palette.onSurfaceVariant }]}>Planned for this day</Text>
-              <Text style={[type.bodyMd, { color: palette.onSurface }]}>{plannedTotals.calories} / {target.calories} cal · {plannedTotals.proteinG} / {target.proteinG}g protein</Text>
-              <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>{plannedTotals.carbsG} / {target.carbsG}g carbs · {plannedTotals.fatG} / {target.fatG}g fat</Text>
-              {!planDayMeetsTarget(entries, target) ? (
-                <Text style={[type.bodySm, { color: palette.error }]}>This day no longer covers your target. Edit it to rebalance.</Text>
+              <Text accessibilityRole="header" style={[type.titleMd, { color: palette.onSurface }]}>Planned nutrition</Text>
+              <MacroProgress label="Calories" value={plannedTotals.calories} target={target?.calories ?? null} color={palette.primary} unit="kcal" />
+              <MacroProgress label="Protein" value={plannedTotals.proteinG} target={target?.proteinG ?? null} color={palette.primary} />
+              <MacroProgress label="Carbs" value={plannedTotals.carbsG} target={target?.carbsG ?? null} color={palette.tertiary} />
+              <MacroProgress label="Fat" value={plannedTotals.fatG} target={target?.fatG ?? null} color={palette.secondary} />
+              {target && entries.length > 0 && !planDayMeetsTarget(entries, target) ? (
+                <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>This day is outside your nutrition targets.</Text>
               ) : null}
             </View>
           ) : null}
@@ -633,34 +611,35 @@ function PlanMode({
               onPress={onAdjustDay}
               style={({ pressed }) => [styles.adjustDayCard, pressed && styles.pressed]}
               accessibilityRole="button"
-              accessibilityLabel="Adjust this day without rebuilding the week"
             >
               <View style={styles.adjustDayIcon}>
                 <Icon name="swap" size={spacing.lg} color={palette.primary} />
               </View>
               <View style={styles.adjustDayCopy}>
-                <Text style={[type.labelSm, { color: palette.primary }]}>Plans changed?</Text>
-                <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>Adjust this day without rebuilding the week.</Text>
+                <Text style={[type.titleMd, { color: palette.onSurface }]}>Adjust this day</Text>
               </View>
             </Pressable>
           ) : null}
           <View style={styles.timeline}>
-            {entries.map((entry) => (
-              <DynamicMealCard
+            {entries.map((entry) => {
+              const recipe = getRecipeById(entry.recipeId ?? '') ?? entry.recipeSnapshot;
+              const minutes = recipeTotalMinutes(recipe);
+              const timeLabel = [minutes ? `${minutes} min total` : '', recipe?.prepMinutes ? `${recipe.prepMinutes} min prep` : ''].filter(Boolean).join(' · ');
+              return <DynamicMealCard
                 key={entry.id}
                 title={entry.name}
                 recipeId={entry.recipeId}
                 imageUri={entry.imageUri ?? recipeImageUri(entry)}
                 nutrition={entry.nutrition}
                 detail={`${titleCase(entry.mealType)} · ${entry.servingQuantity} ${entry.servingQuantity === 1 ? 'serving' : 'servings'}`}
+                timeLabel={timeLabel}
                 onPress={() => onOpenRecipe(entry)}
                 onEdit={() => onEditEntry(entry)}
-              />
-            ))}
+              />;
+            })}
             {!entries.length ? (
               <EmptyState
-                title="This day is open"
-                detail="Use Edit to add a meal, or leave the space for something spontaneous."
+                title="No meals planned for this day"
               />
             ) : null}
           </View>
@@ -669,14 +648,9 @@ function PlanMode({
         <View style={styles.planEmpty}>
           <Icon name="calendar" size={28} color={palette.primary} />
           <Text style={[type.titleLg, { color: palette.onSurface }]}>
-            {hasExpiredPlan ? 'Your previous plan has ended' : 'A flexible plan, not a rigid template'}
+            {hasExpiredPlan ? 'Your previous plan has ended' : 'No meal plan yet'}
           </Text>
-          <Text style={[type.bodyMd, { color: palette.onSurfaceVariant, textAlign: 'center' }]}>
-            {hasExpiredPlan
-              ? 'There is no current day in the saved plan. Generate a new week based on your latest preferences.'
-              : 'Meals are selected from validated recipes around your target, timing, and preferences. Every card opens a complete prep guide.'}
-          </Text>
-          <Pressable onPress={onCreatePlan} style={styles.primaryButton}>
+          <Pressable onPress={onCreatePlan} style={styles.primaryButton} accessibilityRole="button">
             <Text style={[type.labelMd, { color: palette.onPrimary }]}>{hasExpiredPlan ? 'Generate this week' : 'Create my week'}</Text>
           </Pressable>
         </View>
@@ -685,35 +659,11 @@ function PlanMode({
   );
 }
 
-function MealAction({
-  icon,
-  label,
-  onPress,
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable onPress={onPress} style={styles.mealAction} accessibilityRole="button">
-      <Icon name={icon} size={20} color={palette.primary} />
-      <Text
-        style={[type.labelSm, { color: palette.onSurface, textAlign: 'center' }]}
-        numberOfLines={2}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function EmptyState({ title, detail }: { title: string; detail: string }) {
+function EmptyState({ title, detail }: { title: string; detail?: string }) {
   return (
     <View style={styles.empty}>
       <Text style={[type.titleMd, { color: palette.onSurface }]}>{title}</Text>
-      <Text style={[type.bodySm, { color: palette.onSurfaceVariant, marginTop: spacing.xs }]}>
-        {detail}
-      </Text>
+      {detail ? <Text style={[type.bodySm, { color: palette.onSurfaceVariant, marginTop: spacing.xs }]}>{detail}</Text> : null}
     </View>
   );
 }
@@ -723,20 +673,15 @@ function confirmClearDay(
   localDate: string,
   clear: (planId: string, date: string) => void,
 ) {
-  Alert.alert('Clear this day?', 'The rest of your weekly plan will stay intact.', [
-    { text: 'Keep', style: 'cancel' },
-    { text: 'Clear day', style: 'destructive', onPress: () => clear(plan.id, localDate) },
-  ]);
+  confirmDestructiveAction('Clear this day?', 'This removes meals planned for the selected date.', 'Clear day', () => clear(plan.id, localDate));
 }
 
 function confirmDeletePlan(plan: MealPlan, remove: (planId: string) => void) {
-  Alert.alert(
+  confirmDestructiveAction(
     'Delete full plan?',
-    'This removes every day in this plan. Your logged meals will not change.',
-    [
-      { text: 'Keep', style: 'cancel' },
-      { text: 'Delete plan', style: 'destructive', onPress: () => remove(plan.id) },
-    ],
+    'This removes all planned meals for this plan.',
+    'Delete plan',
+    () => remove(plan.id),
   );
 }
 
@@ -775,10 +720,17 @@ function catalogRecipeId(providerId?: string) {
   return match?.[1];
 }
 const styles = StyleSheet.create({
-  mealEntryLink: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radii.md, backgroundColor: palette.surfaceContainer, padding: spacing.md, marginTop: spacing.sm },
+  lookupGroup: { backgroundColor: palette.surfaceContainerHigh, borderRadius: radii.md },
+  lookupHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md },
+  lookupIcon: {
+    width: spacing.xl + spacing.sm, height: spacing.xl + spacing.sm, borderRadius: radii.md,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: palette.primaryContainer,
+  },
+  lookupTitle: { flex: 1, color: palette.onSurface },
+  lookupOptions: { gap: spacing.xs, marginHorizontal: spacing.sm, marginBottom: spacing.sm, borderRadius: radii.md, backgroundColor: palette.surfaceContainerLow },
   root: { flex: 1, backgroundColor: palette.surface },
   pressed: { opacity: 0.74 },
-  content: { paddingHorizontal: spacing.md, gap: spacing.md },
+  content: { width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: spacing.md, gap: spacing.md },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   secondaryIconButton: {
@@ -791,8 +743,8 @@ const styles = StyleSheet.create({
   },
   headerCopy: { flex: 1, minWidth: 0 },
   primaryIconButton: {
-    width: 44,
-    height: 44,
+    minHeight: spacing['2xl'],
+    paddingHorizontal: spacing.md,
     borderRadius: radii.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -825,17 +777,6 @@ const styles = StyleSheet.create({
   suggestionBlock: { gap: spacing.sm },
   section: { gap: spacing.sm },
   sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
-  actionsRow: { flexDirection: 'row', gap: spacing.sm },
-  mealAction: {
-    flex: 1,
-    minWidth: 0,
-    height: 68,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xs,
-    backgroundColor: palette.surfaceContainer,
-    borderRadius: radii.sm,
-  },
   cardList: { gap: spacing.sm },
   empty: {
     backgroundColor: palette.surfaceContainerLow,
@@ -866,13 +807,12 @@ const styles = StyleSheet.create({
   planHeaderActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
     gap: spacing.xs,
   },
-  textButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.sm },
-  iconAction: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  textButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
   dateStrip: { gap: spacing.sm, paddingRight: spacing.md },
-  planNutrition: { gap: spacing.xs, padding: spacing.md, backgroundColor: palette.surfaceContainer, borderRadius: radii.md },
+  planNutrition: { gap: spacing.sm, padding: spacing.md, backgroundColor: palette.surfaceContainer, borderRadius: radii.md },
   dateButton: {
     width: 54,
     height: 60,

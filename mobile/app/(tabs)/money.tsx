@@ -21,12 +21,12 @@ import { AutocompleteField, NumberField } from '@/components/ui';
 import { useWallet } from '@/hooks/useWallet';
 import {
   useProductionStore,
-  type Expense,
   type ExpenseCategory,
 } from '@/stores/useProductionStore';
 import { categoryMeta } from '@/lib/modulePresets';
 import { buildBudgetPlan } from '@/lib/contentLibrary';
 import { suggestFromHistory } from '@/lib/forms/assistedInputs';
+import { mergeTransactions, transactionsForMonth } from '@/lib/monthlySpending';
 
 const categories: ExpenseCategory[] = ['Needs', 'Wants', 'Savings', 'Emergencies'];
 const savingGoalSuggestions = [
@@ -53,9 +53,6 @@ export default function MoneyScreen() {
   const updateBudget = useProductionStore((s) => s.updateBudget);
   const updateMonthlyPlan = useProductionStore((s) => s.updateMonthlyPlan);
   const contributeToSavingGoal = useProductionStore((s) => s.contributeToSavingGoal);
-  const addExpensePromptFromNotification = useProductionStore(
-    (s) => s.addExpensePromptFromNotification,
-  );
   const dismissExpensePrompt = useProductionStore((s) => s.dismissExpensePrompt);
   const logExpensePrompt = useProductionStore((s) => s.logExpensePrompt);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -91,18 +88,23 @@ export default function MoneyScreen() {
     [expenses],
   );
 
-  const remoteTotal = transactions.reduce((acc, transaction) => acc + transaction.amount, 0);
-  const localTotal = expenses.reduce((acc, expense) => acc + expense.amount, 0);
-  const totalSpent = remoteTotal + localTotal;
+  const history = mergeTransactions(
+    expenses.map((expense) => ({
+      id: expense.id, date: expense.transactionDate, name: expense.merchant,
+      category: expense.category, amount: expense.amount,
+    })),
+    transactions.map((transaction) => ({
+      id: transaction.id, date: transaction.transaction_date, name: transaction.note || transaction.category,
+      category: transaction.category, amount: Number(transaction.amount),
+    })),
+  );
+  const currentMonth = transactionsForMonth(history, new Date());
+  const totalSpent = currentMonth.reduce((sum, transaction) => sum + transaction.amount, 0);
   const spentByCategory = categories.reduce<Partial<Record<ExpenseCategory, number>>>(
     (acc, item) => {
-      acc[item] =
-        expenses
-          .filter((expense) => expense.category === item)
-          .reduce((sum, expense) => sum + expense.amount, 0) +
-        transactions
-          .filter((transaction) => transaction.category === item)
-          .reduce((sum, transaction) => sum + transaction.amount, 0);
+      acc[item] = currentMonth
+        .filter((transaction) => transaction.category === item)
+        .reduce((sum, transaction) => sum + transaction.amount, 0);
       return acc;
     },
     {},
@@ -168,36 +170,29 @@ export default function MoneyScreen() {
     setContributionOpen(true);
   };
 
-  const onSimulateNotification = () => {
-    addExpensePromptFromNotification(
-      'Bank notification',
-      'Card purchase of R189.90 at Checkers was approved',
-    );
-  };
-
   return (
     <>
       <ScrollView
         style={styles.root}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + spacing.md, paddingBottom: 120 },
+          { paddingTop: insets.top + spacing.md, paddingBottom: spacing['2xl'] },
         ]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.headerRow}>
-          <View>
-            <SectionLabel>Money and spending</SectionLabel>
-            <Text style={[type.displaySm, { color: palette.onSurface, marginTop: spacing.xs }]}>
-              Money and spending
+          <View style={styles.headerCopy}>
+            <Text accessibilityRole="header" style={[type.displaySm, { color: palette.onSurface, marginTop: spacing.xs }]}>
+              Money
             </Text>
           </View>
           <Pressable
             onPress={() => setQuickAddOpen(true)}
             style={styles.headerAction}
             accessibilityRole="button"
+            accessibilityLabel="Add expense"
           >
-            <Icon name="plus" color={palette.onPrimary} size={20} />
+            <Text style={[type.titleMd, { color: palette.onPrimary }]}>Add expense</Text>
           </Pressable>
         </View>
 
@@ -207,7 +202,7 @@ export default function MoneyScreen() {
           <>
             <Card style={{ marginTop: spacing.lg }}>
               <View style={styles.monthSummary}>
-                <View>
+                <View style={styles.headerCopy}>
                   <SectionLabel>This month</SectionLabel>
                   <Text
                     style={[type.displayMd, { color: palette.onSurface, marginTop: spacing.xs }]}
@@ -215,34 +210,30 @@ export default function MoneyScreen() {
                     R{totalSpent.toFixed(2)}
                   </Text>
                   <Text style={[type.labelSm, { color: palette.onSurfaceVariant }]}>
-                    of R{totalBudget.toFixed(0)} planned / R{monthlyIncome.toFixed(0)} income
+                    {totalBudget || monthlyIncome
+                      ? `of R${totalBudget.toFixed(0)} planned / R${monthlyIncome.toFixed(0)} income`
+                      : 'Set up your income and budget'}
                   </Text>
                 </View>
-                <View style={styles.budgetRing}>
+                {totalBudget > 0 ? <View style={styles.budgetRing}>
                   <Text style={[type.titleMd, { color: palette.onSurface }]}>
-                    {totalBudget ? Math.min(99, Math.round((totalSpent / totalBudget) * 100)) : 0}%
+                    {Math.round((totalSpent / totalBudget) * 100)}%
                   </Text>
                   <Text style={[type.labelSm, { color: palette.onSurfaceVariant }]}>used</Text>
-                </View>
+                </View> : null}
               </View>
-              <View style={styles.moneyPlanRow}>
+              <Pressable style={styles.moneyPlanRow} onPress={() => setBudgetOpen(true)} accessibilityRole="button">
                 <Text style={[type.bodySm, { color: palette.onSurfaceVariant, flex: 1 }]}>
-                  R{budgetPlan.monthlySurplus.toFixed(0)} unassigned income
+                  {monthlyIncome ? `R${budgetPlan.monthlySurplus.toFixed(0)} unassigned income` : 'Set up your plan'}
                 </Text>
                 <Text style={[type.labelSm, { color: palette.primary }]}>
-                  Assign in budget plan
+                  Edit budget
                 </Text>
-              </View>
+              </Pressable>
             </Card>
 
             <View style={styles.spaced}>
               <View style={styles.actionGrid}>
-                <QuickActionTile
-                  icon="receipt"
-                  label="Add expense"
-                  detail="Amount first, details second"
-                  onPress={() => setQuickAddOpen(true)}
-                />
                 <QuickActionTile
                   icon="trend"
                   label="Income & budget"
@@ -250,33 +241,15 @@ export default function MoneyScreen() {
                   accent={palette.tertiary}
                   onPress={() => setBudgetOpen(true)}
                 />
-                <QuickActionTile
-                  icon="camera"
-                  label="Receipt"
-                  detail="Manual entry"
-                  accent={palette.secondary}
-                  onPress={() => setQuickAddOpen(true)}
-                />
               </View>
             </View>
 
-            <View style={styles.spaced}>
+            {prompts.length > 0 ? <View style={styles.spaced}>
               <View style={styles.sectionHeader}>
                 <Text style={[type.headlineMd, { color: palette.onSurface }]}>
                   Notification assist
                 </Text>
-                <Pressable onPress={onSimulateNotification}>
-                  <Text style={[type.labelMd, { color: palette.primary }]}>Test</Text>
-                </Pressable>
               </View>
-              {prompts.length === 0 ? (
-                <Card variant="recessed">
-                  <Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>
-                    Bank notifications can become suggested transactions. You confirm before
-                    anything is logged.
-                  </Text>
-                </Card>
-              ) : null}
               {prompts.map((prompt) => (
                 <Card key={prompt.id} style={{ marginTop: spacing.sm }} variant="featured">
                   <View style={styles.promptTop}>
@@ -324,7 +297,7 @@ export default function MoneyScreen() {
                   </View>
                 </Card>
               ))}
-            </View>
+            </View> : null}
 
             <View style={styles.spaced}>
               <Text
@@ -361,13 +334,13 @@ export default function MoneyScreen() {
                   <Text style={[type.labelMd, { color: palette.primary }]}>Add</Text>
                 </Pressable>
               </View>
-              {[...expenses].slice(0, 5).map((expense) => (
-                <TransactionRow key={expense.id} expense={expense} />
+              {history.slice(0, 5).map((transaction) => (
+                <TransactionRow key={transaction.id} transaction={transaction} />
               ))}
-              {expenses.length === 0 ? (
+              {history.length === 0 ? (
                 <Card variant="recessed">
                   <Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>
-                    No manual expenses yet. Add the next purchase while it is fresh.
+                    No transactions yet. Add a purchase to get started.
                   </Text>
                 </Card>
               ) : null}
@@ -647,8 +620,8 @@ function BudgetCard({
   );
 }
 
-function TransactionRow({ expense }: { expense: Expense }) {
-  const meta = categoryMeta[expense.category];
+function TransactionRow({ transaction }: { transaction: { name: string; date: string; category: ExpenseCategory; amount: number } }) {
+  const meta = categoryMeta[transaction.category];
   return (
     <Card style={{ marginBottom: spacing.sm }}>
       <View style={styles.transactionRow}>
@@ -656,12 +629,12 @@ function TransactionRow({ expense }: { expense: Expense }) {
           <Text style={[type.labelMd, { color: meta.color }]}>{meta.icon}</Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={[type.titleMd, { color: palette.onSurface }]}>{expense.merchant}</Text>
+          <Text style={[type.titleMd, { color: palette.onSurface }]}>{transaction.name}</Text>
           <Text style={[type.bodySm, { color: palette.onSurfaceVariant, marginTop: 2 }]}>
-            {expense.transactionDate} / {expense.category}
+            {transaction.date} / {transaction.category}
           </Text>
         </View>
-        <Text style={[type.titleMd, { color: palette.error }]}>R{expense.amount.toFixed(2)}</Text>
+        <Text style={[type.titleMd, { color: palette.error }]}>R{transaction.amount.toFixed(2)}</Text>
       </View>
     </Card>
   );
@@ -669,11 +642,12 @@ function TransactionRow({ expense }: { expense: Expense }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.surface },
-  content: { paddingHorizontal: spacing.md },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: spacing.md },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
+  headerCopy: { flex: 1, minWidth: 0 },
   headerAction: {
-    width: 48,
-    height: 48,
+    minHeight: spacing['2xl'],
+    paddingHorizontal: spacing.md,
     borderRadius: radii.lg,
     alignItems: 'center',
     justifyContent: 'center',

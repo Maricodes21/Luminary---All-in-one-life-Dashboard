@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { MultiChoiceField } from '@/components/ui';
 import { moodCopy } from '@/lib/mood';
+import { nextJournalPrompt, selectJournalPrompts } from '@/lib/journal';
 import { writeJournalEntry } from '@/lib/ritual';
 import { useRitualStore } from '@/stores/useRitualStore';
 
@@ -19,8 +20,11 @@ export function JournalStep() {
   const setStage = useRitualStore((state) => state.setStage);
   const [isSaving, setIsSaving] = useState(false);
   const [activeError, setActiveError] = useState<string | null>(null);
+  const [prompt, setPrompt] = useState<string | null>(null);
+  const [tagsOpen, setTagsOpen] = useState(false);
 
-  const moodDisplay = mood ? moodCopy[mood.label].display : 'Today';
+  const initialPrompt = mood ? `What made you feel ${moodCopy[mood.label].display.toLowerCase().replace(/[.!?]$/, '')} today?`
+    : 'What would you like to remember about today?';
 
   async function handleCapture() {
     if (!journalText.trim()) {
@@ -47,41 +51,37 @@ export function JournalStep() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.moodLink}>
-        <Text style={[type.labelSm, styles.accent]}>Going to Journal</Text>
-        <Text style={[type.headlineSm, styles.title]}>{moodDisplay}</Text>
-        <Text style={[type.bodySm, styles.copy]}>
-          {mood?.source === 'luminary_local' || mood?.source === 'luminary_ai'
-            ? 'Luminary suggested this from the wellbeing signals you allowed. Add what it meant—or move on.'
-            : 'You chose this mood. Add what it meant—or move on without writing.'}
-        </Text>
-      </View>
-
       <View style={styles.composer}>
-        <Text style={[type.labelSm, styles.copy]}>
-          What made today feel {moodDisplay.toLowerCase()}?
-        </Text>
+        <Text accessibilityLiveRegion="polite" style={[type.headlineSm, styles.title]}>{prompt ?? initialPrompt}</Text>
+        <Pressable accessibilityRole="button" style={styles.textButton} onPress={() =>
+          setPrompt(nextJournalPrompt(selectJournalPrompts({ now: new Date(), entries: [], limit: 12 }), prompt ?? initialPrompt))}>
+          <Text style={[type.titleMd, styles.accent]}>Another prompt</Text>
+        </Pressable>
         <TextInput
           value={journalText}
           onChangeText={(text) => {
             setJournalText(text);
             if (activeError) setActiveError(null);
           }}
-          placeholder="The day felt louder than it looked."
+          placeholder="Write a note"
           placeholderTextColor={palette.onSurfaceVariant}
           multiline
           textAlignVertical="top"
           style={[type.headlineSm, styles.input]}
           accessibilityLabel="Journal entry"
         />
-        <MultiChoiceField
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: tagsOpen }} style={styles.textButton}
+          onPress={() => setTagsOpen(!tagsOpen)}>
+          <Text style={[type.titleMd, styles.accent]}>{tagsOpen ? 'Hide tags' : journalTags.length ? `Tags (${journalTags.length})` : 'Add tags'}</Text>
+        </Pressable>
+        {tagsOpen ? <MultiChoiceField
           label="Tags"
           value={journalTags}
           suggestions={[...TAG_CHIPS]}
           onChange={setJournalTags}
           allowCustom
           customPlaceholder="Add a tag"
-        />
+        /> : null}
       </View>
 
       {activeError ? <Text style={[type.bodySm, styles.error]}>{activeError}</Text> : null}
@@ -92,7 +92,7 @@ export function JournalStep() {
           style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
           accessibilityRole="button"
         >
-          <Text style={[type.labelMd, styles.title]}>Skip Journal</Text>
+          <Text style={[type.titleMd, styles.title]}>Skip</Text>
         </Pressable>
         <Pressable
           onPress={handleCapture}
@@ -103,7 +103,7 @@ export function JournalStep() {
           {isSaving ? (
             <ActivityIndicator color={palette.onPrimary} />
           ) : (
-            <Text style={[type.labelMd, styles.primaryText]}>Add to Journal</Text>
+            <Text style={[type.titleMd, styles.primaryText]}>Save note</Text>
           )}
         </Pressable>
       </View>
@@ -113,12 +113,7 @@ export function JournalStep() {
 
 const styles = StyleSheet.create({
   container: { gap: spacing.sm },
-  moodLink: {
-    gap: spacing.xs,
-    padding: spacing.md,
-    borderRadius: radii.md,
-    backgroundColor: palette.surfaceContainerHigh,
-  },
+  textButton: { minHeight: spacing['2xl'], justifyContent: 'center', alignSelf: 'flex-start' },
   composer: {
     gap: spacing.sm,
     padding: spacing.md,
@@ -150,7 +145,6 @@ const styles = StyleSheet.create({
     backgroundColor: palette.primary,
   },
   title: { color: palette.onSurface },
-  copy: { color: palette.onSurfaceVariant },
   accent: { color: palette.primary },
   primaryText: { color: palette.onPrimary },
   error: { color: palette.error },

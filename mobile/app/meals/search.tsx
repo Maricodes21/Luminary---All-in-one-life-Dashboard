@@ -14,6 +14,7 @@ import { palette, radii, spacing, type } from '@luminary/design-system';
 import { MealCard } from '@/components/meals/MealCard';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { Icon } from '@/components/ui/Icon';
+import { componentBasisForFood } from '@/lib/meals/componentNutrition';
 import { searchFoods } from '@/lib/meals/search';
 import type { FoodSearchResult } from '@/lib/meals/types';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
@@ -58,7 +59,8 @@ export default function FoodSearchScreen() {
   }, [query, runSearch]);
 
   const choose = (result: FoodSearchResult) => {
-    const nutrition = result.servings[0]?.nutrition ?? result.nutrition;
+    const portion = componentBasisForFood(result, '');
+    const nutrition = portion?.nutrition ?? result.nutrition;
     router.push({
       pathname: '/meals/manual',
       params: {
@@ -67,6 +69,8 @@ export default function FoodSearchScreen() {
         protein: nutrition?.proteinG?.toString() ?? '',
         carbs: nutrition?.carbsG?.toString() ?? '',
         fat: nutrition?.fatG?.toString() ?? '',
+        quantity: portion?.quantity.toString(),
+        unit: portion?.unit,
         imageUri: result.imageUri,
         providerId: result.providerId,
         source: result.source,
@@ -77,7 +81,7 @@ export default function FoodSearchScreen() {
   };
 
   return (
-    <MealScreen title="Search food" subtitle="Brands, staples, meals, and community records">
+    <MealScreen title="Search food">
       <View style={styles.searchRow}>
         <Icon name="search" size={19} color={palette.onSurfaceVariant} />
         <TextInput
@@ -87,28 +91,18 @@ export default function FoodSearchScreen() {
           returnKeyType="search"
           autoFocus
           placeholder="Try oats, Bokomo, or burger patty"
+          accessibilityLabel="Search food"
           placeholderTextColor={palette.onSurfaceVariant}
           style={styles.input}
         />
         {loading ? (
           <ActivityIndicator color={palette.primary} />
         ) : (
-          <Pressable onPress={() => void runSearch(query)} style={styles.go}>
-            <Icon name="back" size={18} color={palette.onPrimary} />
+          <Pressable onPress={() => void runSearch(query)} style={styles.go} accessibilityRole="button" accessibilityLabel="Search">
+            <Icon name="search" size={18} color={palette.onPrimary} />
           </Pressable>
         )}
       </View>
-      {!searched ? (
-        <View style={styles.intro}>
-          <Text style={[type.titleMd, { color: palette.onSurface }]}>
-            Search what you actually ate
-          </Text>
-          <Text style={[type.bodyMd, { color: palette.onSurfaceVariant, marginTop: spacing.xs }]}>
-            Direct provider matches come first. When wording is unclear, AI may expand the search,
-            but nutrition always comes from a traceable food record.
-          </Text>
-        </View>
-      ) : null}
       <View style={styles.list}>
         {results.map((result) => (
           <View key={`${result.source}-${result.id}`} style={styles.result}>
@@ -131,14 +125,13 @@ export default function FoodSearchScreen() {
               title={result.name}
               imageUri={result.imageUri}
               nutrition={result.servings[0]?.nutrition ?? result.nutrition}
-              detail={result.brand ?? sourceLabel(result.source)}
+              detail={[result.brand, servingLabel(result)].filter(Boolean).join(' · ')}
               onPress={() => choose(result)}
             />
             {result.source === 'grounded_web' ? (
               <View style={styles.sourceRow}>
                 <Text style={[type.bodySm, styles.sourceNote]}>
-                  Online source · {Math.round((result.confidence ?? 0) * 100)}% confidence · confirm
-                  the serving before logging
+                  Online estimate. Check the portion.
                 </Text>
                 {result.sourceUrls?.[0] ? (
                   <Pressable
@@ -178,13 +171,9 @@ export default function FoodSearchScreen() {
   );
 }
 
-function sourceLabel(source: FoodSearchResult['source']) {
-  if (source === 'usda') return 'USDA FoodData Central';
-  if (source === 'cofid') return 'UK CoFID 2021';
-  if (source === 'open_food_facts') return 'Open Food Facts';
-  if (source === 'community') return 'Verified Luminary community';
-  if (source === 'grounded_web') return 'Cited online nutrition source';
-  return 'Luminary recipe library';
+function servingLabel(food: FoodSearchResult) {
+  const portion = componentBasisForFood(food, '');
+  return portion ? `${portion.quantity} ${portion.unit}` : undefined;
 }
 
 function deviceCountry() {
@@ -215,12 +204,6 @@ const styles = StyleSheet.create({
     backgroundColor: palette.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    transform: [{ rotate: '180deg' }],
-  },
-  intro: {
-    backgroundColor: palette.surfaceContainerLow,
-    borderRadius: radii.sm,
-    padding: spacing.md,
   },
   list: { gap: spacing.sm },
   result: { gap: spacing.xs },

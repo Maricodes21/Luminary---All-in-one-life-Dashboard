@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 
@@ -7,7 +7,7 @@ import { MealScreen } from '@/components/meals/MealScreen';
 import { Icon } from '@/components/ui/Icon';
 import { NumberField, SelectField } from '@/components/ui';
 import { localDateKey, mealWindowFor } from '@/lib/meals/dates';
-import { componentBasisForFood, componentNutritionAt, totalComponentNutrition, type ComponentBasis } from '@/lib/meals/componentNutrition';
+import { componentBasisForFood, componentNutritionAt, ingredientPortionForFood, totalComponentNutrition, type ComponentBasis } from '@/lib/meals/componentNutrition';
 import type { ParsedMealPart } from '@/lib/meals/descriptionParser';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useMealDescriptionDraft } from '@/stores/useMealDescriptionDraft';
@@ -42,7 +42,8 @@ type Part = {
   nutritionBasis?: FoodSearchResult['nutritionBasis'];
   basis?: ComponentBasis;
   gramsPerUnit?: string;
-  candidateId?: string;
+  catalogueDefault?: boolean;
+  matchQuery?: string;
   searchNote?: string;
   candidates: FoodSearchResult[];
 };
@@ -77,10 +78,15 @@ export default function ManualMealPartsScreen() {
     partsFromDraft(described?.items, fromScan === '1' ? scanResolutions : [], existing?.components),
   );
   const [searchingIds, setSearchingIds] = useState<string[]>([]);
+  const [openPart, setOpenPart] = useState<string | null>(() => parts[0]?.name ? null : parts[0]?.id ?? null);
+  const [manualPart, setManualPart] = useState<string | null>(null);
+  const [sourcePart, setSourcePart] = useState<string | null>(null);
   const [saveError, setSaveError] = useState('');
   const requests = useRef(new Set<string>());
   const totals = useMemo(() => nutritionTotals(parts), [parts]);
-  const pendingAmounts = parts.filter((part) => positiveNumber(part.quantity) == null || !part.unit.trim() || nonnegativeNumber(part.calories) == null).length;
+  const resolved = parts.filter(hasRequiredNutrition);
+  const pendingAmounts = parts.length - resolved.length;
+  const confirmedTotal = pendingAmounts ? nutritionTotals(resolved) : totals;
 
   useEffect(() => {
     if (fromScan === '1') clearScan();
@@ -101,7 +107,7 @@ export default function ManualMealPartsScreen() {
               ...emptyNutrition,
               basis: undefined,
               gramsPerUnit: undefined,
-              candidateId: undefined,
+              matchQuery: undefined,
               searchNote: undefined,
               candidates: [],
             }
@@ -113,7 +119,7 @@ export default function ManualMealPartsScreen() {
     setParts((current) =>
       current.map((part) => {
         if (part.id !== id) return part;
-        return withPortion(part, value, part.unit);
+        return withPortion({ ...part, catalogueDefault: false }, value, part.unit);
       }),
     );
 
@@ -122,7 +128,7 @@ export default function ManualMealPartsScreen() {
       current.map((part) => {
         if (part.id !== id) return part;
         if (value === part.unit) return { ...part, unit: value };
-        return withPortion({ ...part, gramsPerUnit: undefined }, part.quantity, value);
+        return withPortion({ ...part, catalogueDefault: false, gramsPerUnit: undefined }, part.quantity, value);
       }),
     );
 
@@ -134,7 +140,7 @@ export default function ManualMealPartsScreen() {
     setParts((current) =>
       current.map((part) =>
         part.id === id ? {
-          ...part, [field]: value, basis: undefined, candidateId: undefined, gramsPerUnit: undefined,
+          ...part, [field]: value, basis: undefined, gramsPerUnit: undefined,
           source: 'manual', providerId: undefined, sourceUrls: undefined,
           sourceVersion: undefined, nutritionBasis: undefined,
         } : part,
@@ -152,7 +158,7 @@ export default function ManualMealPartsScreen() {
     setSearchingIds((ids) => [...ids, part.id]);
     try {
       const locale = `en-${user?.profile?.countryCode ?? 'ZA'}`;
-      const results = (await searchFoods(part.name, locale, [], { catalogueOnly: true }))
+      const results = (await searchFoods(part.matchQuery ?? part.name, locale, [], { catalogueOnly: true }))
         .filter((result) => result.source !== 'grounded_web' && result.verificationStatus !== 'sourced_unverified' && !!componentBasisForFood(result, part.unit))
         .slice(0, 4);
       if (useAuthStore.getState().user?.id !== owner) return;
@@ -160,11 +166,17 @@ export default function ManualMealPartsScreen() {
         current.map((item) =>
           item.id === part.id && item.name === part.name
             ? { ...item, candidates: results, searchNote: results.length
-              ? 'Choose the food that matches what you ate.'
-              : 'No matching food record. Try a more specific name or use the food label.' }
+              ? 'Choose the food you ate.'
+              : 'No match. Try another name or use the label.' }
             : item,
         ),
       );
+    } catch {
+      if (useAuthStore.getState().user?.id === owner) {
+        setParts((current) => current.map((item) => item.id === part.id && item.name === part.name
+          ? { ...item, searchNote: 'Search is unavailable. You can use the label.' }
+          : item));
+      }
     } finally {
       requests.current.delete(part.id);
       setSearchingIds((ids) => ids.filter((id) => id !== part.id));
@@ -172,7 +184,7 @@ export default function ManualMealPartsScreen() {
   }
 
   async function findAllNutrition() {
-    const unresolved = parts.filter((part) => !part.basis && part.name.trim().length >= 2);
+    const unresolved = parts.filter((part) => !part.basis && !hasRequiredNutrition(part) && part.name.trim().length >= 2);
     for (let start = 0; start < unresolved.length; start += 3) {
       if (useAuthStore.getState().user?.id !== owner) break;
       await Promise.all(unresolved.slice(start, start + 3).map(findNutrition));
@@ -181,15 +193,18 @@ export default function ManualMealPartsScreen() {
 
   function save() {
     if (!owner || useAuthStore.getState().user?.id !== owner || (id && !existing)) return;
-    const incomplete = parts.findIndex((part) => !part.name.trim() || positiveNumber(part.quantity) == null ||
-      !part.unit.trim() || nonnegativeNumber(part.calories) == null);
+    const incomplete = parts.findIndex((part) => !hasRequiredNutrition(part));
     if (incomplete !== -1) {
-      setSaveError(`Ingredient ${incomplete + 1} needs a food, a positive amount, a unit and calories.`);
+      const part = parts[incomplete];
+      setOpenPart(part.id);
+      setSaveError(`${part.name.trim() || 'An ingredient'} needs a name, portion and calories.`);
       return;
     }
     const invalidMacros = parts.findIndex((part) => [part.protein, part.carbs, part.fat].some((value) => value.trim() && nonnegativeNumber(value) == null));
     if (invalidMacros !== -1) {
       setSaveError(`Enter non-negative macros for ingredient ${invalidMacros + 1}, or leave unknown macros blank.`);
+      setOpenPart(parts[invalidMacros].id);
+      setManualPart(parts[invalidMacros].id);
       return;
     }
     const now = new Date();
@@ -227,16 +242,15 @@ export default function ManualMealPartsScreen() {
 
   return (
     <MealScreen
-      title={existing ? 'Edit ingredients' : 'Review ingredients'}
-      subtitle="Transparent portions and totals"
-      action={
+      title={existing ? 'Edit meal' : fromScan === '1' || described ? 'Review your meal' : 'Build from ingredients'}
+      footer={<>
+        {saveError ? <Text accessibilityRole="alert" style={[type.bodyMd, { color: palette.error }]}>{saveError}</Text> : null}
         <Pressable onPress={save} disabled={!!id && !existing} style={styles.save} accessibilityRole="button">
-          <Text style={[type.labelSm, styles.saveText]}>Save</Text>
+          <Text style={[type.titleMd, styles.saveText]}>Save meal</Text>
         </Pressable>
-      }
+      </>}
     >
       {id && !existing ? <Text style={[type.bodyMd, styles.muted]}>This meal is unavailable.</Text> : null}
-      {saveError ? <Text accessibilityRole="alert" style={[type.bodyMd, { color: palette.error }]}>{saveError}</Text> : null}
       {described?.exclusions.length ? (
         <Text style={[type.bodyMd, styles.muted]}>Excluded · {described.exclusions.join(', ')}</Text>
       ) : null}
@@ -244,19 +258,23 @@ export default function ManualMealPartsScreen() {
         <View style={styles.scanNotice}>
           <Icon name="sparkles" size={17} color={palette.primary} />
           <Text style={[type.bodySm, styles.noticeCopy]}>
-            We matched the visible foods. Check each match and portion, then add oils, sauces, or
-            fillings the photo could not show.
+            Check each match and portion. Add any oils, sauces or fillings the photo missed.
           </Text>
         </View>
       ) : null}
-      <Text style={[type.bodySm, styles.muted]}>
-        Choose a food record, then enter the portion you ate. Luminary scales the record when its unit matches or can be converted.
-      </Text>
+      <View style={styles.total} accessibilityLiveRegion="polite">
+        <Text style={[type.titleMd, styles.title]}>{pendingAmounts ? 'Known subtotal' : 'Meal total'}</Text>
+        <Text style={[type.headlineMd, styles.title]}>{resolved.length ? `${Math.round(confirmedTotal.calories)} kcal` : 'Calories unknown'}</Text>
+        {resolved.length ? <Text style={[type.bodySm, styles.muted]}>
+          {macroText(confirmedTotal.proteinG)} protein · {macroText(confirmedTotal.carbsG)} carbs · {macroText(confirmedTotal.fatG)} fat
+        </Text> : null}
+        {pendingAmounts ? <Text style={[type.bodySm, styles.muted]}>{resolved.length} of {parts.length} ingredients counted.</Text> : null}
+      </View>
       <Field
         label="Meal name (optional)"
         value={name}
         onChangeText={setName}
-        placeholder="Chicken, rice and broccoli"
+        placeholder="Add a name"
       />
       <View style={styles.typeRow}>
         {(['breakfast', 'lunch', 'dinner', 'snack'] as const).map((value) => (
@@ -269,26 +287,35 @@ export default function ManualMealPartsScreen() {
           >
             <Text
               style={[
-                type.labelSm,
+                type.bodySm,
                 { color: mealType === value ? palette.onPrimary : palette.onSurfaceVariant },
               ]}
             >
-              {value}
+              {value.charAt(0).toUpperCase() + value.slice(1)}
             </Text>
           </Pressable>
         ))}
       </View>
-      {parts.some((part) => part.name.trim().length >= 2 && !part.basis) ? (
+      {parts.filter((part) => part.name.trim().length >= 2 && !part.basis && !hasRequiredNutrition(part)).length > 1 ? (
         <Pressable onPress={() => void findAllNutrition()} disabled={searchingIds.length > 0} accessibilityRole="button" style={styles.add}>
-          <Text style={[type.labelMd, { color: palette.primary }]}>
-            {searchingIds.length ? 'Searching food records…' : 'Find matches for all foods'}
+          <Text style={[type.titleMd, { color: palette.primary }]}>
+            {searchingIds.length ? 'Finding matches…' : 'Find matches for all'}
           </Text>
         </Pressable>
       ) : null}
       {parts.map((part, index) => (
         <View key={part.id} style={styles.partCard}>
-          <View style={styles.partHeader}>
-            <Text style={[type.titleMd, styles.title]}>Ingredient {index + 1}</Text>
+          <Pressable style={styles.partHeader} accessibilityRole="button" accessibilityState={{ expanded: openPart === part.id }}
+            onPress={() => { setSaveError(''); setOpenPart((current) => current === part.id ? null : part.id); }}>
+            <View style={styles.flex}>
+              <Text style={[type.titleMd, styles.title]}>{part.name.trim() || 'New ingredient'}</Text>
+              <Text style={[type.bodySm, styles.muted]}>{positiveNumber(part.quantity) ? `${part.quantity} ${part.unit}` : 'Portion unknown'}
+                {' · '}{hasRequiredNutrition(part) ? `${Math.round(number(part.calories))} kcal` : part.candidates.length ? 'Choose a match' : 'Calories unknown'}
+              </Text>
+            </View>
+            <Text style={[type.titleMd, { color: palette.primary }]}>{openPart === part.id ? 'Done' : 'Edit'}</Text>
+          </Pressable>
+          {openPart === part.id ? <>
             {parts.length > 1 ? (
               <Pressable
                 onPress={() => setParts((current) => current.filter((item) => item.id !== part.id))}
@@ -299,7 +326,6 @@ export default function ManualMealPartsScreen() {
                 <Icon name="trash" size={18} color={palette.error} />
               </Pressable>
             ) : null}
-          </View>
           <Field
             label="Food"
             value={part.name}
@@ -314,48 +340,38 @@ export default function ManualMealPartsScreen() {
           >
             <Icon name="search" size={17} color={palette.primary} />
             <Text style={[type.labelSm, { color: palette.primary }]}>
-              {searchingIds.includes(part.id) ? 'Finding…' : 'Find food matches'}
+              {searchingIds.includes(part.id) ? 'Finding…' : part.providerId ? 'Change food match' : 'Find food matches'}
             </Text>
           </Pressable>
           {part.searchNote ? <Text style={[type.bodySm, styles.muted]}>{part.searchNote}</Text> : null}
           {part.candidates.length > 0 ? (
             <View style={styles.candidates}>
-              <Text style={[type.labelSm, styles.muted]}>POSSIBLE MATCHES</Text>
+              <Text style={[type.labelMd, styles.muted]}>Food matches</Text>
               <View style={styles.candidateRow}>
                 {part.candidates.map((candidate) => (
                   <Pressable
                     key={candidate.id}
                     onPress={() => selectCandidate(part.id, candidate)}
-                    style={[
-                      styles.candidate,
-                      candidate.id === part.candidateId && styles.candidateActive,
-                    ]}
+                    style={styles.candidate}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: candidate.id === part.candidateId }}
                   >
                     <Text style={[type.labelSm, styles.candidateName]} numberOfLines={2}>
                       {candidate.name}
                     </Text>
                     <Text style={[type.bodySm, styles.muted]}>
-                      {[candidate.brand, sourceLabel(candidate.source)].filter(Boolean).join(' · ')}
+                      {[candidate.brand, candidate.servings[0]?.label].filter(Boolean).join(' · ')}
                     </Text>
                   </Pressable>
                 ))}
               </View>
             </View>
           ) : null}
-          {part.source ? (
-            <Text style={[type.bodySm, styles.muted]}>
-              {sourceLabel(part.source)}
-              {part.sourceVersion ? ` · ${part.sourceVersion}` : ''}
-              {part.nutritionBasis === 'per_100_g' ? ' · per 100 g' : ''}
-            </Text>
-          ) : (
-            <Text style={[type.bodySm, styles.muted]}>Choose a match or enter nutrition from the food label.</Text>
-          )}
+          {!part.source && !part.candidates.length ? (
+            <Text style={[type.bodySm, styles.muted]}>Find a match or use a food label.</Text>
+          ) : null}
           {part.basis && !part.calories ? (
             <Text style={[type.bodySm, styles.muted]}>
-              This record uses {part.basis.quantity} {part.basis.unit}. Enter a compatible portion, choose another food record, or enter label values for your portion.
+              This match uses {part.basis.quantity} {part.basis.unit}. Convert the portion or use a label.
             </Text>
           ) : null}
           {part.basis && part.unit && !componentNutritionAt(part.basis, 1, part.unit) &&
@@ -392,22 +408,27 @@ export default function ManualMealPartsScreen() {
               />
             </View>
           </View>
+          <Pressable style={styles.find} accessibilityRole="button" accessibilityState={{ expanded: manualPart === part.id }}
+            onPress={() => setManualPart((current) => current === part.id ? null : part.id)}>
+            <Text style={[type.bodyMd, { color: palette.primary }]}>{manualPart === part.id ? 'Hide nutrition fields' : 'Enter or edit nutrition'}</Text>
+          </Pressable>
+          {manualPart === part.id ? <>
           <View style={styles.row}>
             <View style={styles.flex}>
               <Field
                 label="Calories"
                 value={part.calories}
                 onChangeText={(value) => updateNutrition(part.id, 'calories', value)}
-                placeholder="165"
+                placeholder="Unknown"
                 numeric
               />
             </View>
             <View style={styles.flex}>
               <Field
-                label="Protein g"
+                label="Protein (g)"
                 value={part.protein}
                 onChangeText={(value) => updateNutrition(part.id, 'protein', value)}
-                placeholder="31"
+                placeholder="Unknown"
                 numeric
               />
             </View>
@@ -415,44 +436,65 @@ export default function ManualMealPartsScreen() {
           <View style={styles.row}>
             <View style={styles.flex}>
               <Field
-                label="Carbs g"
+                label="Carbs (g)"
                 value={part.carbs}
                 onChangeText={(value) => updateNutrition(part.id, 'carbs', value)}
-                placeholder="0"
+                placeholder="Unknown"
                 numeric
               />
             </View>
             <View style={styles.flex}>
               <Field
-                label="Fat g"
+                label="Fat (g)"
                 value={part.fat}
                 onChangeText={(value) => updateNutrition(part.id, 'fat', value)}
-                placeholder="3.6"
+                placeholder="Unknown"
                 numeric
               />
             </View>
           </View>
+          </> : null}
+          {part.source && part.source !== 'manual' ? (
+            <View>
+              <Pressable
+                style={styles.sourceToggle}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: sourcePart === part.id }}
+                onPress={() => setSourcePart((current) => current === part.id ? null : part.id)}
+              >
+                <Text style={[type.labelMd, { color: palette.primary }]}>{sourcePart === part.id ? 'Hide nutrition source' : 'Nutrition source'}</Text>
+              </Pressable>
+              {sourcePart === part.id ? (
+                <View style={styles.sourceDetails}>
+                  <Text style={[type.bodySm, styles.muted]}>
+                    {[sourceLabel(part.source), part.sourceVersion, part.basis && `${part.basis.quantity} ${part.basis.unit} reference`].filter(Boolean).join(' · ')}
+                  </Text>
+                  {part.sourceUrls?.filter((url) => /^https?:\/\//i.test(url)).map((url, sourceIndex) => (
+                    <Pressable key={url} onPress={() => void Linking.openURL(url)} accessibilityRole="link" style={styles.sourceToggle}>
+                      <Text style={[type.labelMd, { color: palette.primary }]}>View source{part.sourceUrls!.length > 1 ? ` ${sourceIndex + 1}` : ''}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+          </> : null}
         </View>
       ))}
       <Pressable
-        onPress={() => setParts((current) => current.length < 12 ? [...current, blank()] : current)}
+        onPress={() => {
+          if (parts.length >= 12) return;
+          const part = blank();
+          setParts((current) => [...current, part]);
+          setOpenPart(part.id);
+        }}
         disabled={parts.length >= 12}
         style={styles.add}
         accessibilityRole="button"
       >
         <Icon name="plus" size={18} color={palette.primary} />
-        <Text style={[type.labelMd, { color: palette.primary }]}>Add ingredient</Text>
+        <Text style={[type.titleMd, { color: palette.primary }]}>Add ingredient</Text>
       </Pressable>
-      <View style={styles.total}>
-        <Text style={[type.labelSm, styles.muted]}>{pendingAmounts ? 'Subtotal of resolved foods' : 'Meal total'}</Text>
-        <Text style={[type.headlineMd, styles.title]}>
-          {Math.round(totals.calories)} kcal · {macroText(totals.proteinG)} protein
-        </Text>
-        <Text style={[type.bodySm, styles.muted]}>
-          {macroText(totals.carbsG)} carbs · {macroText(totals.fatG)} fat
-        </Text>
-        {pendingAmounts ? <Text style={[type.bodySm, styles.muted]}>{pendingAmounts} still need a portion or calories.</Text> : null}
-      </View>
     </MealScreen>
   );
 }
@@ -484,7 +526,12 @@ function Field({
 
 const emptyNutrition = { calories: '', protein: '', carbs: '', fat: '' };
 
+function hasRequiredNutrition(part: Part) {
+  return Boolean(part.name.trim() && part.unit.trim()) && positiveNumber(part.quantity) != null && nonnegativeNumber(part.calories) != null;
+}
+
 function withPortion(part: Part, quantity: string, unit: string): Part {
+  if (!part.basis) return { ...part, quantity, unit };
   const amount = positiveNumber(quantity);
   const gramsPerUnit = positiveNumber(part.gramsPerUnit ?? '');
   const nutrition = part.basis && amount != null
@@ -496,9 +543,9 @@ function withPortion(part: Part, quantity: string, unit: string): Part {
 }
 
 function applyCandidate(part: Part, result: FoodSearchResult): Part {
-  const basis = componentBasisForFood(result, part.unit);
-  if (!basis) return { ...part, searchNote: 'This record has no usable nutrition basis.' };
-  const unit = part.unit.trim() || basis.unit;
+  const useRecordPortion = !!part.catalogueDefault || !part.quantity.trim();
+  const portion = ingredientPortionForFood(result, part, useRecordPortion);
+  if (!portion) return { ...part, searchNote: 'This record has no usable nutrition basis.' };
   return withPortion({
     ...part,
     name: result.name,
@@ -507,12 +554,13 @@ function applyCandidate(part: Part, result: FoodSearchResult): Part {
     sourceUrls: result.sourceUrls,
     sourceVersion: result.sourceVersion,
     nutritionBasis: result.nutritionBasis,
-    basis,
+    basis: portion.basis,
     gramsPerUnit: undefined,
-    candidateId: result.id,
+    catalogueDefault: useRecordPortion,
+    matchQuery: part.matchQuery ?? part.name,
     searchNote: undefined,
-    candidates: part.candidates.length ? part.candidates : [result],
-  }, part.quantity, unit);
+    candidates: [],
+  }, portion.quantity, portion.unit);
 }
 
 function nutritionFields(nutrition: NutritionValues) {
@@ -603,7 +651,7 @@ function timezone() {
 
 const styles = StyleSheet.create({
   save: {
-    minHeight: 38,
+    minHeight: spacing['2xl'],
     minWidth: 58,
     alignItems: 'center',
     justifyContent: 'center',
@@ -646,7 +694,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     backgroundColor: palette.surfaceContainerLow,
   },
-  partHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  partHeader: { minHeight: spacing['2xl'], flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   remove: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', gap: spacing.sm },
   portionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
@@ -660,7 +708,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
     borderRadius: radii.md,
-    backgroundColor: palette.primaryContainer,
+    backgroundColor: palette.surfaceContainerHigh,
   },
   total: {
     gap: spacing.xs,
@@ -689,6 +737,11 @@ const styles = StyleSheet.create({
     borderRadius: radii.sm,
     backgroundColor: palette.surfaceContainer,
   },
-  candidateActive: { backgroundColor: palette.primaryContainer },
   candidateName: { color: palette.onSurface },
+  sourceToggle: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center' },
+  sourceDetails: {
+    padding: spacing.sm,
+    borderRadius: radii.sm,
+    backgroundColor: palette.surfaceContainer,
+  },
 });

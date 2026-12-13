@@ -4,7 +4,7 @@
  */
 
 import { useState } from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, TextInput, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, spacing, radii, type as t } from '@luminary/design-system';
@@ -18,6 +18,7 @@ export default function GoalsScreen() {
   const insets = useSafeAreaInsets();
   const { goals: saved, setGoals } = useOnboardingStore();
   const [selected, setSelected] = useState<string[]>(saved ?? []);
+  const [custom, setCustom] = useState('');
 
   function toggle(goal: string) {
     setSelected((prev) => {
@@ -28,29 +29,36 @@ export default function GoalsScreen() {
   }
 
   function advance() {
-    if (selected.length === 0) return;
-    setGoals(selected);
+    const customGoal = custom.trim();
+    const next = customGoal && selected.length < MAX_GOALS && !selected.some((goal) => goal.toLowerCase() === customGoal.toLowerCase())
+      ? [...selected, customGoal] : selected;
+    if (next.length === 0) return;
+    setGoals(next);
     router.push('/onboarding/habits');
   }
 
   const atMax = selected.length >= MAX_GOALS;
+  const canContinue = selected.length > 0 || custom.trim().length > 0;
+  const options = [...new Set([...GOAL_OPTIONS, ...selected])];
 
   return (
     <View style={[styles.root, { paddingBottom: insets.bottom + spacing.xl }]}>
       <OnboardingProgress step="goals" />
 
       <View style={styles.header}>
-        <Text style={[t.headlineLg, styles.headline]}>What are you working toward?</Text>
+        <Text accessibilityRole="header" style={[t.headlineLg, styles.headline]}>What are you working toward?</Text>
         <Text style={[t.bodyMd, styles.sub]}>
-          Pick up to {MAX_GOALS}.{atMax ? ' That\'s enough to start.' : ''}
+          Pick up to {MAX_GOALS}, or write your own.
         </Text>
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.grid}
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {GOAL_OPTIONS.map((goal) => {
+        <View style={styles.grid}>
+        {options.map((goal) => {
           const active = selected.includes(goal);
           const disabled = !active && atMax;
           return (
@@ -78,17 +86,21 @@ export default function GoalsScreen() {
             </Pressable>
           );
         })}
+        </View>
+        {!atMax ? <TextInput accessibilityLabel="Your own goal" value={custom} onChangeText={setCustom}
+          placeholder="Your own goal" placeholderTextColor={palette.onSurfaceVariant}
+          maxLength={80} style={[t.bodyMd, styles.input]} /> : null}
       </ScrollView>
 
       <View style={styles.actions}>
         <Pressable
           onPress={advance}
-          disabled={selected.length === 0}
+          disabled={!canContinue}
           accessibilityRole="button"
           accessibilityLabel="Continue to habits"
           style={({ pressed }) => [
             styles.primaryBtn,
-            selected.length === 0 && { opacity: 0.4 },
+            !canContinue && { opacity: 0.4 },
             pressed && { opacity: 0.85 },
           ]}
         >
@@ -109,14 +121,17 @@ const styles = StyleSheet.create({
   },
   headline: { color: palette.onSurface },
   sub: { color: palette.onSurfaceVariant },
+  scroll: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg, gap: spacing.md },
+  input: { minHeight: spacing['2xl'], color: palette.onSurface, backgroundColor: palette.surfaceContainerHigh, borderRadius: radii.sm, paddingHorizontal: spacing.md },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    paddingHorizontal: spacing.lg,
     gap: spacing.sm,
     paddingBottom: spacing.lg,
   },
   chip: {
+    minHeight: spacing['2xl'],
+    justifyContent: 'center',
     backgroundColor: palette.surfaceContainerHigh,
     borderRadius: radii.pill,
     paddingHorizontal: spacing.md,

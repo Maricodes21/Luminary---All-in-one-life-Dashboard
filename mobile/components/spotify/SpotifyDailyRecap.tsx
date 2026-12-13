@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   Image,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -13,110 +14,85 @@ import {
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { Card } from '@/components/ui/Card';
 import { SectionLabel } from '@/components/ui/SectionLabel';
-import { moodCopy, type MoodLabel } from '@/lib/mood';
-import type { SpotifyRecap } from '@/lib/spotify';
-import type { ListeningTag } from '@/lib/spotifyRecap';
+import { getSpotifyListeningDescription, type ListeningTag, type SpotifyRecap } from '@/lib/spotifyRecap';
 
 type SpotifyDailyRecapProps = {
   recap: SpotifyRecap;
   compact?: boolean;
-  confirmedMood?: MoodLabel | null;
-  moodSkipped?: boolean;
-  listeningTag?: ListeningTag | null;
-  userMood?: string | null;
+  correctedListeningTag?: ListeningTag | null;
+  listeningTagActions?: ReactNode;
+  showTopTracks?: boolean;
   onOpenSummary?: () => void;
 };
 
 export function SpotifyDailyRecap({
   recap,
   compact = false,
-  confirmedMood = null,
-  moodSkipped = false,
-  listeningTag = recap.listeningTag,
-  userMood = null,
+  correctedListeningTag,
+  listeningTagActions,
+  showTopTracks = true,
   onOpenSummary,
 }: SpotifyDailyRecapProps) {
+  const description = getSpotifyListeningDescription(recap, correctedListeningTag);
+
   if (compact) {
     return (
       <LuminaryHomeRecap
         recap={recap}
-        confirmedMood={confirmedMood}
-        moodSkipped={moodSkipped}
-        listeningTag={listeningTag}
-        userMood={userMood}
+        description={description}
         onOpenSummary={onOpenSummary}
       />
     );
   }
 
   return (
-    <Card variant="featured" padding="lg">
-      <View style={styles.header}>
-        <View>
-          <SectionLabel>Listening today</SectionLabel>
-          <Text style={[type.headlineMd, styles.title]}>Your day in music</Text>
-        </View>
-        <Text style={[type.labelSm, styles.spotifyAttribution]}>● Spotify</Text>
+    <Card variant="featured">
+      <View style={styles.recapHeader}>
+        <SectionLabel>Listening tag</SectionLabel>
+        <SpotifyAttribution />
       </View>
-      {listeningTag ? (
-        <Text style={[type.bodySm, styles.signalCopy]}>
-          {userMood
-            ? `${userMood} + ${listeningTag} today.`
-            : listeningTag === recap.listeningTag && recap.soundtrackDescription
-              ? recap.soundtrackDescription
-              : `Your music was ${listeningTag} today.`}
-        </Text>
-      ) : null}
-      <EditorialRecap recap={recap} />
-      <ListeningStats recap={recap} compact={false} />
+      <Text accessibilityLiveRegion="polite" aria-live="polite" style={[type.headlineSm, styles.listeningDescription]}>
+        {description}
+      </Text>
+      {listeningTagActions}
+      <ListeningStats recap={recap} />
+      <EditorialRecap recap={recap} showTopTracks={showTopTracks} />
     </Card>
+  );
+}
+
+function SpotifyAttribution() {
+  return (
+    <View style={styles.spotifyMark}>
+      <View style={styles.spotifyDot} />
+      <Text style={[type.labelSm, styles.spotifyAttribution]}>Spotify</Text>
+    </View>
   );
 }
 
 function LuminaryHomeRecap({
   recap,
-  confirmedMood,
-  moodSkipped,
-  listeningTag,
-  userMood,
+  description,
   onOpenSummary,
 }: {
   recap: SpotifyRecap;
-  confirmedMood: MoodLabel | null;
-  moodSkipped: boolean;
-  listeningTag: ListeningTag | null;
-  userMood: string | null;
+  description: string;
   onOpenSummary?: () => void;
 }) {
   const tracks = recap.topTracks.slice(0, 4);
   const artists = recap.topArtists.slice(0, 4);
-  const reportedMood = userMood ?? (confirmedMood ? moodCopy[confirmedMood].display : null);
-  const moodLabel = listeningTag
-    ? reportedMood
-      ? `${reportedMood} + ${listeningTag}`
-      : `Your music was ${listeningTag}`
-    : moodSkipped
-      ? 'Mood left open'
-      : reportedMood ?? 'Listening kept separate';
-  const soundtrackCopy = listeningTag === recap.listeningTag && recap.soundtrackDescription
-    ? recap.soundtrackDescription
-    : moodLabel;
+  const trackNames = tracks.map((track) => track.name).join(' · ');
+  const artistNames = artists.map((artist) => artist.name).join(' · ');
   const card = (
     <Card variant="featured" padding="md" style={styles.homeCard}>
       <View style={styles.ambientGlow} pointerEvents="none" />
-      <View style={styles.homeHeader}>
-        <View style={styles.homeHeaderCopy}>
-          <SectionLabel>Listening today</SectionLabel>
-          <Text style={[type.headlineMd, styles.title]}>Your day in music.</Text>
-        </View>
-        <View style={styles.spotifyMark}>
-          <View style={styles.spotifyDot} />
-          <Text style={[type.labelSm, styles.spotifyAttribution]}>Spotify</Text>
-        </View>
+      <View style={styles.recapHeader}>
+        <Text accessibilityRole="header" style={[type.headlineMd, styles.title, styles.homeTitle]}>Listening today</Text>
+        <SpotifyAttribution />
       </View>
 
       <View style={styles.homeRecapBody}>
-        <View style={styles.coverGrid} accessibilityLabel="Four most-played tracks today">
+        <View style={styles.coverGrid} aria-hidden>
           {[0, 1].map((row) => (
             <View key={row} style={styles.coverRow}>
               {[0, 1].map((column) => {
@@ -139,27 +115,26 @@ function LuminaryHomeRecap({
           ))}
         </View>
 
-        <View style={styles.moodPanel}>
+        <View style={styles.listeningPanel}>
           <SectionLabel>Listening tag</SectionLabel>
-          <Text style={[type.headlineSm, styles.moodTitle]}>{soundtrackCopy}</Text>
-          <Text style={[type.bodySm, styles.moodCopy]}>Your music adds context. Your mood stays yours.</Text>
+          <Text style={[type.headlineSm, styles.listeningDescription]}>{description}</Text>
         </View>
       </View>
 
       <View style={styles.rankingList}>
-        {tracks.length ? (
+        {trackNames ? (
           <View style={styles.rankingRow}>
             <Text style={[type.labelSm, styles.rankingLabel]}>Top tracks</Text>
             <Text style={[type.labelSm, styles.rankingCopy]}>
-              {tracks.map((track) => track.name).join(' · ')}
+              {trackNames}
             </Text>
           </View>
         ) : null}
-        {artists.length ? (
+        {artistNames ? (
           <View style={styles.rankingRow}>
             <Text style={[type.labelSm, styles.rankingLabel]}>Top artists</Text>
             <Text style={[type.labelSm, styles.rankingCopy]}>
-              {artists.map((artist) => artist.name).join(' · ')}
+              {artistNames}
             </Text>
           </View>
         ) : null}
@@ -167,10 +142,10 @@ function LuminaryHomeRecap({
 
       <View style={styles.homeFooter}>
         <Metric value={recap.minutesListened} label="minutes" />
-        <Metric value={recap.trackCount} label="tracks" />
+        <Metric value={recap.trackCount} label="plays" />
         {onOpenSummary ? (
           <View style={styles.summaryButton}>
-            <Text style={[type.labelSm, styles.summaryButtonText]}>See listening detail →</Text>
+            <Text style={[type.labelSm, styles.summaryButtonText]}>See listening details →</Text>
           </View>
         ) : null}
       </View>
@@ -180,7 +155,6 @@ function LuminaryHomeRecap({
     <Pressable
       onPress={onOpenSummary}
       accessibilityRole="button"
-      accessibilityLabel="Open today’s music recap"
       style={({ pressed }) => pressed && styles.pressed}
     >
       {card}
@@ -197,94 +171,59 @@ function Metric({ value, label }: { value: number; label: string }) {
   );
 }
 
-function EditorialRecap({ recap }: { recap: SpotifyRecap }) {
+function EditorialRecap({ recap, showTopTracks }: { recap: SpotifyRecap; showTopTracks: boolean }) {
   return (
     <>
       {recap.topArtists.length > 0 ? (
         <View style={styles.section}>
           <SectionLabel>Top artists</SectionLabel>
-          <View style={styles.artistGrid}>
-            {recap.topArtists.slice(0, 4).map((artist, index) => (
-              <SpotifyLink
-                key={artist.id}
-                url={artist.spotifyUrl}
-                label={artist.name}
-                style={styles.artistCard}
-              >
-                <Artwork
-                  imageUrl={artist.imageUrl}
-                  fallback={artist.name.charAt(0)}
-                  style={styles.artistArtwork}
-                  radius={radii.lg}
-                />
-                <View style={styles.rankLine}>
-                  <View style={styles.rankBadge}>
-                    <Text style={[type.labelSm, styles.rankText]}>{index + 1}</Text>
-                  </View>
-                  <Text style={[type.labelMd, styles.primaryText]} numberOfLines={1}>
-                    {artist.name}
-                  </Text>
-                </View>
-                <Text style={[type.bodySm, styles.mutedText]}>
-                  {formatPlayCount(artist.playCount)}
-                </Text>
-              </SpotifyLink>
-            ))}
-          </View>
+          {recap.topArtists.slice(0, 4).map((artist, index) => (
+            <SpotifyRankingRow
+              key={artist.id}
+              rank={index + 1}
+              name={artist.name}
+              imageUrl={artist.imageUrl}
+              url={artist.spotifyUrl}
+              playCount={artist.playCount}
+            />
+          ))}
         </View>
       ) : null}
 
-      {recap.topTracks.length > 0 ? (
+      {showTopTracks && recap.topTracks.length > 0 ? (
         <View style={styles.section}>
           <SectionLabel>On repeat</SectionLabel>
-          <View style={styles.trackGrid}>
-            {recap.topTracks.slice(0, 4).map((track) => (
-              <SpotifyLink
-                key={track.id}
-                url={track.spotifyUrl}
-                label={`${track.name} by ${track.artistName}`}
-                style={styles.trackCard}
-              >
-                <Artwork
-                  imageUrl={track.albumImageUrl}
-                  fallback={track.name.charAt(0)}
-                  style={styles.trackArtwork}
-                  radius={radii.md}
-                />
-                <View style={styles.playPill}>
-                  <Text style={[type.labelSm, styles.playPillText]}>
-                    {formatPlayCount(track.playCount)}
-                  </Text>
-                </View>
-                <Text style={[type.labelMd, styles.primaryText]} numberOfLines={1}>
-                  {track.name}
-                </Text>
-                <Text style={[type.bodySm, styles.mutedText]} numberOfLines={1}>
-                  {track.artistName}
-                </Text>
-              </SpotifyLink>
-            ))}
-          </View>
+          {recap.topTracks.slice(0, 4).map((track, index) => (
+            <SpotifyRankingRow
+              key={track.id}
+              rank={index + 1}
+              name={track.name}
+              artistName={track.artistName}
+              imageUrl={track.albumImageUrl}
+              url={track.spotifyUrl}
+              playCount={track.playCount}
+            />
+          ))}
         </View>
       ) : null}
     </>
   );
 }
 
-function ListeningStats({ recap, compact }: { recap: SpotifyRecap; compact: boolean }) {
+function ListeningStats({ recap }: { recap: SpotifyRecap }) {
   const stats = [
-    { value: recap.minutesListened, label: 'min played' },
-    { value: recap.artistCount, label: 'artists played' },
-    { value: recap.trackCount, label: 'tracks played' },
+    { value: recap.minutesListened, label: 'minutes' },
+    { value: recap.artistCount, label: 'artists' },
+    { value: recap.trackCount, label: 'plays' },
   ];
   return (
-    <View style={[styles.statsRow, compact && styles.statsRowCompact]}>
+    <View style={styles.statsRow}>
       {stats.map((stat) => (
-        <View key={stat.label} style={[styles.statTile, compact && styles.statTileCompact]}>
-          <Text style={[compact ? type.titleLg : type.displayMd, styles.statValue]}>
+        <View key={stat.label} style={styles.statTile}>
+          <Text style={[type.displaySm, styles.statValue]}>
             {stat.value}
           </Text>
-          <Text style={[type.labelSm, styles.mutedText]} numberOfLines={1}>
+          <Text style={[type.labelSm, styles.statLabel]}>
             {stat.label}
           </Text>
         </View>
@@ -309,55 +248,75 @@ function Artwork({
       source={{ uri: imageUrl }}
       style={[style, { borderRadius: radius }]}
       resizeMode="cover"
+      accessible={false}
     />
   ) : (
-    <View style={[style, styles.artworkFallback, { borderRadius: radius }]}>
+    <View style={[style, styles.artworkFallback, { borderRadius: radius }]} aria-hidden>
       <Text style={[type.titleLg, styles.mutedText]}>{fallback}</Text>
     </View>
   );
 }
 
-function SpotifyLink({
+export function SpotifyRankingRow({
+  rank,
+  name,
+  artistName,
+  imageUrl,
   url,
-  label,
-  style,
-  children,
+  playCount,
 }: {
+  rank: number;
+  name: string;
+  artistName?: string;
+  imageUrl?: string;
   url?: string;
-  label: string;
-  style?: StyleProp<ViewStyle>;
-  children: ReactNode;
+  playCount: number;
 }) {
-  if (!url) return <View style={style}>{children}</View>;
+  const plays = `${playCount} ${playCount === 1 ? 'play' : 'plays'}`;
+  const content = (
+    <>
+      <Text style={[type.labelSm, styles.rank]}>{rank}</Text>
+      <Artwork imageUrl={imageUrl} fallback={name.charAt(0)} style={styles.rowArtwork} radius={radii.sm} />
+      <View style={styles.rowName}>
+        <Text style={[type.titleMd, styles.title]}>{name}</Text>
+        {artistName ? <Text style={[type.bodySm, styles.mutedText]}>{artistName}</Text> : null}
+      </View>
+      <Text style={[type.bodySm, styles.mutedText, styles.playCount]}>{plays}</Text>
+    </>
+  );
+
+  if (!url) return <View style={styles.detailRow}>{content}</View>;
+
+  const linkProps = Platform.OS === 'web'
+    ? { href: url, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } }
+    : {
+        onPress: () => {
+          Linking.openURL(url).catch((error: unknown) => console.warn('[SpotifyDailyRecap] link error', error));
+        },
+      };
+
   return (
     <Pressable
-      onPress={() =>
-        Linking.openURL(url).catch((error: unknown) =>
-          console.warn('[SpotifyDailyRecap] link error', error),
-        )
-      }
+      {...linkProps}
       accessibilityRole="link"
-      accessibilityLabel={`Open ${label} in Spotify`}
-      style={({ pressed }) => [style, pressed && styles.pressed]}
+      accessibilityLabel={`${rank}. ${name}${artistName ? ` by ${artistName}` : ''}, ${plays}`}
+      accessibilityHint="Opens in Spotify"
+      style={({ pressed }) => [styles.detailRow, pressed && styles.pressed]}
     >
-      {children}
+      {content}
     </Pressable>
   );
 }
 
-function formatPlayCount(count: number): string {
-  return `${count} ${count === 1 ? 'play' : 'plays'}`;
-}
-
 const styles = StyleSheet.create({
-  header: {
+  recapHeader: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.md,
+    gap: spacing.sm,
   },
-  title: { color: palette.onSurface, marginTop: spacing.xs },
-  signalCopy: { color: palette.onSurfaceVariant, marginTop: spacing.sm },
+  title: { color: palette.onSurface },
+  homeTitle: { flexShrink: 1 },
   spotifyAttribution: { color: palette.tertiary },
   homeCard: { backgroundColor: palette.surfaceContainerHigh, overflow: 'hidden' },
   ambientGlow: {
@@ -370,13 +329,6 @@ const styles = StyleSheet.create({
     backgroundColor: palette.primaryContainer,
     opacity: 0.08,
   },
-  homeHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-  },
-  homeHeaderCopy: { flex: 1 },
   spotifyMark: {
     minHeight: spacing.xl,
     flexDirection: 'row',
@@ -390,7 +342,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.tertiary,
   },
   homeRecapBody: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
-  coverGrid: { flex: 0.82, gap: spacing.xs },
+  coverGrid: { flex: 0.82, maxWidth: spacing['3xl'] * 2, alignSelf: 'center', gap: spacing.xs },
   coverRow: { flexDirection: 'row', gap: spacing.xs },
   coverArtwork: { flex: 1, aspectRatio: 1 },
   coverPlaceholder: {
@@ -401,9 +353,8 @@ const styles = StyleSheet.create({
     borderRadius: radii.sm,
     backgroundColor: palette.surfaceContainerHighest,
   },
-  moodPanel: { flex: 1.18, justifyContent: 'center', paddingLeft: spacing.xs },
-  moodTitle: { color: palette.primary, marginTop: spacing.sm },
-  moodCopy: { color: palette.onSurfaceVariant, marginTop: spacing.xs },
+  listeningPanel: { flex: 1.18, minWidth: 0, justifyContent: 'center', paddingLeft: spacing.xs },
+  listeningDescription: { color: palette.primary, marginTop: spacing.xs },
   rankingList: { gap: spacing.sm, marginTop: spacing.md },
   rankingRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   rankingLabel: { width: spacing['3xl'], color: palette.onSurfaceVariant },
@@ -426,42 +377,28 @@ const styles = StyleSheet.create({
   metricLabel: { color: palette.onSurfaceVariant },
   summaryButton: {
     flex: 1,
+    minWidth: 0,
     minHeight: spacing['2xl'],
     alignItems: 'flex-end',
     justifyContent: 'center',
   },
   summaryButtonText: { color: palette.primary, textAlign: 'right' },
   section: { marginTop: spacing.lg, gap: spacing.sm },
-  artistGrid: { flexDirection: 'row', gap: spacing.sm },
-  artistCard: { flex: 1, minWidth: 0 },
-  artistArtwork: { width: '100%', aspectRatio: 1 },
-  rankLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.sm },
-  rankBadge: {
-    width: 22,
-    height: 22,
-    borderRadius: radii.pill,
+  detailRow: {
+    minHeight: spacing['2xl'],
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.primary,
-  },
-  rankText: { color: palette.onPrimary },
-  trackGrid: { flexDirection: 'row', gap: spacing.sm },
-  trackCard: { flex: 1, minWidth: 0 },
-  trackArtwork: { width: '100%', aspectRatio: 1 },
-  playPill: {
-    alignSelf: 'flex-start',
-    marginTop: spacing.sm,
-    marginBottom: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: radii.md,
     backgroundColor: palette.surfaceContainerHighest,
   },
-  playPillText: { color: palette.primary },
-  primaryText: { color: palette.onSurface },
+  rank: { minWidth: spacing.md, color: palette.primary, textAlign: 'center' },
+  rowArtwork: { width: spacing.xl, height: spacing.xl },
+  rowName: { flex: 1, minWidth: 0 },
+  playCount: { maxWidth: spacing['3xl'], textAlign: 'right' },
   mutedText: { color: palette.onSurfaceVariant },
   statsRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
-  statsRowCompact: { marginTop: spacing.md },
   statTile: {
     flex: 1,
     minWidth: 0,
@@ -471,8 +408,8 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     backgroundColor: palette.surfaceContainerHighest,
   },
-  statTileCompact: { paddingVertical: spacing.sm },
   statValue: { color: palette.onSurface },
+  statLabel: { color: palette.onSurfaceVariant, textAlign: 'center' },
   artworkFallback: {
     alignItems: 'center',
     justifyContent: 'center',

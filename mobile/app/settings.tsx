@@ -22,13 +22,16 @@ import { scheduleEveningReminder } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
 import { useSpotifyAuth } from '@/hooks/useSpotifyAuth';
 import { useAuthStore } from '@/stores/useAuthStore';
-import { useProductionStore, type ProfileSettings } from '@/stores/useProductionStore';
+import { useProductionStore } from '@/stores/useProductionStore';
 
-const tones: ProfileSettings['toneProfile'][] = ['gentle', 'direct', 'coach', 'minimal'];
 const hours = [18, 19, 20, 21, 22, 23];
 const minutes = [0, 15, 30, 45];
 
 export default function SettingsScreen() {
+  return <ProfileSettingsScreen />;
+}
+
+export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const spotify = useSpotifyAuth();
@@ -40,17 +43,14 @@ export default function SettingsScreen() {
   const [displayName, setDisplayNameInput] = useState(
     authDisplayName ?? profileSettings.displayName,
   );
-  const [toneProfile, setToneProfile] = useState(profileSettings.toneProfile);
   const [reminderHour, setReminderHour] = useState(profileSettings.reminderHour);
   const [reminderMinute, setReminderMinute] = useState(profileSettings.reminderMinute);
-  const [privacyMode, setPrivacyMode] = useState(profileSettings.privacyMode);
-  const [metricUnits, setMetricUnits] = useState(profileSettings.metricUnits);
   const [aiPersonalization, setAiPersonalization] = useState(
     profileSettings.aiPersonalization ?? false,
   );
   const [aiJournalText, setAiJournalText] = useState(profileSettings.aiJournalText ?? false);
   const [aiHealthContext, setAiHealthContext] = useState(profileSettings.aiHealthContext ?? false);
-  const [aiMoneyContext, setAiMoneyContext] = useState(profileSettings.aiMoneyContext ?? false);
+  const [reminderOpen, setReminderOpen] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -60,36 +60,30 @@ export default function SettingsScreen() {
     setStatus(null);
     updateProfileSettings({
       displayName: cleanName,
-      toneProfile,
       reminderHour,
       reminderMinute,
-      privacyMode,
-      metricUnits,
       aiPersonalization,
       aiJournalText,
       aiHealthContext,
-      aiMoneyContext,
     });
     setDisplayName(cleanName);
 
     try {
-      await scheduleEveningReminder(reminderHour, reminderMinute);
+      if (Platform.OS !== 'web' && (reminderHour !== profileSettings.reminderHour || reminderMinute !== profileSettings.reminderMinute)) {
+        await scheduleEveningReminder(reminderHour, reminderMinute);
+      }
       if (session?.user.id) {
         const { error } = await supabase.from('profiles').upsert({
           user_id: session.user.id,
           display_name: cleanName,
-          tone_profile: toProfileTone(toneProfile),
           reminder_hour: reminderHour,
           reminder_minute: reminderMinute,
-          privacy_mode: privacyMode,
-          metric_units: metricUnits,
         });
         if (error) throw new Error(error.message);
         const consentRows = [
           ['ai_personalization', aiPersonalization, ['derived_first_party_signals']],
           ['ai_journal_text', aiJournalText, ['raw_journal_text']],
           ['ai_health', aiHealthContext, ['health_connect_context']],
-          ['ai_money', aiMoneyContext, ['financial_context']],
         ] as const;
         const { error: consentError } = await supabase.from('integration_consents').upsert(
           consentRows.map(([integration, enabled, scope]) => ({
@@ -104,11 +98,10 @@ export default function SettingsScreen() {
         );
         if (consentError) throw new Error(consentError.message);
       }
-      setStatus('Settings saved. Your evening reminder has been refreshed.');
+      setStatus('Settings saved.');
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Settings were saved locally, but sync failed.';
-      setStatus(`Saved locally. Sync note: ${message}`);
+      console.warn('[profile] Settings sync failed', error);
+      setStatus('Saved on this device. Sync is unavailable.');
     } finally {
       setSaving(false);
     }
@@ -130,18 +123,17 @@ export default function SettingsScreen() {
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.header}>
-        <Pressable
+        {tab ? null : <Pressable
           onPress={() => router.back()}
           style={styles.iconButton}
           accessibilityRole="button"
           accessibilityLabel="Close settings"
         >
           <Icon name="close" size={18} color={palette.onSurface} />
-        </Pressable>
+        </Pressable>}
         <View style={{ flex: 1 }}>
-          <SectionLabel>Profile</SectionLabel>
-          <Text style={[type.displaySm, { color: palette.onSurface, marginTop: spacing.xs }]}>
-            Settings
+          <Text accessibilityRole="header" style={[type.displaySm, { color: palette.onSurface }]}>
+            Profile
           </Text>
         </View>
       </View>
@@ -152,29 +144,23 @@ export default function SettingsScreen() {
           value={displayName}
           onChangeText={setDisplayNameInput}
           placeholder="Display name"
+          accessibilityLabel="Display name"
           placeholderTextColor={palette.onSurfaceVariant}
           style={styles.input}
-        />
-        <Text style={[type.bodySm, { color: palette.onSurfaceVariant, marginTop: spacing.sm }]}>
-          This name appears in your morning brief and ritual flow.
-        </Text>
-      </Card>
-
-      <Card>
-        <ChoiceGroup
-          label="Tone"
-          value={toneProfile}
-          options={tones.map((tone) => ({ value: tone, label: tone }))}
-          onChange={setToneProfile}
         />
       </Card>
 
       <Card>
         <SectionLabel>Evening reminder</SectionLabel>
-        <Text style={[type.titleLg, { color: palette.onSurface, marginTop: spacing.xs }]}>
-          {formatTime(reminderHour, reminderMinute)}
-        </Text>
-        <View style={styles.reminderFields}>
+        {Platform.OS === 'web' ? <Text style={[type.bodyMd, { color: palette.onSurfaceVariant, marginTop: spacing.sm }]}>
+          Reminders are available in the mobile app.
+        </Text> : <>
+          <Pressable onPress={() => setReminderOpen(!reminderOpen)} accessibilityRole="button"
+            accessibilityState={{ expanded: reminderOpen }} style={styles.settingAction}>
+            <Text style={[type.titleMd, { color: palette.onSurface }]}>{formatTime(reminderHour, reminderMinute)}</Text>
+            <Text style={[type.titleMd, { color: palette.primary }]}>Change time</Text>
+          </Pressable>
+        {reminderOpen ? <View style={styles.reminderFields}>
           <ChoiceGroup
             label="Hour"
             value={reminderHour}
@@ -190,23 +176,15 @@ export default function SettingsScreen() {
             }))}
             onChange={setReminderMinute}
           />
-        </View>
+        </View> : null}
+        </>}
       </Card>
 
       <Card>
-        <SectionLabel>Privacy and units</SectionLabel>
-        <ToggleRow
-          label="Privacy-first mode"
-          detail="Prefer local storage and explicit sync moments."
-          value={privacyMode}
-          onValueChange={setPrivacyMode}
-        />
-        <ToggleRow
-          label="Metric units"
-          detail="Use kilograms, centimeters, and kilometers."
-          value={metricUnits}
-          onValueChange={setMetricUnits}
-        />
+        <SectionLabel>Privacy</SectionLabel>
+        <Text style={[type.bodyMd, { color: palette.onSurfaceVariant, marginTop: spacing.sm }]}>
+          Some logs sync to your account. Goal settings and habit check-offs stay on this device.
+        </Text>
       </Card>
 
       <Card>
@@ -214,12 +192,11 @@ export default function SettingsScreen() {
         <Text
           style={[type.bodySm, { color: palette.onSurfaceVariant, marginVertical: spacing.sm }]}
         >
-          Luminary’s local rules work without AI. Turn on only the context you want included.
-          Spotify listening is always excluded.
+          Choose what AI can use for reflections.
         </Text>
         <ToggleRow
-          label="AI personalization"
-          detail="Use summarized Luminary wellbeing signals for optional suggestions."
+          label="AI reflections"
+          detail="Offer reflections based on your check-ins and logs."
           value={aiPersonalization}
           onValueChange={setAiPersonalization}
         />
@@ -230,16 +207,10 @@ export default function SettingsScreen() {
           onValueChange={setAiJournalText}
         />
         <ToggleRow
-          label="Health context"
-          detail={`Allow consented ${Platform.OS === 'ios' ? 'Apple Health' : 'Health Connect'} context in AI reflections.`}
+          label="Workout activity"
+          detail="Share whether you completed a workout."
           value={aiHealthContext}
           onValueChange={setAiHealthContext}
-        />
-        <ToggleRow
-          label="Money context"
-          detail="Allow summarized financial context in AI reflections."
-          value={aiMoneyContext}
-          onValueChange={setAiMoneyContext}
         />
       </Card>
 
@@ -247,8 +218,7 @@ export default function SettingsScreen() {
         <QuickActionTile
           icon="profile"
           label="Personalization"
-          detail="See what Luminary uses and what stays private"
-          status="Review context"
+          detail="See what Luminary uses"
           onPress={() => router.push('/personalization')}
         />
         <QuickActionTile
@@ -264,9 +234,8 @@ export default function SettingsScreen() {
         />
         <QuickActionTile
           icon="health"
-          label={Platform.OS === 'ios' ? 'Apple Health' : 'Health Connect'}
-          detail="Manage steps, sleep, heart rate, and workouts"
-          status="Open health"
+          label="Health data"
+          detail="Device sync is unavailable in this build"
           onPress={() => router.push('/(tabs)/health')}
         />
       </View>
@@ -284,7 +253,7 @@ export default function SettingsScreen() {
         {saving ? (
           <ActivityIndicator color={palette.onPrimary} />
         ) : (
-          <Text style={[type.labelMd, { color: palette.onPrimary }]}>Save settings</Text>
+            <Text style={[type.titleMd, { color: palette.onPrimary }]}>Save settings</Text>
         )}
       </Pressable>
 
@@ -315,6 +284,7 @@ function ToggleRow({
         </Text>
       </View>
       <Switch
+        accessibilityLabel={label}
         value={value}
         onValueChange={onValueChange}
         trackColor={{ false: palette.surfaceContainerHighest, true: `${palette.primary}80` }}
@@ -328,15 +298,10 @@ function formatTime(hour: number, minute: number) {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
-function toProfileTone(tone: ProfileSettings['toneProfile']) {
-  if (tone === 'coach' || tone === 'direct') return 'coach_hard';
-  if (tone === 'minimal') return 'just_data';
-  return 'gentle_nudges';
-}
-
 const styles = StyleSheet.create({
+  settingAction: { minHeight: spacing['2xl'], flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
   root: { flex: 1, backgroundColor: palette.surface },
-  content: { paddingHorizontal: spacing.md, gap: spacing.md },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: spacing.md, gap: spacing.md },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   iconButton: {
     width: 44,

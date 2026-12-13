@@ -15,7 +15,7 @@ import {
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, spacing, radii, type as t } from '@luminary/design-system';
 import { supabase } from '@/lib/supabase';
@@ -23,6 +23,8 @@ import { OnboardingProgress } from './_layout';
 
 export default function AccountScreen() {
   const router = useRouter();
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const signingIn = mode === 'sign-in';
   const insets = useSafeAreaInsets();
 
   const [email, setEmail] = useState('');
@@ -90,7 +92,7 @@ export default function AccountScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.content}>
-          <Text style={[t.headlineLg, styles.headline]}>Create your account.</Text>
+          <Text accessibilityRole="header" style={[t.headlineLg, styles.headline]}>{signingIn ? 'Sign in' : 'Create your account'}</Text>
 
           <View style={styles.fields}>
             <View>
@@ -114,9 +116,9 @@ export default function AccountScreen() {
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry
-                autoComplete="new-password"
+                autoComplete={signingIn ? 'current-password' : 'new-password'}
                 placeholderTextColor={palette.onSurfaceVariant}
-                placeholder="at least 8 characters"
+                placeholder={signingIn ? undefined : 'At least 8 characters'}
                 accessibilityLabel="Password"
               />
             </View>
@@ -127,28 +129,28 @@ export default function AccountScreen() {
 
         <View style={styles.actions}>
           <Pressable
-            onPress={signUp}
+            onPress={signingIn ? signIn : signUp}
             disabled={loading}
             accessibilityRole="button"
-            accessibilityLabel="Create account"
+            accessibilityLabel={signingIn ? 'Sign in' : 'Create account'}
             style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }]}
           >
             {loading ? (
               <ActivityIndicator color={palette.onPrimary} />
             ) : (
-              <Text style={[t.titleMd, { color: palette.onPrimary }]}>Continue</Text>
+              <Text style={[t.titleMd, { color: palette.onPrimary }]}>{signingIn ? 'Sign in' : 'Create account'}</Text>
             )}
           </Pressable>
 
           <Pressable
-            onPress={signIn}
+            onPress={() => { setError(null); router.setParams({ mode: signingIn ? 'sign-up' : 'sign-in' }); }}
             disabled={loading}
             accessibilityRole="button"
-            accessibilityLabel="Sign in to existing account"
+            accessibilityLabel={signingIn ? 'Create an account instead' : 'Sign in to existing account'}
             style={({ pressed }) => [styles.secondaryBtn, pressed && { opacity: 0.7 }]}
           >
             <Text style={[t.bodyMd, { color: palette.onSurfaceVariant }]}>
-              Already have an account? Sign in.
+              {signingIn ? 'Create an account instead' : 'Already have an account? Sign in'}
             </Text>
           </Pressable>
         </View>
@@ -160,7 +162,9 @@ export default function AccountScreen() {
 const styles = StyleSheet.create({
   scroll: {
     flexGrow: 1,
-    justifyContent: 'space-between',
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
   },
   content: {
     paddingHorizontal: spacing.lg,
@@ -199,6 +203,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   secondaryBtn: {
+    minHeight: spacing['2xl'],
     alignItems: 'center',
     paddingVertical: spacing.sm,
   },

@@ -69,8 +69,8 @@ export function InstallLuminaryCard() {
   async function install() {
     if (!installPrompt) return;
     await installPrompt.prompt();
-    await installPrompt.userChoice;
-    setMode(null);
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === 'accepted') setMode(null);
     setInstallPrompt(null);
   }
 

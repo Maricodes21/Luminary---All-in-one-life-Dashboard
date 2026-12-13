@@ -48,6 +48,13 @@ export default function WelcomeScreen() {
         >
           <Text style={[t.titleMd, { color: palette.onPrimary }]}>Get started</Text>
         </Pressable>
+        <Pressable
+          onPress={() => router.push({ pathname: '/onboarding/account', params: { mode: 'sign-in' } })}
+          accessibilityRole="button"
+          style={styles.secondaryBtn}
+        >
+          <Text style={[t.titleMd, { color: palette.primary }]}>Sign in</Text>
+        </Pressable>
       </View>
     </View>
   );
@@ -80,4 +87,5 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     alignItems: 'center',
   },
+  secondaryBtn: { minHeight: spacing['2xl'], alignItems: 'center', justifyContent: 'center' },
 });

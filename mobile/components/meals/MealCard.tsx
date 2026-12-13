@@ -19,13 +19,14 @@ export type MealCardProps = {
   imageSource?: ImageSource | number;
   nutrition?: NutritionValues | null;
   detail: string;
+  timeLabel?: string;
   onPress?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
   actions?: MealCardAction[];
 };
 
-export function MealCard({ title, imageUri, imageSource, nutrition, detail, onPress, onEdit, onDelete, actions = [] }: MealCardProps) {
+export function MealCard({ title, imageUri, imageSource, nutrition, detail, timeLabel, onPress, onEdit, onDelete, actions = [] }: MealCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const suppliedActions = actions.slice(0, 3);
   const visibleActions: MealCardAction[] = suppliedActions.length ? suppliedActions : [
@@ -36,13 +37,14 @@ export function MealCard({ title, imageUri, imageSource, nutrition, detail, onPr
   useEffect(() => setImageFailed(false), [imageSource, imageUri]);
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, visibleActions.length > 1 && styles.cardWithActions]}>
       <Pressable onPress={onPress} disabled={!onPress} style={styles.main} accessibilityRole={onPress ? 'button' : undefined}>
         {(imageSource || imageUri) && !imageFailed ? (
           <Image
             source={imageSource ?? { uri: imageUri! }}
             style={styles.image}
             contentFit="cover"
+            contentPosition="center"
             cachePolicy="memory-disk"
             recyclingKey={imageUri ?? title}
             transition={100}
@@ -53,12 +55,22 @@ export function MealCard({ title, imageUri, imageSource, nutrition, detail, onPr
         )}
         <View style={styles.copy}>
           <Text style={[type.titleMd, styles.title]} numberOfLines={2}>{title}</Text>
-          <Text style={[type.bodySm, styles.detail]} numberOfLines={1}>{detail}</Text>
-          <Text style={[type.labelSm, styles.nutrition]} numberOfLines={1}>{nutritionText(nutrition)}</Text>
+          <Text style={[type.bodySm, styles.detail]} numberOfLines={2}>{detail}</Text>
+          {timeLabel ? (
+            <View style={styles.duration}>
+              <Icon name="clock" size={14} color={palette.onSurfaceVariant} />
+              <Text style={[type.bodySm, styles.detail]}>{timeLabel}</Text>
+            </View>
+          ) : null}
+          <View style={styles.nutrition}>
+            {nutritionText(nutrition).map((item) => (
+              <Text key={item} style={[type.labelSm, styles.nutritionValue]}>{item}</Text>
+            ))}
+          </View>
         </View>
       </Pressable>
       {visibleActions.length ? (
-        <View style={styles.actions}>
+        <View style={[styles.actions, visibleActions.length > 1 && styles.actionRow]}>
           {visibleActions.map((action) => <IconButton key={`${action.icon}-${action.label}`} action={action} />)}
         </View>
       ) : null}
@@ -76,13 +88,13 @@ function IconButton({ action }: { action: MealCardAction }) {
 }
 
 function nutritionText(nutrition?: NutritionValues | null) {
-  if (!nutrition) return 'Nutrition pending';
-  const macros = [
-    nutrition.proteinG == null ? null : `${Math.round(nutrition.proteinG)}g P`,
-    nutrition.carbsG == null ? null : `${Math.round(nutrition.carbsG)}g C`,
-    nutrition.fatG == null ? null : `${Math.round(nutrition.fatG)}g F`,
-  ].filter(Boolean);
-  return `${Math.round(nutrition.calories)} cal${macros.length ? `  /  ${macros.join('  ')}` : ''}`;
+  if (!nutrition) return ['Nutrition pending'];
+  return [
+    `${Math.round(nutrition.calories)} kcal`,
+    nutrition.proteinG == null ? null : `${Math.round(nutrition.proteinG)} g protein`,
+    nutrition.carbsG == null ? null : `${Math.round(nutrition.carbsG)} g carbs`,
+    nutrition.fatG == null ? null : `${Math.round(nutrition.fatG)} g fat`,
+  ].filter((value): value is string => value !== null);
 }
 
 const styles = StyleSheet.create({
@@ -92,16 +104,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: palette.surfaceContainer,
     borderRadius: radii.lg,
-    padding: 12,
+    padding: spacing.sm,
     gap: spacing.sm,
   },
+  cardWithActions: { flexDirection: 'column', alignItems: 'stretch' },
   main: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  image: { width: 64, height: 64, borderRadius: radii.sm, flexShrink: 0 },
+  image: { width: spacing['3xl'] + spacing.sm, aspectRatio: 1, borderRadius: radii.sm, flexShrink: 0 },
   imageFallback: { backgroundColor: palette.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' },
   copy: { flex: 1, minWidth: 0, minHeight: 64, justifyContent: 'center' },
   title: { color: palette.onSurface },
-  detail: { color: palette.onSurfaceVariant, marginTop: 2 },
-  nutrition: { color: palette.primary, marginTop: spacing.xs },
-  actions: { width: 72, height: 72, flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', justifyContent: 'flex-end', gap: 4 },
-  iconButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm, backgroundColor: palette.surfaceContainerHigh },
+  detail: { color: palette.onSurfaceVariant },
+  duration: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs },
+  nutrition: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.sm, rowGap: spacing.xs, marginTop: spacing.xs },
+  nutritionValue: { color: palette.primary },
+  actions: { flexShrink: 0, gap: spacing.xs },
+  actionRow: { flexDirection: 'row', justifyContent: 'flex-end' },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm, backgroundColor: palette.surfaceContainerHigh },
 });

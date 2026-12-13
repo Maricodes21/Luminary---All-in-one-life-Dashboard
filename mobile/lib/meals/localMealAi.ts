@@ -22,6 +22,16 @@ const descriptionSchema = z.object({
 }).strict();
 const rankingSchema = z.object({ rankedIds: z.array(z.string().max(100)).max(8) }).strict();
 
+const errorCopy: Record<string, string> = {
+  model_busy: 'Meal AI is busy. Try again in a moment or enter the details below.',
+  model_unavailable: 'Meal AI couldn’t finish. Try again or enter the details below.',
+  please_retry: 'Meal AI needs a short break. You can still enter the details below.',
+  sign_in_required: 'Sign in to use meal AI. You can still enter the details here.',
+  preview_access_required: 'Meal AI is limited to preview accounts. You can still enter the details here.',
+};
+
+export class MealAiError extends Error {}
+
 function endpoint() {
   try {
     const url = new URL(process.env.EXPO_PUBLIC_LUMINARY_MEALS_AI_URL ?? '');
@@ -40,14 +50,15 @@ export function mealAiAvailable() {
 
 async function request(task: 'describe' | 'rank', input: unknown, signal?: AbortSignal) {
   const base = endpoint();
-  if (!base) throw new Error('Meal AI is not connected to this build.');
+  if (!base) throw new MealAiError('Meal AI isn’t set up in this build. Enter the details below.');
   const { data } = await supabase.auth.getSession();
-  if (!data.session?.access_token) throw new Error('Sign in to try meal AI.');
+  if (!data.session?.access_token) throw new MealAiError(errorCopy.sign_in_required);
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   signal?.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(abort, 15000);
+  // Leave time for the catalogue to respond even when the runner is cold.
+  const timer = setTimeout(abort, 6500);
   try {
     const response = await fetch(`${base}/v1/meals/${task}`, {
       method: 'POST',
@@ -55,8 +66,17 @@ async function request(task: 'describe' | 'rank', input: unknown, signal?: Abort
       body: JSON.stringify(input),
       signal: controller.signal,
     });
-    if (!response.ok) throw new Error('Meal AI could not finish this request.');
+    if (!response.ok) {
+      const result = await response.json().catch(() => null);
+      const code = typeof result?.error === 'string' ? result.error : '';
+      throw new MealAiError(errorCopy[code] ?? 'Meal AI couldn’t finish. You can still enter the details below.');
+    }
     return await response.json();
+  } catch (error) {
+    if (error instanceof MealAiError || signal?.aborted) throw error;
+    throw new MealAiError(controller.signal.aborted
+      ? 'Meal AI took too long. Try again or enter the details below.'
+      : 'Couldn’t reach meal AI. Check your connection or enter the details below.');
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);

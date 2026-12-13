@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,8 +17,9 @@ import { Icon } from '@/components/ui/Icon';
 import { MultiChoiceField } from '@/components/ui';
 import { useDeleteJournalEntry, useJournalEntries } from '@/hooks/useJournalEntries';
 import { useProductionStore } from '@/stores/useProductionStore';
+import { confirmDestructiveAction } from '@/lib/forms/confirmDestructiveAction';
 import { moodTags } from '@/lib/modulePresets';
-import { deriveJournalPatterns, selectJournalPrompts, type JournalPattern } from '@/lib/journal';
+import { deriveJournalPatterns, nextJournalPrompt, selectJournalPrompts, type JournalPattern } from '@/lib/journal';
 import { compactAiConfigured, requestCompactJournalPatterns } from '@/lib/ai/localGateway';
 
 type TabView = 'timeline' | 'trends';
@@ -34,21 +34,24 @@ type TimelineEntry = EntryDeleteContext & {
 export default function JournalScreen() {
   const insets = useSafeAreaInsets();
   const [view, setView] = useState<TabView>('timeline');
-  const [draft, setDraft] = useState('');
-  const [selectedPrompt, setSelectedPrompt] = useState<string | null>(null);
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const { body: draft, prompt: selectedPrompt, tags: selectedTags } =
+    useProductionStore((state) => state.journalDraft);
+  const updateDraft = useProductionStore((state) => state.updateJournalDraft);
+  const clearDraft = useProductionStore((state) => state.clearJournalDraft);
+  const saveDraft = useProductionStore((state) => state.saveJournalDraft);
   const [periodMode, setPeriodMode] = useState<PeriodMode>('week');
   const [periodOffset, setPeriodOffset] = useState(0);
   const [aiPatterns, setAiPatterns] = useState<JournalPattern[]>([]);
   const [aiPatternsLoading, setAiPatternsLoading] = useState(false);
   const [aiPatternsUnavailable, setAiPatternsUnavailable] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
+  const [tagsOpen, setTagsOpen] = useState(false);
   const lastAiPatternSignature = useRef<string | null>(null);
   const { data: remoteEntries = [], isLoading, isError } = useJournalEntries();
   const remoteDeletion = useDeleteJournalEntry();
   const localEntries = useProductionStore((state) =>
     state.journalEntries.filter((entry) => !entry.deletedAt),
   );
-  const addJournalEntry = useProductionStore((state) => state.addJournalEntry);
   const deleteJournalEntry = useProductionStore((state) => state.deleteJournalEntry);
   const aiPersonalization = useProductionStore((state) => state.profileSettings.aiPersonalization);
   const aiJournalText = useProductionStore((state) => state.profileSettings.aiJournalText);
@@ -91,10 +94,6 @@ export default function JournalScreen() {
     return writtenAt >= periodRange.start.getTime() && writtenAt < periodRange.end.getTime();
   });
   const entriesNeeded = Math.max(0, 3 - entries.length);
-  const journalPrompts = useMemo(
-    () => selectJournalPrompts({ now: new Date(), entries, limit: 4 }),
-    [entries],
-  );
   const localPatterns = useMemo(() => deriveJournalPatterns(entries), [entries]);
   const patterns = useMemo(() => {
     const seen = new Set<string>();
@@ -148,9 +147,7 @@ export default function JournalScreen() {
 
   function onSave() {
     if (!draft.trim()) return;
-    addJournalEntry(draft.trim(), selectedPrompt ?? '', selectedTags);
-    setDraft('');
-    setSelectedTags([]);
+    saveDraft();
     setPeriodMode('week');
     setPeriodOffset(0);
   }
@@ -159,30 +156,22 @@ export default function JournalScreen() {
     entry.title?.trim() || entry.body.trim().slice(0, 80);
 
   const confirmLocalDelete = (entry: EntryDeleteContext) =>
-    Alert.alert(
+    confirmDestructiveAction(
       'Delete journal entry?',
-      `"${entryContext(entry)}" will be permanently removed after your changes sync.`,
-      [
-        { text: 'Keep', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () => deleteJournalEntry(entry.id) },
-      ],
+      `"${entryContext(entry)}" will be removed from this device's journal.`,
+      'Delete',
+      () => deleteJournalEntry(entry.id),
     );
 
   const confirmRemoteDelete = (entry: EntryDeleteContext) =>
-    Alert.alert(
+    confirmDestructiveAction(
       'Delete journal entry?',
       `"${entryContext(entry)}" permanently removes the entry from your journal.`,
-      [
-        { text: 'Keep', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () =>
-            void remoteDeletion.mutateAsync(entry.id).catch(() => {
-              Alert.alert('Could not delete entry', 'The entry is still here. Please try again.');
-            }),
-        },
-      ],
+      'Delete',
+      () => {
+        setDeleteError(false);
+        void remoteDeletion.mutateAsync(entry.id).catch(() => setDeleteError(true));
+      },
     );
 
   return (
@@ -192,6 +181,11 @@ export default function JournalScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        {deleteError ? (
+          <Text accessibilityRole="alert" style={[type.bodyMd, { color: palette.error }]}>
+            Could not delete the entry. Please try again.
+          </Text>
+        ) : null}
         {view === 'timeline' ? (
           <View style={styles.timelineStack}>
             <View style={styles.timelineRail} pointerEvents="none" />
@@ -211,11 +205,72 @@ export default function JournalScreen() {
                   <Text style={[type.labelSm, styles.accentText]}>Patterns</Text>
                 </Pressable>
               </View>
-              <SectionLabel>Reflection</SectionLabel>
-              <Text style={[type.displayMd, styles.heroTitle]}>Your inner weather.</Text>
+              <Text accessibilityRole="header" style={[type.displayMd, styles.heroTitle]}>Journal</Text>
+            </TimelineBlock>
+
+            <TimelineBlock marker="active">
+              <Card variant="featured" style={styles.composer}>
+                <Text style={[type.bodyLg, styles.composerLabel]}>New note</Text>
+                {selectedPrompt ? (
+                  <Text accessibilityLiveRegion="polite" style={[type.headlineMd, styles.composerPrompt]}>{selectedPrompt}</Text>
+                ) : null}
+                <View style={styles.composerActions}>
+                  <Pressable accessibilityRole="button" style={styles.draftAction}
+                    onPress={() => updateDraft({ prompt: nextJournalPrompt(selectJournalPrompts({ now: new Date(), entries, limit: 12 }), selectedPrompt) })}>
+                    <Text style={[type.titleMd, styles.accentText]}>{selectedPrompt ? 'Another prompt' : 'Get a prompt'}</Text>
+                  </Pressable>
+                  {selectedPrompt ? <Pressable accessibilityRole="button" style={styles.draftAction}
+                    onPress={() => updateDraft({ prompt: null })}>
+                    <Text style={[type.titleMd, styles.mutedText]}>Free write</Text>
+                  </Pressable> : null}
+                </View>
+                <TextInput
+                  value={draft}
+                  onChangeText={(body) => updateDraft({ body })}
+                  placeholder="A sentence is enough."
+                  placeholderTextColor={palette.onSurfaceVariant}
+                  multiline
+                  textAlignVertical="top"
+                  style={[type.bodyLg, styles.entryInput]}
+                  accessibilityLabel="Journal entry"
+                  accessibilityHint={selectedPrompt ?? 'Free writing'}
+                />
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: tagsOpen }}
+                  style={styles.draftAction} onPress={() => setTagsOpen(!tagsOpen)}>
+                  <Text style={[type.titleMd, styles.accentText]}>
+                    {tagsOpen ? 'Hide tags' : selectedTags.length ? `Tags (${selectedTags.length})` : 'Add tags'}
+                  </Text>
+                </Pressable>
+                {tagsOpen ? <MultiChoiceField
+                  label="Tags"
+                  value={selectedTags}
+                  suggestions={moodTags}
+                  onChange={(tags) => updateDraft({ tags })}
+                  allowCustom
+                  customPlaceholder="Add a tag"
+                /> : null}
+                <Pressable
+                  onPress={onSave}
+                  disabled={!draft.trim()}
+                  style={({ pressed }) => [
+                    styles.primaryButton,
+                    (!draft.trim() || pressed) && styles.buttonMuted,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Save journal entry"
+                >
+                  <Text style={[type.titleMd, styles.primaryButtonText]}>Save note</Text>
+                </Pressable>
+                {draft || selectedTags.length || selectedPrompt ? (
+                  <Pressable accessibilityRole="button" onPress={clearDraft} style={styles.draftAction}>
+                    <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Clear draft</Text>
+                  </Pressable>
+                ) : null}
+              </Card>
             </TimelineBlock>
 
             <TimelineBlock marker="quiet">
+              <Text accessibilityRole="header" style={[type.headlineMd, styles.entryTitle]}>History</Text>
               <PeriodNavigator
                 mode={periodMode}
                 offset={periodOffset}
@@ -228,66 +283,6 @@ export default function JournalScreen() {
                 onNewer={() => setPeriodOffset((value) => Math.max(0, value - 1))}
                 onOlder={() => setPeriodOffset((value) => value + 1)}
               />
-            </TimelineBlock>
-
-            <TimelineBlock marker="active">
-              <Card variant="featured" style={styles.composer}>
-                <Text style={[type.bodyLg, styles.composerLabel]}>New note</Text>
-                {selectedPrompt ? (
-                  <Text style={[type.headlineMd, styles.composerPrompt]}>{selectedPrompt}</Text>
-                ) : null}
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.promptStrip}
-                  keyboardShouldPersistTaps="handled"
-                >
-                  <PromptChoice
-                    label="Free write"
-                    selected={selectedPrompt === null}
-                    onPress={() => setSelectedPrompt(null)}
-                  />
-                  {journalPrompts.map((prompt) => (
-                    <PromptChoice
-                      key={prompt}
-                      label={promptLabel(prompt)}
-                      selected={selectedPrompt === prompt}
-                      onPress={() => setSelectedPrompt(prompt)}
-                    />
-                  ))}
-                </ScrollView>
-                <TextInput
-                  value={draft}
-                  onChangeText={setDraft}
-                  placeholder="A sentence is enough."
-                  placeholderTextColor={palette.onSurfaceVariant}
-                  multiline
-                  textAlignVertical="top"
-                  style={[type.bodyLg, styles.entryInput]}
-                  accessibilityLabel="Journal entry"
-                  accessibilityHint={selectedPrompt ?? 'Free writing'}
-                />
-                <MultiChoiceField
-                  label="Tags"
-                  value={selectedTags}
-                  suggestions={moodTags}
-                  onChange={setSelectedTags}
-                  allowCustom
-                  customPlaceholder="Add a tag"
-                />
-                <Pressable
-                  onPress={onSave}
-                  disabled={!draft.trim()}
-                  style={({ pressed }) => [
-                    styles.primaryButton,
-                    (!draft.trim() || pressed) && styles.buttonMuted,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Save journal entry"
-                >
-                  <Text style={[type.labelMd, styles.primaryButtonText]}>Keep this</Text>
-                </Pressable>
-              </Card>
             </TimelineBlock>
 
             {visibleEntries.map((entry) => (
@@ -405,7 +400,8 @@ function PeriodNavigator({
               onPress={() => onModeChange(option)}
               style={[styles.periodMode, selected && styles.periodModeActive]}
               accessibilityRole="radio"
-              accessibilityState={{ selected }}
+              aria-checked={selected}
+              accessibilityState={{ checked: selected }}
             >
               <Text
                 numberOfLines={1}
@@ -430,7 +426,7 @@ function PeriodNavigator({
         <View style={styles.periodSummary}>
           <Text style={[type.titleMd, styles.entryTitle]}>{formatPeriodRange(mode, range)}</Text>
           <Text style={[type.bodySm, styles.mutedText]}>
-            {entryCount} {entryCount === 1 ? 'note' : 'notes'} · scroll the timeline
+            {entryCount} {entryCount === 1 ? 'note' : 'notes'}
           </Text>
         </View>
         <Pressable
@@ -445,29 +441,6 @@ function PeriodNavigator({
         </Pressable>
       </View>
     </View>
-  );
-}
-
-function PromptChoice({
-  label,
-  selected,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.promptChip, selected && styles.promptChipActive]}
-      accessibilityRole="radio"
-      accessibilityState={{ selected }}
-    >
-      <Text style={[type.labelSm, selected ? styles.promptChipTextActive : styles.mutedText]}>
-        {label}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -627,19 +600,6 @@ function PatternsView({
   );
 }
 
-function promptLabel(prompt: string) {
-  const value = prompt.toLowerCase();
-  if (/body|energy/.test(value)) return 'Body check-in';
-  if (/lighter|kinder|ease|stay here|bed/.test(value)) return 'Letting go';
-  if (/tomorrow|next time|inherit|lesson/.test(value)) return 'For tomorrow';
-  if (/yourself|your own reaction|proud|difficult/.test(value)) return 'About you';
-  if (/need|attention|ask for/.test(value)) return 'What you need';
-  if (/supported|helped/.test(value)) return 'Support';
-  if (/steady|clear|quiet/.test(value)) return 'What settled';
-  if (/surprised|notice|moment/.test(value)) return 'What stood out';
-  return 'Look back';
-}
-
 function getPeriodRange(mode: PeriodMode, offset: number) {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
@@ -691,8 +651,9 @@ function relativeDateLabel(value: string) {
 }
 
 const styles = StyleSheet.create({
+  draftAction: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   root: { flex: 1, backgroundColor: palette.surface },
-  content: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: spacing.md, paddingTop: spacing.md },
   timelineStack: { position: 'relative', gap: spacing.md },
   timelineRail: {
     position: 'absolute',
@@ -790,16 +751,7 @@ const styles = StyleSheet.create({
   composer: { gap: spacing.md },
   composerLabel: { color: palette.onSurfaceVariant },
   composerPrompt: { color: palette.onSurface },
-  promptStrip: { gap: spacing.sm, paddingRight: spacing.md },
-  promptChip: {
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-    backgroundColor: palette.surfaceContainerHighest,
-  },
-  promptChipActive: { backgroundColor: palette.primary },
+  composerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   promptChipTextActive: { color: palette.onPrimary },
   entryInput: {
     minHeight: 136,

@@ -42,8 +42,8 @@ export default function GuidedWorkoutScreen() {
       ? secondsRemaining(active.stepEndsAt, active.remainingSeconds, now)
       : 0;
   const progress = active
-    ? exerciseProgress(active.steps, active.currentStepIndex)
-    : { completed: 0, total: 0 };
+    ? exerciseProgress(active.steps, active.completedExerciseStepIds)
+    : { completed: 0, total: 0, complete: false };
   const nextMeaningful = useMemo(
     () =>
       active?.steps
@@ -78,16 +78,17 @@ export default function GuidedWorkoutScreen() {
   }, [active, nextStep, remaining, step?.mode]);
 
   useEffect(() => {
-    if (!active || active.status !== 'finished' || active.loggedAt) return;
-    const durationMinutes = Math.max(1, Math.round((active.activeSeconds ?? 0) / 60));
+    if (!active || active.status !== 'finished' || active.loggedAt || !progress.complete) return;
+    const durationMinutes = Math.round((active.activeSeconds ?? 0) / 60);
     completeWorkout({
       title: active.session.title,
       workoutType: active.category,
       durationMinutes,
+      guidedWorkoutId: active.id,
       notes: active.session.exercises.map((exercise) => exercise.name).join(', '),
     });
     markLogged();
-  }, [active, completeWorkout, markLogged]);
+  }, [active, completeWorkout, markLogged, progress.complete]);
 
   const leaveWorkout = () => {
     if (!active || active.status === 'finished') {
@@ -120,18 +121,20 @@ export default function GuidedWorkoutScreen() {
         ]}
       >
         <View style={styles.doneMark}>
-          <Icon name="check" size={32} color={palette.onPrimary} />
+          <Icon name={progress.complete ? 'check' : 'health'} size={32} color={palette.onPrimary} />
         </View>
-        <SectionLabel>Workout complete</SectionLabel>
+        <SectionLabel>{progress.complete ? 'Workout complete' : 'Session ended'}</SectionLabel>
         <Text style={[type.displaySm, styles.primaryText, styles.center]}>
           {active.session.title}
         </Text>
         <Text style={[type.bodyMd, styles.secondaryText, styles.center]}>
-          Saved to your movement history. Take a minute before the next thing.
+          {progress.complete
+            ? 'Saved to your movement history.'
+            : 'Your history counts this workout once all movements are completed.'}
         </Text>
         <View style={styles.finishStats}>
-          <Stat value={`${progress.total}`} label="movements" />
-          <Stat value={`${active.skippedStepIds.length}`} label="skipped" />
+          <Stat value={`${progress.completed}`} label="done" />
+          <Stat value={`${progress.total - progress.completed}`} label="unfinished" />
         </View>
         <ActionButton
           label="Done"
@@ -169,7 +172,7 @@ export default function GuidedWorkoutScreen() {
           </Text>
         </View>
         <Text style={[type.labelSm, styles.accentText]}>
-          {Math.round(((active.currentStepIndex + 1) / active.steps.length) * 100)}%
+          {progress.total ? Math.round((progress.completed / progress.total) * 100) : 0}%
         </Text>
       </View>
 
@@ -177,10 +180,9 @@ export default function GuidedWorkoutScreen() {
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 160 }]}
         showsVerticalScrollIndicator={false}
       >
-        <MovementPreview
-          visualId={step.visualId ?? active.session.exercises[0]?.visualId ?? 'home_pushup'}
-          animate={!reduceMotion && !active.isPaused && step.kind !== 'rest'}
-        />
+        {step.kind === 'exercise' && step.visualId ? (
+          <MovementPreview visualId={step.visualId} animate={!reduceMotion && !active.isPaused} />
+        ) : null}
         <View style={styles.stepHeading}>
           {step.kind === 'exercise' ? (
             <View style={styles.setBadge}>
@@ -211,7 +213,7 @@ export default function GuidedWorkoutScreen() {
               </Text>
               <Text style={[type.bodySm, styles.secondaryText]}>{nextMeaningful.prescription}</Text>
             </View>
-            {nextMeaningful.visualId ? (
+            {nextMeaningful.kind === 'exercise' && nextMeaningful.visualId ? (
               <ExerciseVisual visualId={nextMeaningful.visualId} style={styles.nextImage} />
             ) : null}
           </View>

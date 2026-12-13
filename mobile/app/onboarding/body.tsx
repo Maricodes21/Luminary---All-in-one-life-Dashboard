@@ -11,6 +11,7 @@ import {
   Pressable,
   StyleSheet,
   KeyboardAvoidingView,
+  ScrollView,
   Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -45,7 +46,7 @@ export default function BodyScreen() {
       <View style={[styles.root, { paddingBottom: insets.bottom + spacing.xl }]}>
         <OnboardingProgress step="body" />
 
-        <View style={styles.content}>
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={[t.headlineLg, styles.headline]}>A little about your body.</Text>
           <Text style={[t.bodyMd, styles.sub]}>
             Used by the Health module when you're ready for it. Completely optional.
@@ -69,7 +70,7 @@ export default function BodyScreen() {
               placeholder="170"
             />
           </View>
-        </View>
+        </ScrollView>
 
         <View style={styles.actions}>
           <Pressable
@@ -97,10 +98,11 @@ export default function BodyScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.surface },
+  scroll: { flex: 1, minHeight: 0 },
   content: {
-    flex: 1,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.xl,
+    paddingBottom: spacing.md,
     gap: spacing.lg,
   },
   headline: { color: palette.onSurface },

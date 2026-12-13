@@ -13,7 +13,9 @@ export function CalorieRing({ consumed, target }: { consumed: number; target: nu
   const exceeded = remainder != null && remainder < 0;
 
   return (
-    <View style={styles.root} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: target ?? 0, now: consumed }}>
+    <View style={styles.root} accessibilityRole={target ? 'progressbar' : undefined}
+      accessibilityLabel={target ? 'Daily calorie target' : undefined}
+      accessibilityValue={target ? { min: 0, max: target, now: Math.min(consumed, target), text: `${Math.round(consumed)} of ${target} calories` } : undefined}>
       <Svg width={SIZE} height={SIZE} style={styles.svg}>
         <Circle cx={SIZE / 2} cy={SIZE / 2} r={RADIUS} stroke={palette.surfaceContainerHighest} strokeWidth={STROKE} fill="none" />
         <Circle

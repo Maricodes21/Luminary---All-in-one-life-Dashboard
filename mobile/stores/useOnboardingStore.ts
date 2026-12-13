@@ -27,13 +27,13 @@ export const onboardingSchema = z.object({
   heightCm: z.number().positive().optional(),
 
   // Screen 6 — Workout
-  workoutPreference: z.enum(['gym', 'home']),
+  workoutPreference: z.enum(['gym', 'home']).optional(),
 
   // Screen 7 — Goals (1–5 selected)
   goals: z.array(z.string()).min(1).max(5),
 
-  // Screen 8 — Habits (min 3 names)
-  habitNames: z.array(z.string().min(1)).min(3),
+  // Habits are optional at setup.
+  habitNames: z.array(z.string().min(1)),
 
   // Screen 9 — Personality tone
   toneProfile: z.enum(['coach_hard', 'gentle_nudges', 'just_data']),
@@ -148,7 +148,7 @@ export const useOnboardingStore = create<OnboardingStore>()(persist((set, get) =
       pronouns: data.pronouns ?? null,
       weight_kg: data.weightKg ?? null,
       height_cm: data.heightCm ?? null,
-      workout_preference: data.workoutPreference,
+      workout_preference: data.workoutPreference ?? null,
       goals: data.goals,
       tone_profile: data.toneProfile,
       onboarding_complete: true,
@@ -163,8 +163,10 @@ export const useOnboardingStore = create<OnboardingStore>()(persist((set, get) =
       name,
       position: i,
     }));
-    const { error: habitsError } = await supabase.from('habits').insert(habitRows);
-    if (habitsError) throw new Error(habitsError.message);
+    if (habitRows.length) {
+      const { error: habitsError } = await supabase.from('habits').insert(habitRows);
+      if (habitsError) throw new Error(habitsError.message);
+    }
   },
 }), {
   name: 'luminary.onboarding.draft.v1',

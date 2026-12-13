@@ -36,7 +36,7 @@ export function QuickActionTile({
         <Icon name={icon} size={20} color={accent} />
       </View>
       <View style={{ flex: 1 }}>
-        <Text style={[type.labelMd, styles.label]} numberOfLines={1}>
+        <Text style={[type.titleMd, styles.label]} numberOfLines={2}>
           {label}
         </Text>
         {detail ? (

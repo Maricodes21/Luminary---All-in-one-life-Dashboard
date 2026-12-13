@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { SectionLabel } from '@/components/ui/SectionLabel';
 import { compactAiConfigured, compactAiModel } from '@/lib/ai/localGateway';
+import { isHabitActiveOn, localDateKey } from '@/lib/habits';
 import { removePersistedReflection } from '@/lib/personalizationPersistence';
 import { useProductionStore } from '@/stores/useProductionStore';
 import { usePersonalizationStore } from '@/stores/usePersonalizationStore';
@@ -20,9 +21,8 @@ export default function PersonalizationScreen() {
   const journalEntries = useProductionStore((state) => state.journalEntries);
   const reflections = usePersonalizationStore((state) => state.reflections);
   const deleteReflection = usePersonalizationStore((state) => state.deleteReflection);
-  const activeCommitments = habits.filter(
-    (habit) => !habit.activeUntil || habit.activeUntil >= new Date().toISOString().slice(0, 10),
-  );
+  const today = localDateKey(new Date());
+  const activeHabits = habits.filter((habit) => isHabitActiveOn(habit, today));
 
   function forgetReflection(id: string) {
     const reflection = reflections.find((item) => item.id === id);
@@ -76,7 +76,7 @@ export default function PersonalizationScreen() {
       <KnowledgeGroup
         title="Your routine"
         rows={[
-          `${activeCommitments.length} active commitment${activeCommitments.length === 1 ? '' : 's'}`,
+          `${activeHabits.length} active habit${activeHabits.length === 1 ? '' : 's'}`,
           workoutPlans[0]
             ? `Current movement plan: ${workoutPlans[0].category} · ${workoutPlans[0].level}`
             : 'No movement plan yet',

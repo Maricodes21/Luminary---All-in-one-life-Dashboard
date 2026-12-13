@@ -51,6 +51,7 @@ import { useDailySignalsStore } from '@/stores/useDailySignalsStore';
 import { useSignalStore } from '@/stores/useSignalStore';
 import { useCameraReviewStore } from '@/stores/useCameraReviewStore';
 import { useMealDescriptionDraft } from '@/stores/useMealDescriptionDraft';
+import { useGrowthStore } from '@/stores/useGrowthStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -79,6 +80,7 @@ const privateStores = [
   privateStore(useDailySignalsStore),
   privateStore(useSignalStore),
   privateStore(usePersonalizationStore),
+  privateStore(useGrowthStore),
 ];
 
 export default function RootLayout() {
@@ -171,7 +173,7 @@ export default function RootLayout() {
 
       const { data: profile, error } = await supabase
         .from('profiles')
-        .select('onboarding_complete, display_name')
+        .select('onboarding_complete, display_name, goals')
         .eq('user_id', nextSession.user.id)
         .maybeSingle();
 
@@ -187,6 +189,9 @@ export default function RootLayout() {
           cachedStatus,
         });
         useMealsStore.getState().setActiveUser(nextSession.user.id);
+        if (restoredStatus === 'complete') {
+          useGrowthStore.getState().seed(profile?.goals ?? useOnboardingStore.getState().goals);
+        }
         void loadPersistedReflections(nextSession.user.id)
           .then((reflections) => {
             if (!cancelled && currentResolution === resolutionVersion) {

@@ -26,6 +26,8 @@ export type WorkoutSession = {
   id: string;
   title: string;
   focus: string;
+  category?: WorkoutCategory;
+  goalFocus?: WorkoutFocus;
   durationMinutes: number;
   warmup: string;
   warmups?: WarmupExercise[];
@@ -34,7 +36,7 @@ export type WorkoutSession = {
   progression: string;
 };
 
-export type WarmupExercise = { id: string; title: string; setup: string; movement: string; durationSeconds: number; visualId: string };
+export type WarmupExercise = { id: string; title: string; setup: string; movement: string; durationSeconds: number };
 
 export type WorkoutPlanInput = {
   category: WorkoutCategory;
@@ -2168,9 +2170,11 @@ export function buildWorkoutPlan(input: WorkoutPlanInput): WorkoutSession[] {
       id: `${seed}_${input.category}_${index + 1}`,
       title: template.title,
       focus: template.focus.map(titleCase).join(' + '),
+      category: input.category,
+      goalFocus: input.weeklyFocus ?? 'momentum',
       durationMinutes: input.durationMinutes,
       warmup: warmupFor(input.category, input.durationMinutes),
-      warmups: generatedWarmups(input.category, template.focus, selected, `${seed}:${index}`),
+      warmups: generatedWarmups(input.category, template.focus, `${seed}:${index}`),
       exercises: selected.map((item, exerciseIndex) =>
         plannedExercise(
           item,
@@ -2188,7 +2192,7 @@ export function buildWorkoutPlan(input: WorkoutPlanInput): WorkoutSession[] {
   });
 }
 
-function generatedWarmups(category: WorkoutCategory, focus: string[], selected: Movement[], seed: string): WarmupExercise[] {
+function generatedWarmups(category: WorkoutCategory, focus: string[], seed: string): WarmupExercise[] {
   const pools: Record<WorkoutCategory, Array<[string, string, string]>> = {
     gym: [['Bodyweight good morning', 'Stand tall with hands across your chest.', 'Push the hips back, keep the spine long, then stand smoothly.'], ['Alternating reverse lunge', 'Stand with feet under your hips.', 'Step back softly, lower with control, and alternate sides.'], ['Scapular wall slide', 'Place your back and forearms against a wall.', 'Slide the arms upward without shrugging, then return slowly.'], ['Glute bridge', 'Lie down with feet planted near your hips.', 'Press through the feet and lift the hips without arching your back.']],
     calisthenics: [['Wrist rock', 'Start on hands and knees with fingers forward.', 'Shift gently forward and back while keeping palms grounded.'], ['Scapular push-up', 'Hold a high plank with elbows straight.', 'Let shoulder blades come together, then push the floor away.'], ['Deep squat reach', 'Stand just wider than hip width.', 'Sit into a comfortable squat and reach upward as you stand.'], ['Dead bug reach', 'Lie on your back with knees above hips.', 'Extend opposite arm and leg while keeping your back grounded.']],
@@ -2200,7 +2204,7 @@ function generatedWarmups(category: WorkoutCategory, focus: string[], selected: 
   const offset = stableIndex(`${seed}:${focus.join(':')}`, pool.length);
   return Array.from({ length: 3 }, (_, index) => {
     const [title, setup, movement] = pool[(offset + index) % pool.length];
-    return { id: `${seed}:warmup:${index}`, title, setup, movement, durationSeconds: 45, visualId: selected[index % Math.max(1, selected.length)]?.visualId ?? 'home_pushup' };
+    return { id: `${seed}:warmup:${index}`, title, setup, movement, durationSeconds: 45 };
   });
 }
 

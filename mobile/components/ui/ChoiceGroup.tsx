@@ -35,7 +35,7 @@ const styles = StyleSheet.create({
   label: { color: palette.onSurfaceVariant },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   option: {
-    minHeight: 40,
+    minHeight: spacing['2xl'],
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
     borderRadius: radii.sm,

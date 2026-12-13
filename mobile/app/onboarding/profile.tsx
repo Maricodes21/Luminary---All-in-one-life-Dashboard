@@ -56,7 +56,7 @@ export default function ProfileScreen() {
     }
     setDisplayName(trimmed);
     setPronouns(pronouns.trim() || undefined);
-    router.push('/onboarding/spotify');
+    router.push('/onboarding/goals');
   }
 
   return (
@@ -125,7 +125,7 @@ export default function ProfileScreen() {
           <Pressable
             onPress={advance}
             accessibilityRole="button"
-            accessibilityLabel="Continue to Spotify step"
+          accessibilityLabel="Continue to goals"
             style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }]}
           >
             <Text style={[t.titleMd, { color: palette.onPrimary }]}>Continue</Text>

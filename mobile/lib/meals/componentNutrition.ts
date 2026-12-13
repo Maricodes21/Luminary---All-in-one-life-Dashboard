@@ -53,6 +53,20 @@ export function componentBasisForFood(result: FoodSearchResult, requestedUnit: s
     ?? bases[0] ?? null;
 }
 
+export function ingredientPortionForFood(
+  result: FoodSearchResult,
+  portion: { quantity: string; unit: string },
+  useRecordPortion: boolean,
+) {
+  const basis = componentBasisForFood(result, useRecordPortion ? '' : portion.unit);
+  if (!basis) return null;
+  return {
+    basis,
+    quantity: useRecordPortion ? String(basis.quantity) : portion.quantity,
+    unit: useRecordPortion ? basis.unit : portion.unit,
+  };
+}
+
 export function scaleComponentNutrition(
   nutrition: NutritionValues,
   basisQuantity: number,

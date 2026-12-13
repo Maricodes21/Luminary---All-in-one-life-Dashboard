@@ -22,42 +22,27 @@ test('home Spotify recap matches the Luminary editorial card and keeps four trac
   assert.doesNotMatch(source, /compactTrackGrid|compactArtistRow|compactCenteredText/);
 });
 
-test('home keeps the ritual invitation and independently surfaces eligible music', () => {
+test('Today gives goals and commitments priority while keeping the evening invitation', () => {
   const source = fs.readFileSync(path.join(mobileRoot, 'app/(tabs)/index.tsx'), 'utf8');
   assert.match(source, /isRitualCompletedForDate\(ritualSession, today\)/);
-  assert.match(source, /!ritualComplete \? \(/);
-  assert.match(source, /<SpotifyHomeCard/);
-  assert.match(source, /<TonightCard/);
-  assert.match(source, /Good day,/);
-  assert.match(source, /Open profile and settings/);
-  assert.match(source, /<CommitmentsPager/);
-  assert.match(source, /Today at a glance/);
-  assert.match(source, /scheduledHabitsForDate\(allHabits, today\)/);
-  assert.match(source, /chunk\(habits, 4\)/);
-  assert.match(source, /completedHome = homeHabits\.filter/);
-  assert.match(source, /isSpotifyRecapEligible\(recap\)/);
-  assert.match(source, /confirmedMood=\{ritualSession\.localDate === today/);
+  assert.match(source, /<WorkspaceScreen title="Today"/);
+  assert.ok(source.indexOf('Set a first step') < source.indexOf('>Habits<'));
+  assert.match(source, /scheduledHabitsForDate\(habits, today\)/);
+  assert.match(source, /Evening check-in/);
+  assert.match(source, /isSpotifyRecapEligible\(recap\.data\)/);
+  assert.match(source, /correctedListeningTag=\{listeningTag\}/);
+  assert.doesNotMatch(source, /confirmedMood=|moodSkipped=/);
   assert.match(source, /onOpenSummary=\{\(\) => router\.push\('\/music'\)\}/);
   assert.doesNotMatch(source, /ritualDoneToday = habits/);
 });
 
-test('home music empty state owns Spotify connection and refresh actions', () => {
+test('Spotify connection lives in Profile and Today can retry a failed recap', () => {
   const source = fs.readFileSync(path.join(mobileRoot, 'app/(tabs)/index.tsx'), 'utf8');
-
-  assert.match(source, /onConnect=\{spotify\.connect\}/);
-  assert.match(source, /onRefresh=\{\(\) => refetchRecap\(\)\}/);
-  assert.match(source, /Connect Spotify/);
-  assert.match(source, /Refresh listening/);
-});
-
-test('home routes Spotify auth and recap failures into a recoverable music card', () => {
-  const source = fs.readFileSync(path.join(mobileRoot, 'app/(tabs)/index.tsx'), 'utf8');
-
-  assert.match(source, /error:\s*recapError/);
-  assert.match(source, /error=\{spotify\.error \?\? recapError\?\.message \?\? null\}/);
-  assert.match(source, /error:\s*string \| null/);
-  assert.match(source, /\{error \?\?/);
-  assert.match(source, /onPress=\{connected \? onRefresh : onConnect\}/);
+  const profile = fs.readFileSync(path.join(mobileRoot, 'app/settings.tsx'), 'utf8');
+  assert.doesNotMatch(source, /Connect Spotify/);
+  assert.match(source, /spotify\.isConnected && recap\.isError/);
+  assert.match(source, /recap\.refetch\(\)/);
+  assert.match(profile, /label="Spotify"/);
 });
 
 test('nightly ritual asks mood first, offers Journal, and keeps music as separate context', () => {
@@ -78,18 +63,18 @@ test('nightly ritual asks mood first, offers Journal, and keeps music as separat
   assert.doesNotMatch(summary, /reset\(\)/);
 });
 
-test('commitments hub keeps one add path and uses skip, substitute, and future removal language', () => {
+test('the habits hub offers one add path and keeps changes in habit details', () => {
   const hub = fs.readFileSync(path.join(mobileRoot, 'app/habits/index.tsx'), 'utf8');
   const detail = fs.readFileSync(path.join(mobileRoot, 'app/habits/[id].tsx'), 'utf8');
   const library = fs.readFileSync(path.join(mobileRoot, 'app/habits/library.tsx'), 'utf8');
 
-  assert.match(hub, /Add commitment/);
+  assert.equal((hub.match(/>Add habit</g) ?? []).length, 1);
   assert.match(hub, /Skip day/);
   assert.doesNotMatch(hub, /Browse library|\bRest\b|\bPause\b/);
-  assert.match(detail, />Edit</);
-  assert.match(detail, /Substitute from tomorrow/);
-  assert.match(detail, /Remove from future days/);
-  assert.doesNotMatch(detail, /Edit rhythm/);
+  assert.match(detail, /label="Edit"/);
+  assert.match(detail, /Replace from tomorrow/);
+  assert.match(detail, /This removes the habit starting tomorrow/);
+  assert.doesNotMatch(detail, /Edit rhythm|>Direction</);
   assert.match(library, /habitCategories\.map/);
 });
 
@@ -111,10 +96,11 @@ test('journal keeps a continuous Cadence timeline with finite week and month pag
   assert.match(screen, /function PeriodNavigator/);
   assert.match(screen, /getPeriodRange/);
   assert.match(screen, /\['week', 'month'\]/);
-  assert.match(screen, /scroll the timeline/);
+  assert.ok(screen.indexOf('>New note<') < screen.indexOf('<PeriodNavigator'));
   assert.doesNotMatch(screen, /function DayBrowser|selectedDay/);
-  assert.match(screen, /label="Free write"/);
-  assert.match(screen, /Your inner weather\./);
+  assert.match(screen, /Another prompt/);
+  assert.match(screen, />Free write</);
+  assert.match(screen, />Journal</);
   assert.match(screen, /Open journal patterns/);
   assert.match(screen, /accessibilityLabel={`Older \${mode}`}/);
   assert.match(screen, /accessibilityLabel={`Newer \${mode}`}/);

@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, spacing, radii, type } from '@luminary/design-system';
 import { Icon } from '@/components/ui/Icon';
 import { Card } from '@/components/ui/Card';
@@ -33,6 +33,7 @@ import { useDailySignalsStore } from '@/stores/useDailySignalsStore';
 export default function RitualSummary() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { review } = useLocalSearchParams<{ review?: string }>();
   const mood = useRitualStore((state) => state.mood);
   const recap = useRitualStore((state) => state.recap);
   const habitsCompleted = useRitualStore((state) => state.habitsCompleted);
@@ -63,6 +64,10 @@ export default function RitualSummary() {
   const musicEligible = isSpotifyRecapEligible(recap);
 
   async function handleClose() {
+    if (review === '1') {
+      router.replace('/(tabs)');
+      return;
+    }
     try {
       let hour = 21;
       let minute = 0;
@@ -196,13 +201,12 @@ export default function RitualSummary() {
           onPress={handleClose}
           style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
           accessibilityRole="button"
-          accessibilityLabel="Return home"
+          accessibilityLabel="Return to Today"
         >
           <Icon name="back" size={spacing.lg} color={palette.onSurface} />
         </Pressable>
         <View style={styles.headingCopy}>
-          <Text style={[type.labelSm, styles.accent]}>Tonight · done</Text>
-          <Text style={[type.displaySm, styles.title]}>That’s the day.</Text>
+          <Text accessibilityRole="header" style={[type.displaySm, styles.title]}>Evening check-in</Text>
         </View>
       </View>
 
@@ -210,11 +214,11 @@ export default function RitualSummary() {
         <View style={styles.heroGlow} pointerEvents="none" />
         <View style={styles.listeningHalo} pointerEvents="none">
           <View style={styles.haloRing}>
-            <Icon name="headphones" size={54} color={palette.primary} />
+            <Icon name={musicEligible ? 'headphones' : 'check'} size={54} color={palette.primary} />
           </View>
         </View>
         <View style={styles.heroCopy}>
-          <Text style={[type.labelSm, styles.accent]}>Tonight · saved</Text>
+          <Text style={[type.bodySm, styles.accent]}>Saved for today</Text>
           <Text style={[type.displaySm, styles.title]}>
             {mood && listeningTag
               ? `${moodDisplay} + ${listeningTag}.`
@@ -236,7 +240,7 @@ export default function RitualSummary() {
       </View>
 
       <View style={styles.metrics}>
-        <Metric value={`${habitsCompleted.length}/${totalHabits}`} label="Commitments" />
+        <Metric value={`${habitsCompleted.length}/${totalHabits}`} label="Habits done" />
         <Metric value={`${session.summary?.movementMinutes ?? 0}m`} label="Movement" />
         {musicEligible ? (
           <Metric value={`${session.summary?.musicMinutes ?? recap.minutesListened}m`} label="Music" />
@@ -251,7 +255,7 @@ export default function RitualSummary() {
         <Text style={[type.labelSm, styles.accent]}>
           {session.journalAdded ? 'Journal saved tonight' : 'Journal skipped tonight'}
         </Text>
-        <Text style={[type.labelSm, styles.accent]}>Open Journal →</Text>
+        <Text style={[type.titleMd, styles.accent]}>Open Journal</Text>
       </Pressable>
 
       {reflection ? (
@@ -303,7 +307,7 @@ export default function RitualSummary() {
           style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
           accessibilityRole="button"
         >
-          <Text style={[type.labelMd, styles.primaryText]}>Close tonight</Text>
+          <Text style={[type.titleMd, styles.primaryText]}>Back to Today</Text>
         </Pressable>
       </View>
     </ScrollView>

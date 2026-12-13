@@ -12,8 +12,10 @@
  */
 
 export const fontFamily = {
-  display: 'Manrope',
-  body: 'Inter',
+  display: 'Manrope_700Bold',
+  displayExtraBold: 'Manrope_800ExtraBold',
+  body: 'Inter_400Regular',
+  bodyBold: 'Inter_700Bold',
 } as const;
 
 export const fontWeight = {
@@ -36,21 +38,21 @@ export type TypeStyle = {
 export const type: Record<string, TypeStyle> = {
   // Display — sparse, editorial. "Moment of Zen" titles.
   displayLg: {
-    fontFamily: fontFamily.display,
+    fontFamily: fontFamily.displayExtraBold,
     fontSize: 56,
     lineHeight: 60,
     fontWeight: fontWeight.extrabold,
     letterSpacing: -1.12, // -0.02em
   },
   displayMd: {
-    fontFamily: fontFamily.display,
+    fontFamily: fontFamily.displayExtraBold,
     fontSize: 36,
     lineHeight: 40,
     fontWeight: fontWeight.extrabold,
     letterSpacing: -0.72,
   },
   displaySm: {
-    fontFamily: fontFamily.display,
+    fontFamily: fontFamily.displayExtraBold,
     fontSize: 28,
     lineHeight: 34,
     fontWeight: fontWeight.extrabold,
@@ -116,7 +118,7 @@ export const type: Record<string, TypeStyle> = {
 
   // Label — Mission Control data tags. Always uppercase + tracked.
   labelLg: {
-    fontFamily: fontFamily.body,
+    fontFamily: fontFamily.bodyBold,
     fontSize: 12,
     lineHeight: 16,
     fontWeight: fontWeight.bold,
@@ -124,7 +126,7 @@ export const type: Record<string, TypeStyle> = {
     textTransform: 'uppercase',
   },
   labelMd: {
-    fontFamily: fontFamily.body,
+    fontFamily: fontFamily.bodyBold,
     fontSize: 11,
     lineHeight: 14,
     fontWeight: fontWeight.bold,
@@ -132,7 +134,7 @@ export const type: Record<string, TypeStyle> = {
     textTransform: 'uppercase',
   },
   labelSm: {
-    fontFamily: fontFamily.body,
+    fontFamily: fontFamily.bodyBold,
     fontSize: 10,
     lineHeight: 12,
     fontWeight: fontWeight.bold,

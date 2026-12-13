@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildDailySpotifyRecap,
+  getSpotifyListeningDescription,
   isSpotifyRecapEligible,
   mergeSpotifyArtistDetails,
   shouldFetchOlderSpotifyPage,
@@ -168,4 +169,16 @@ test('home eligibility waits for a meaningful listening sample and detail data s
   assert.equal(recap.allTracks.length, 4);
   assert.equal(recap.listeningTag, 'thoughtful');
   assert.deepEqual(recap.listeningWindows, ['Morning', 'Afternoon', 'Evening']);
+});
+
+test('the recap keeps its generated description until the listener corrects the tag', () => {
+  const recap = {
+    listeningTag: 'thoughtful',
+    soundtrackDescription: 'Your soundtrack leaned reflective and romantic today.',
+  } as const;
+
+  assert.equal(getSpotifyListeningDescription(recap), recap.soundtrackDescription);
+  assert.equal(getSpotifyListeningDescription(recap, 'thoughtful'), 'Your soundtrack leaned reflective today.');
+  assert.equal(getSpotifyListeningDescription(recap, 'mellow'), 'Your soundtrack leaned soft today.');
+  assert.equal(getSpotifyListeningDescription({ listeningTag: 'romantic' }), 'Your soundtrack leaned romantic today.');
 });

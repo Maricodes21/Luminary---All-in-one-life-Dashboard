@@ -17,10 +17,13 @@ require.extensions['.ts'] = function loadTs(module, filename) {
 };
 
 require(path.resolve(__dirname, '../lib/contentLibrary.test.ts'));
+require(path.resolve(__dirname, '../lib/workoutPlanEditing.test.ts'));
+require(path.resolve(__dirname, '../lib/weeklyRecords.test.ts'));
 require(path.resolve(__dirname, '../lib/spotify.test.ts'));
 require(path.resolve(__dirname, '../lib/spotifyRecap.test.ts'));
 require(path.resolve(__dirname, '../lib/dailyRitual.test.ts'));
 require(path.resolve(__dirname, '../lib/homeExperience.test.ts'));
+require(path.resolve(__dirname, '../lib/growth.test.ts'));
 require(path.resolve(__dirname, '../lib/habits.test.ts'));
 require(path.resolve(__dirname, '../lib/dailySignals.test.ts'));
 require(path.resolve(__dirname, '../lib/journal.test.ts'));

@@ -1,107 +1,170 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
-import { SectionLabel } from '@/components/ui/SectionLabel';
-import { useProductionStore } from '@/stores/useProductionStore';
 import { getHabitIconName } from '@/lib/habitIcons';
-import { localDateKey } from '@/lib/meals/dates';
-import { isHabitActiveOn, isHabitScheduledOn, scheduledHabitsForDate } from '@/lib/habits';
+import { habitDayLog, habitWeekDates, localDateFromKey, localDateKey, shiftLocalDate } from '@/lib/habits';
+import { useProductionStore } from '@/stores/useProductionStore';
 
-export default function CommitmentsHub() {
+const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const fullDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+
+export default function HabitsHub() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [selectedDate, setSelectedDate] = useState(localDateKey(new Date()));
+  const [{ today, selectedDate }, setCalendar] = useState(() => {
+    const day = localDateKey(new Date());
+    return { today: day, selectedDate: day };
+  });
   const allHabits = useProductionStore((state) => state.habits);
   const toggleCompletion = useProductionStore((state) => state.toggleHabitCompletion);
   const toggleSkip = useProductionStore((state) => state.toggleHabitSkip);
-  const dates = useMemo(() => recentDates(7), []);
-  const habits = useMemo(() => scheduledHabitsForDate(allHabits, selectedDate), [allHabits, selectedDate]);
-  const completed = habits.filter((habit) => habit.completedOn.includes(selectedDate)).length;
-  const skipped = allHabits.filter((habit) => (habit.skippedOn ?? habit.pausedOn)?.includes(selectedDate)).length;
-  const weeklyDone = allHabits.reduce((total, habit) => total + habit.completedOn.filter((date) => dates.some((item) => item.key === date) && isHabitActiveOn(habit, date)).length, 0);
-  const weeklyPossible = Math.max(1, allHabits.reduce((total, habit) => total + dates.filter((date) => isHabitScheduledOn(habit, date.key)).length, 0));
+
+  useFocusEffect(useCallback(() => {
+    const localToday = localDateKey(new Date());
+    setCalendar({ today: localToday, selectedDate: localToday });
+  }, []));
+
+  const dates = habitWeekDates(selectedDate);
+  const currentWeek = localDateKey(dates[6]) >= today;
+  const { entries, completed, total } = habitDayLog(allHabits, selectedDate);
+  const selectedDay = localDateFromKey(selectedDate);
+
+  function selectDate(date: string) {
+    setCalendar((current) => date > current.today ? current : { ...current, selectedDate: date });
+  }
+
+  function changeWeek(direction: -1 | 1) {
+    if (direction === 1 && currentWeek) return;
+    const date = shiftLocalDate(selectedDate, 7 * direction);
+    selectDate(date > today ? today : date);
+  }
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.sm, paddingBottom: spacing['2xl'] }]}>
-      <View style={styles.topbar}>
-        <Pressable onPress={() => router.back()} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Back"><Icon name="back" /></Pressable>
-        <View style={styles.topbarTitle}><SectionLabel>Commitments hub</SectionLabel><Text style={[type.bodySm, styles.muted]}>Flexible rhythm, visible progress</Text></View>
-        <Pressable onPress={() => router.push('/habits/library')} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Add commitment"><Icon name="plus" color={palette.primary} /></Pressable>
+    <ScrollView
+      style={styles.root}
+      contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom + spacing['2xl'] }]}
+    >
+      <View style={styles.header}>
+        <Pressable onPress={() => router.back()} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Back">
+          <Icon name="back" />
+        </Pressable>
+        <Text accessibilityRole="header" style={[type.displaySm, styles.title]}>Habits</Text>
       </View>
 
-      <Text style={[type.displaySm, styles.title]}>Keep the promise.{`\n`}Adjust the rhythm.</Text>
-
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dateStrip}>
-        {dates.map((date) => {
-          const selected = selectedDate === date.key;
-          return (
-            <Pressable key={date.key} onPress={() => setSelectedDate(date.key)} style={[styles.dateChip, selected && styles.dateChipSelected]} accessibilityRole="button" accessibilityState={{ selected }}>
-              <Text style={[type.labelSm, selected ? styles.dateTextSelected : styles.muted]}>{date.day}</Text>
-              <Text style={[type.titleMd, selected ? styles.dateTextSelected : styles.title]}>{date.number}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      <View style={styles.metricRow}>
-        <Card style={styles.metricCard}><SectionLabel>Selected day</SectionLabel><Text style={[type.headlineLg, styles.title]}>{completed}/{habits.length}</Text><Text style={[type.bodySm, styles.muted]}>{skipped ? `${skipped} left clear` : 'The shape of this day'}</Text></Card>
-        <Card style={styles.metricCard}><SectionLabel>This week</SectionLabel><Text style={[type.headlineLg, styles.title]}>{Math.round((weeklyDone / weeklyPossible) * 100)}%</Text><Text style={[type.bodySm, styles.muted]}>Consistency, not a brittle streak</Text></Card>
+      <View style={styles.calendar}>
+        <View style={styles.weekHeader}>
+          <Pressable onPress={() => changeWeek(-1)} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Previous week">
+            <Icon name="back" size={spacing.md} />
+          </Pressable>
+          <Text style={[type.titleMd, styles.title, styles.weekLabel]}>{shortDate.format(dates[0])} – {shortDate.format(dates[6])}</Text>
+          <Pressable
+            onPress={() => changeWeek(1)}
+            disabled={currentWeek}
+            style={[styles.iconButton, currentWeek && styles.disabled]}
+            accessibilityRole="button"
+            accessibilityLabel="Next week"
+            accessibilityState={{ disabled: currentWeek }}
+          >
+            <View style={styles.rightArrow}><Icon name="back" size={spacing.md} /></View>
+          </Pressable>
+        </View>
+        <View style={styles.dateStrip}>
+          {dates.map((date) => {
+            const key = localDateKey(date);
+            const selected = selectedDate === key;
+            const future = key > today;
+            return (
+              <Pressable
+                key={key}
+                onPress={() => selectDate(key)}
+                disabled={future}
+                style={[styles.dateChip, selected && styles.dateChipSelected, future && styles.disabled]}
+                accessibilityRole="button"
+                accessibilityLabel={key === today ? `Today, ${fullDate.format(date)}` : fullDate.format(date)}
+                accessibilityState={{ selected, disabled: future }}
+              >
+                <Text numberOfLines={1} style={[type.bodySm, selected ? styles.onPrimary : styles.muted]}>{weekday.format(date)}</Text>
+                <Text style={[type.titleMd, selected ? styles.onPrimary : styles.title]}>{date.getDate()}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
-      <View style={styles.sectionHeading}><SectionLabel>For this day</SectionLabel><Text style={[type.headlineMd, styles.sectionTitle]}>Your commitments</Text></View>
-      <Card>
-        {habits.length ? habits.map((habit) => {
-          const isDone = habit.completedOn.includes(selectedDate);
-          const isSkipped = (habit.skippedOn ?? habit.pausedOn)?.includes(selectedDate) ?? false;
-          return (
-            <View key={habit.id} style={styles.habitRow}>
-              <Pressable onPress={() => toggleCompletion(habit.id, selectedDate)} disabled={isSkipped} style={[styles.check, isDone && styles.checkDone, isSkipped && styles.checkSkipped]} accessibilityRole="checkbox" accessibilityState={{ checked: isDone, disabled: isSkipped }} accessibilityLabel={`Mark ${habit.name} ${isDone ? 'open' : 'complete'}`}>
-                <Icon name={isDone ? 'check' : getHabitIconName(habit.name)} size={16} color={isDone ? palette.onPrimary : palette.onSurfaceVariant} />
-              </Pressable>
-              <Pressable onPress={() => router.push(`/habits/${habit.id}`)} style={styles.habitBody} accessibilityRole="button">
-                <Text style={[type.titleMd, styles.title, isDone && styles.doneText]}>{habit.name}</Text>
-                <Text style={[type.bodySm, styles.muted]}>{isSkipped ? 'Left clear for this day' : `${sentenceCase(habit.schedule?.timeWindow ?? 'anytime')} · ${habit.schedule?.weeklyTarget ?? 5} times weekly`}</Text>
-              </Pressable>
-              <Pressable onPress={() => toggleSkip(habit.id, selectedDate)} style={styles.skipButton} accessibilityRole="button" accessibilityLabel={`${isSkipped ? 'Restore' : 'Skip'} ${habit.name} for this day`}>
-                <Text style={[type.labelSm, { color: isSkipped ? palette.tertiaryDim : palette.onSurfaceVariant }]}>{isSkipped ? 'Restore' : 'Skip day'}</Text>
-              </Pressable>
-            </View>
-          );
-        }) : <Text style={[type.bodyMd, styles.muted]}>This day is clear. Add something only if it belongs here.</Text>}
-      </Card>
+      <View style={styles.dayHeading}>
+        <Text style={[type.bodyMd, styles.muted]}>{selectedDate === today ? 'Today' : `${weekday.format(selectedDay)}, ${shortDate.format(selectedDay)}`}</Text>
+        <Text accessibilityLiveRegion="polite" style={[type.headlineLg, styles.title]}>
+          {completed} of {total} {total === 1 ? 'habit' : 'habits'} done
+        </Text>
+      </View>
+
+      {entries.length ? (
+        <View style={styles.list}>
+          {entries.map(({ habit, done, skipped }) => (
+              <Card key={habit.id} style={styles.habitRow} padding="sm">
+                <Pressable
+                  onPress={() => toggleCompletion(habit.id, selectedDate)}
+                  disabled={skipped}
+                  style={[styles.check, done && styles.checkDone, skipped && styles.disabled]}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: done, disabled: skipped }}
+                  accessibilityLabel={`Mark ${habit.name} ${done ? 'incomplete' : 'done'}`}
+                >
+                  <Icon name={done ? 'check' : getHabitIconName(habit.name)} size={spacing.md} color={done ? palette.onPrimary : palette.primary} />
+                </Pressable>
+                <Pressable onPress={() => router.push(`/habits/${habit.id}`)} style={styles.habitBody} accessibilityRole="button">
+                  <Text style={[type.titleMd, done ? styles.muted : styles.title]}>{habit.name}</Text>
+                  {skipped ? <Text style={[type.bodySm, styles.muted]}>Skipped</Text> : null}
+                </Pressable>
+                <Pressable
+                  onPress={() => toggleSkip(habit.id, selectedDate)}
+                  style={styles.skipButton}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${skipped ? 'Restore' : 'Skip'} ${habit.name} for this day`}
+                >
+                  <Text style={[type.bodySm, skipped ? styles.accent : styles.muted]}>{skipped ? 'Restore' : 'Skip day'}</Text>
+                </Pressable>
+              </Card>
+          ))}
+        </View>
+      ) : <Text style={[type.bodyMd, styles.muted]}>No habits scheduled for this day.</Text>}
 
       <Pressable onPress={() => router.push('/habits/library')} style={styles.addButton} accessibilityRole="button">
-        <Icon name="plus" size={18} color={palette.onPrimary} /><Text style={[type.labelMd, styles.addText]}>Add commitment</Text>
+        <Icon name="plus" size={spacing.md} color={palette.onPrimary} />
+        <Text style={[type.titleMd, styles.onPrimary]}>Add habit</Text>
       </Pressable>
     </ScrollView>
   );
 }
 
-function recentDates(count: number) {
-  return Array.from({ length: count }, (_, index) => {
-    const value = new Date();
-    value.setDate(value.getDate() - (count - 1 - index));
-    return { key: localDateKey(value), day: value.toLocaleDateString(undefined, { weekday: 'short' }), number: value.getDate() };
-  });
-}
-
-function sentenceCase(value: string) { return value.charAt(0).toUpperCase() + value.slice(1); }
-
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: palette.surface }, content: { paddingHorizontal: spacing.md, gap: spacing.md },
-  topbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, topbarTitle: { alignItems: 'center' },
+  root: { flex: 1, backgroundColor: palette.surface },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: spacing.md, gap: spacing.md },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   iconButton: { width: 44, height: 44, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surfaceContainerHigh },
-  title: { color: palette.onSurface }, muted: { color: palette.onSurfaceVariant },
-  dateStrip: { gap: spacing.sm }, dateChip: { width: 58, minHeight: 64, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surfaceContainer, gap: 2 }, dateChipSelected: { backgroundColor: palette.primary }, dateTextSelected: { color: palette.onPrimary },
-  metricRow: { flexDirection: 'row', gap: spacing.sm }, metricCard: { flex: 1, gap: spacing.xs },
-  sectionHeading: { marginTop: spacing.sm, gap: spacing.xs }, sectionTitle: { color: palette.onSurface },
-  habitRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  check: { width: 36, height: 36, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surfaceContainerHighest }, checkDone: { backgroundColor: palette.tertiaryDim }, checkSkipped: { opacity: 0.45 },
-  habitBody: { flex: 1, paddingVertical: spacing.sm }, doneText: { textDecorationLine: 'line-through', color: palette.onSurfaceVariant },
-  skipButton: { minWidth: 68, minHeight: 44, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm, backgroundColor: palette.surfaceContainerHigh },
-  addButton: { minHeight: 48, borderRadius: radii.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, backgroundColor: palette.primary }, addText: { color: palette.onPrimary },
+  title: { color: palette.onSurface },
+  muted: { color: palette.onSurfaceVariant },
+  accent: { color: palette.primary },
+  onPrimary: { color: palette.onPrimary },
+  rightArrow: { transform: [{ rotate: '180deg' }] },
+  disabled: { opacity: 0.42 },
+  calendar: { gap: spacing.sm },
+  weekHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  weekLabel: { flex: 1, textAlign: 'center' },
+  dateStrip: { flexDirection: 'row', gap: spacing.xs },
+  dateChip: { flex: 1, minHeight: spacing['3xl'], borderRadius: radii.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surfaceContainer },
+  dateChipSelected: { backgroundColor: palette.primary },
+  dayHeading: { gap: spacing.xs, marginTop: spacing.sm },
+  list: { gap: spacing.sm },
+  habitRow: { minHeight: spacing['3xl'], flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  check: { width: 44, height: 44, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surfaceContainerHighest },
+  checkDone: { backgroundColor: palette.primary },
+  habitBody: { flex: 1, minHeight: 44, justifyContent: 'center', gap: spacing.xs },
+  skipButton: { minHeight: 44, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm, backgroundColor: palette.surfaceContainerHigh },
+  addButton: { minHeight: spacing['2xl'], borderRadius: radii.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, backgroundColor: palette.primary },
 });

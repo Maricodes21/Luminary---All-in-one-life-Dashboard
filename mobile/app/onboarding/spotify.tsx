@@ -1,7 +1,7 @@
 /**
  * Screen 4 of 10 — Spotify connect.
  * Explains what data we use, offers PKCE connect, and allows skipping.
- * "Not quite right" is the brand-mandated reject CTA (TONE.md).
+ * Spotify is an optional listening recap, not a mood signal.
  */
 
 import { useEffect, useCallback } from 'react';
@@ -47,10 +47,10 @@ export default function SpotifyScreen() {
 
       <View style={styles.content}>
         <Text style={[t.headlineLg, styles.headline]}>
-          Your music knows{'\n'}something.
+          Your listening,{'\n'}in context.
         </Text>
         <Text style={[t.bodyMd, styles.sub]}>
-          We read your listening history to estimate tonight's mood. Valence and energy, translated into feeling. You always confirm what we find.
+          Connect Spotify for a factual recap of what you played. Your music does not determine your mood.
         </Text>
         <Text style={[t.bodyMd, styles.sub]}>
           We never store your listening history beyond the nightly snapshot.
@@ -92,7 +92,7 @@ export default function SpotifyScreen() {
           style={({ pressed }) => [styles.skipBtn, pressed && { opacity: 0.7 }]}
         >
           <Text style={[t.bodyMd, { color: palette.onSurfaceVariant }]}>
-            Not quite right
+            Skip for now
           </Text>
         </Pressable>
       </View>

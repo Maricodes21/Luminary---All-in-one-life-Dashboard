@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Linking,
+  Alert,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -15,7 +16,6 @@ import { palette, radii, spacing, type } from '@luminary/design-system';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
-import { QuickActionTile } from '@/components/ui/QuickActionTile';
 import { SectionLabel } from '@/components/ui/SectionLabel';
 import { ChoiceGroup } from '@/components/ui';
 import { ExerciseVisual } from '@/components/health/ExerciseVisual';
@@ -55,6 +55,13 @@ const focuses: { value: WorkoutFocus; label: string }[] = [
   { value: 'energy', label: 'More energy' },
   { value: 'momentum', label: 'Keep momentum' },
 ];
+const dayCategories: { value: WorkoutPlan['category']; label: string }[] = [
+  { value: 'calisthenics', label: 'Home' },
+  { value: 'gym', label: 'Gym' },
+  { value: 'cardio', label: 'Run' },
+  { value: 'cycling', label: 'Cycle' },
+  { value: 'yoga', label: 'Yoga' },
+];
 
 export default function HealthScreen() {
   const router = useRouter();
@@ -66,7 +73,8 @@ export default function HealthScreen() {
   const completeWorkout = useProductionStore((state) => state.completeWorkout);
   const adjustWorkoutDay = useProductionStore((state) => state.adjustWorkoutDay);
   const adjustWorkoutPlan = useProductionStore((state) => state.adjustWorkoutPlan);
-  const moveWorkoutDay = useProductionStore((state) => state.moveWorkoutDay);
+  const rescheduleWorkoutDay = useProductionStore((state) => state.rescheduleWorkoutDay);
+  const replaceWorkoutDay = useProductionStore((state) => state.replaceWorkoutDay);
   const recordDecision = useDecisionStore((state) => state.record);
   const startGuidedWorkout = useGuidedWorkoutStore((state) => state.startWorkout);
   const activeGuidedWorkout = useGuidedWorkoutStore((state) => state.active);
@@ -77,6 +85,7 @@ export default function HealthScreen() {
   );
 
   const [view, setView] = useState<HealthView>('today');
+  const [planLoading, setPlanLoading] = useState<'opening' | 'building' | null>(null);
   const [category, setCategory] = useState<WorkoutPlan['category']>('calisthenics');
   const [outsideMode, setOutsideMode] = useState<OutsideMode>('cardio');
   const [level, setLevel] = useState<WorkoutPlan['level']>('steady');
@@ -90,7 +99,6 @@ export default function HealthScreen() {
   const [adjustDuration, setAdjustDuration] = useState(25);
   const [adjustIntensity, setAdjustIntensity] = useState<DailyWorkoutAdjustment['intensity']>('lighter');
   const [selectedSessionIndex, setSelectedSessionIndex] = useState(0);
-  const [healthPermissionMessage, setHealthPermissionMessage] = useState<string | null>(null);
   const [replacements, setReplacements] = useState<Record<string, PlannedExerciseAlternative>>({});
 
   const previewSessions = useMemo(
@@ -171,17 +179,52 @@ export default function HealthScreen() {
     setView('setup');
   };
 
+  const openPlan = () => {
+    if (planLoading) return;
+    setPlanLoading('opening');
+    requestAnimationFrame(() => setTimeout(() => {
+      setView('plan');
+      setPlanLoading(null);
+    }, 0));
+  };
+
   const buildPlan = () => {
-    createWorkoutPlan({
-      category,
-      level,
-      durationMinutes,
-      scheduledWeekdays: selectedWeekdays,
-      weeklyFocus,
-    });
-    setReplacements({});
-    setSelectedSessionIndex(0);
-    setView('plan');
+    if (planLoading) return;
+    setPlanLoading('building');
+    requestAnimationFrame(() => setTimeout(() => {
+      try {
+        createWorkoutPlan({
+          category,
+          level,
+          durationMinutes,
+          scheduledWeekdays: selectedWeekdays,
+          weeklyFocus,
+        });
+        setReplacements({});
+        setSelectedSessionIndex(0);
+        setView('plan');
+      } catch {
+        Alert.alert('Could not build this week', 'Your settings are safe. Please try again.');
+      } finally {
+        setPlanLoading(null);
+      }
+    }, 0));
+  };
+
+  const changeWorkoutDay = (index: number, nextCategory: WorkoutPlan['category'], nextFocus: WorkoutFocus) => {
+    if (!latestPlan || !planSessions[index]) return;
+    const original = planSessions[index];
+    if ((original.category ?? planCategory) === nextCategory &&
+      (original.goalFocus ?? planFocus) === nextFocus) return;
+    const replacement = buildWorkoutPlan({
+      category: nextCategory,
+      level: planLevel,
+      durationMinutes: original.durationMinutes,
+      daysPerWeek: 2,
+      weeklyFocus: nextFocus,
+      seed: `${latestPlan.id}:${index}:${nextCategory}:${nextFocus}`,
+    })[0];
+    if (replacement) replaceWorkoutDay(latestPlan.id, index, replacement);
   };
 
   const openWorkout = (index: number) => {
@@ -235,23 +278,6 @@ export default function HealthScreen() {
     });
   };
 
-  const onRequestHealthPermissions = async () => {
-    if (Platform.OS === 'ios') {
-      setHealthPermissionMessage(
-        'Apple Health needs Luminary’s native test build. Expo Go cannot load the required HealthKit module.',
-      );
-      return;
-    }
-    setHealthPermissionMessage(
-      'Opening Android app settings. Native Health Connect permissions are not wired yet.',
-    );
-    await Linking.openSettings().catch(() => {
-      setHealthPermissionMessage(
-        'Could not open settings from the emulator. Check Android app permissions manually.',
-      );
-    });
-  };
-
   const onReplaceExercise = (session: WorkoutSession, exercise: PlannedExercise) => {
     const key = `${session.id}:${exercise.id}`;
     const original = withoutAlternatives(exercise);
@@ -272,7 +298,7 @@ export default function HealthScreen() {
   const onCompleteWorkout = (session: WorkoutSession) => {
     completeWorkout({
       title: session.title,
-      workoutType: planCategory,
+      workoutType: session.category ?? planCategory,
       durationMinutes: session.durationMinutes,
       notes: session.exercises
         .map((exercise) => replacements[`${session.id}:${exercise.id}`]?.name ?? exercise.name)
@@ -294,9 +320,9 @@ export default function HealthScreen() {
     startGuidedWorkout({
       planId: latestPlan?.id,
       session: resolvedSession,
-      category: planCategory,
+      category: session.category ?? planCategory,
     });
-    recordDecision({ domain: 'workouts', action: 'workout', outcome: 'accepted', reason: `${session.durationMinutes} minutes · ${focusLabel(planFocus)}`, localDate: todayKey });
+    recordDecision({ domain: 'workouts', action: 'workout', outcome: 'accepted', reason: `${session.durationMinutes} minutes · ${focusLabel(session.goalFocus ?? planFocus)}`, localDate: todayKey });
     setWorkoutOpen(false);
     router.push('/health/workout');
   };
@@ -327,9 +353,8 @@ export default function HealthScreen() {
             isLoading={isLoading}
             onOpenSettings={() => router.push('/settings')}
             onOpenWorkout={openWorkout}
-            onOpenPlan={() => setView('plan')}
+            onOpenPlan={openPlan}
             onOpenSetup={openSetup}
-            onBuildCustom={() => router.push({ pathname: '/health/library', params: { mode: 'build' } })}
             onOpenLibrary={() => router.push('/health/library')}
             onAdjustToday={openTodayAdjustment}
             onConnect={() => setConnectOpen(true)}
@@ -365,17 +390,24 @@ export default function HealthScreen() {
             onBack={() => setView('today')}
             onAdjust={openSetup}
             onOpenWorkout={openWorkout}
-            onMoveLater={(fromIndex, toIndex) => latestPlan && moveWorkoutDay(latestPlan.id, fromIndex, toIndex)}
+            onMoveDay={(fromWeekday, toWeekday) => latestPlan && rescheduleWorkoutDay(latestPlan.id, fromWeekday, toWeekday)}
+            onChangeDay={changeWorkoutDay}
             onKeep={() => setView('today')}
           />
         )}
       </ScrollView>
 
+      {planLoading ? (
+        <View style={styles.planLoadingOverlay} accessibilityRole="progressbar" accessibilityLabel={planLoading === 'building' ? 'Building your week' : 'Opening your plan'}>
+          <ActivityIndicator color={palette.primary} size="large" />
+          <Text style={[type.titleMd, styles.primaryText]}>{planLoading === 'building' ? 'Building your week' : 'Opening your plan'}</Text>
+        </View>
+      ) : null}
+
       <ActionSheet
         visible={adjustOpen}
         onClose={() => setAdjustOpen(false)}
-        eyebrow="Adjust today"
-        title="What changed?"
+        title="Adjust today’s workout"
       >
         <ChoiceGroup
           label="Reason"
@@ -406,15 +438,6 @@ export default function HealthScreen() {
           ]}
           onChange={setAdjustIntensity}
         />
-        <Card variant="recessed">
-          <SectionLabel>Today’s shape</SectionLabel>
-          <Text style={[type.titleLg, styles.primaryText, styles.copyTop]}>
-            {adjustDuration} minutes · {formatLabel(adjustIntensity)}
-          </Text>
-          <Text style={[type.bodySm, styles.secondaryText, styles.copyTop]}>
-            The workout focus, movement visuals, cues and exercise controls stay with the session.
-          </Text>
-        </Card>
         <PrimaryButton label="Apply to today" onPress={() => saveTodayAdjustment('day')} />
         <SecondaryButton label="Use for this plan" onPress={() => saveTodayAdjustment('plan')} />
       </ActionSheet>
@@ -422,30 +445,19 @@ export default function HealthScreen() {
       <ActionSheet
         visible={connectOpen}
         onClose={() => setConnectOpen(false)}
-        eyebrow="Permissioned data"
-        title="Connect Health services"
+        title="Device health data"
       >
-        <QuickActionTile
-          icon="health"
-          label={Platform.OS === 'ios' ? 'Apple Health' : 'Health Connect'}
-          detail="Steps, heart rate, sleep, and workouts"
-          accent={palette.tertiary}
-          onPress={onRequestHealthPermissions}
-        />
         <Text style={[type.bodyMd, styles.secondaryText]}>
-          Luminary requests only the signals it can explain. Your plan works without connected
-          health data, and access can be revoked at any time.
+          {Platform.OS === 'web'
+            ? 'Apple Health and Health Connect require native mobile apps.'
+            : `${Platform.OS === 'ios' ? 'Apple Health' : 'Health Connect'} sync is unavailable in this build.`}
         </Text>
-        {healthPermissionMessage ? (
-          <Text style={[type.bodySm, styles.accentText]}>{healthPermissionMessage}</Text>
-        ) : null}
-        <PrimaryButton label="Request permissions" onPress={onRequestHealthPermissions} />
       </ActionSheet>
 
       <ActionSheet
         visible={workoutOpen}
         onClose={() => setWorkoutOpen(false)}
-        eyebrow={`${shownSession.durationMinutes} minutes / ${categoryLabel(planCategory)}`}
+        eyebrow={`${shownSession.durationMinutes} minutes / ${categoryLabel(shownSession.category ?? planCategory)}`}
         title={shownSession.title}
       >
         <ExerciseVisual
@@ -457,7 +469,6 @@ export default function HealthScreen() {
           {warmupExercisesForSession(shownSession).map((warmup) => (
             <Card key={warmup.title} variant="recessed" padding="sm">
               <View style={styles.warmupRow}>
-                <ExerciseVisual visualId={warmup.visualId ?? 'home_pushup'} style={styles.warmupVisual} />
                 <View style={styles.generatedCopy}>
                   <Text style={[type.titleMd, styles.primaryText]}>{warmup.title}</Text>
                   <Text style={[type.bodySm, styles.secondaryText]}>{warmup.cue}</Text>
@@ -511,7 +522,6 @@ function TodayBrief({
   onOpenWorkout,
   onOpenPlan,
   onOpenSetup,
-  onBuildCustom,
   onOpenLibrary,
   onAdjustToday,
   onConnect,
@@ -539,19 +549,19 @@ function TodayBrief({
   onOpenWorkout: (index: number) => void;
   onOpenPlan: () => void;
   onOpenSetup: () => void;
-  onBuildCustom: () => void;
   onOpenLibrary: () => void;
   onAdjustToday: () => void;
   onConnect: () => void;
 }) {
   const todaySessionIndex = schedule.indexOf(new Date().getDay());
+  const wide = useWindowDimensions().width >= 768;
   return (
     <>
       <View style={styles.headerRow}>
         <View style={styles.headerCopy}>
           <SectionLabel>{formatLongDate(new Date())}</SectionLabel>
-          <Text style={[type.displaySm, styles.primaryText, styles.copyTop]}>
-            Health and movement
+          <Text accessibilityRole="header" style={[type.displaySm, styles.primaryText, styles.copyTop]}>
+            Health
           </Text>
         </View>
         <Pressable
@@ -586,21 +596,21 @@ function TodayBrief({
           style={styles.sectionTop}
           accessibilityRole="button"
         >
-          <Card variant="featured" padding="sm">
+          <Card variant="featured" padding="sm" style={wide && styles.heroWide}>
             <ExerciseVisual
               visualId={(todaySession ?? featuredSession).exercises[0]?.visualId ?? 'home_pushup'}
-              style={styles.heroImage}
+              style={[styles.heroImage, wide && styles.heroImageWide]}
             />
-            <View style={styles.heroContent}>
+            <View style={[styles.heroContent, wide && styles.heroContentWide]}>
               <SectionLabel>
-                {latestPlan ? `Today / ${durationMinutes} min` : 'Your first week'}
+                {latestPlan ? `${todaySession?.durationMinutes ?? durationMinutes} min today` : 'Workout plan'}
               </SectionLabel>
               <Text style={[type.headlineLg, styles.primaryText, styles.copyTop]}>
-                {latestPlan ? todaySession?.title : 'Build a week around you.'}
+                {latestPlan ? todaySession?.title : 'Plan your first week'}
               </Text>
               {!latestPlan ? (
                 <Text style={[type.bodyMd, styles.secondaryText, styles.copyTop]}>
-                  Choose your setting, available days, time, and the kind of support you need.
+                  Pick your days, time and workout setting.
                 </Text>
               ) : null}
               <View style={styles.heroAction}>
@@ -631,53 +641,28 @@ function TodayBrief({
       ) : null}
 
       <View style={styles.sectionTop}>
-        <SectionLabel>Shape your movement</SectionLabel>
-        <View style={styles.planChoiceRow}>
-          <Pressable onPress={onOpenSetup} style={styles.planChoice} accessibilityRole="button">
-            <Icon name="sparkles" size={20} color={palette.primary} />
-            <Text style={[type.titleMd, styles.primaryText]}>Generate a week</Text>
-            <Text style={[type.bodySm, styles.secondaryText]}>Luminary builds it from your goals, time, level, and equipment.</Text>
-          </Pressable>
-          <Pressable onPress={onBuildCustom} style={styles.planChoice} accessibilityRole="button">
-            <Icon name="plus" size={20} color={palette.primary} />
-            <Text style={[type.titleMd, styles.primaryText]}>Build your own week</Text>
-            <Text style={[type.bodySm, styles.secondaryText]}>Choose sessions from the movement library and place them into a week.</Text>
-          </Pressable>
-        </View>
         <Pressable onPress={onOpenLibrary} style={styles.libraryButton} accessibilityRole="button">
           <View><Text style={[type.titleMd, styles.primaryText]}>Browse movement library</Text><Text style={[type.bodySm, styles.secondaryText]}>Workouts · warm-ups and stretches · yoga</Text></View>
           <ForwardIcon color={palette.primary} />
         </Pressable>
       </View>
 
-      <View style={styles.metricSentence}>
-        <Text style={[type.displayMd, styles.primaryText]}>{sessions.length}</Text>
-        <Text style={[type.bodySm, styles.secondaryText]}>days planned</Text>
-        <View style={styles.metricMarker} />
-        <Text style={[type.displayMd, styles.primaryText]}>
-          {sessions.length * durationMinutes}
-        </Text>
-        <Text style={[type.bodySm, styles.secondaryText]}>minutes</Text>
-      </View>
-
-      <View style={styles.sectionTop}>
+      {latestPlan ? <View style={styles.sectionTop}>
         <View style={styles.sectionHeading}>
           <View>
-            <SectionLabel>This week</SectionLabel>
-            <Text style={[type.headlineMd, styles.primaryText, styles.copyTop]}>
-              Your training brief
-            </Text>
+            <Text accessibilityRole="header" style={[type.headlineMd, styles.primaryText]}>This week</Text>
+            <Text style={[type.bodySm, styles.secondaryText]}>{sessions.length} {sessions.length === 1 ? 'workout' : 'workouts'} planned</Text>
           </View>
           <View style={styles.briefActions}>
-            <TextButton label="See plan" onPress={onOpenPlan} />
-            <TextButton label={latestPlan ? 'Edit plan' : 'Create plan'} onPress={onOpenSetup} />
+            <TextButton label="Edit plan" onPress={onOpenPlan} />
           </View>
         </View>
         <View style={styles.briefDays}>
           {currentWeekDates().map((date) => {
             const index = schedule.indexOf(date.getDay());
-            const session = index >= 0 ? sessions[index] : undefined;
             const isToday = date.getDay() === new Date().getDay();
+            const session = isToday ? todaySession : index >= 0 ? sessions[index] : undefined;
+            const done = loggedWorkouts.some((item) => item.workoutDate === localDateKey(date) && item.title === session?.title);
             return session ? (
               <Pressable
                 key={`${date.toISOString()}-${session.id}`}
@@ -690,11 +675,12 @@ function TodayBrief({
                       <Text
                         style={[type.labelSm, isToday ? styles.accentText : styles.secondaryText]}
                       >
-                        {isToday ? 'Today' : shortWeekday(date)}
+                        {isToday ? 'Today' : shortWeekday(date)} · {date.getDate()}
                       </Text>
                       <Text style={[type.titleLg, styles.primaryText]}>{session.title}</Text>
                     </View>
-                    <ForwardIcon color={palette.primary} />
+                    <Text style={[type.bodySm, styles.secondaryText]}>{done ? 'Done' : `${session.durationMinutes} min`}</Text>
+                    {done ? <Icon name="check" color={palette.tertiary} /> : <ForwardIcon color={palette.primary} />}
                   </View>
                 </Card>
               </Pressable>
@@ -711,27 +697,26 @@ function TodayBrief({
             );
           })}
         </View>
-      </View>
+      </View> : null}
 
       <Card style={styles.sectionTop}>
         <View style={styles.sectionHeading}>
           <View>
-            <SectionLabel>Body context</SectionLabel>
             <Text style={[type.titleLg, styles.primaryText, styles.copyTop]}>
-              {latestMetric ? 'Health signals connected' : 'Useful, never required'}
+              Health data
             </Text>
           </View>
-          <TextButton label={latestMetric ? 'Manage' : 'Connect'} onPress={onConnect} />
+          <TextButton label="About sync" onPress={onConnect} />
         </View>
         <Text style={[type.bodySm, styles.secondaryText, styles.copyTop]}>
           {latestMetric
             ? `${formatNumber(latestMetric.steps)} steps / ${formatNumber(latestMetric.heart_rate_bpm)} bpm / ${formatSleep(latestMetric.sleep_minutes)} sleep`
-            : 'Add steps, heart rate, and sleep when you want a little more context. Your workout plan works without them.'}
+            : 'No device data to show.'}
         </Text>
       </Card>
 
       <View style={styles.sectionTop}>
-        <Text style={[type.headlineMd, styles.primaryText]}>Captured workouts</Text>
+        <Text style={[type.headlineMd, styles.primaryText]}>Workout history</Text>
         {isLoading ? (
           <ActivityIndicator color={palette.primary} style={styles.loading} />
         ) : loggedWorkouts.length ? (
@@ -754,7 +739,7 @@ function TodayBrief({
         ) : (
           <Card variant="recessed" style={styles.copyTop}>
             <Text style={[type.bodyMd, styles.secondaryText]}>
-              Completed sessions will collect here without interrupting the daily brief.
+              No workouts recorded yet.
             </Text>
           </Card>
         )}
@@ -811,7 +796,7 @@ function PlanSetup({
         complete it.
       </Text>
 
-      <SetupField number="01" title="What are you doing?">
+      <SetupField number="01" title="Where will you move?">
         <View style={styles.locationGrid}>
           <LocationChoice
             label="Home"
@@ -858,7 +843,7 @@ function PlanSetup({
         ) : null}
       </SetupField>
 
-      <SetupField number="02" title="How should it meet you?">
+      <SetupField number="02" title="What's your starting level?">
         <ChoiceGroup
           label="Starting point"
           value={level}
@@ -974,7 +959,8 @@ function GeneratedPlan({
   onBack,
   onAdjust,
   onOpenWorkout,
-  onMoveLater,
+  onMoveDay,
+  onChangeDay,
   onKeep,
 }: {
   sessions: WorkoutSession[];
@@ -986,17 +972,31 @@ function GeneratedPlan({
   onBack: () => void;
   onAdjust: () => void;
   onOpenWorkout: (index: number) => void;
-  onMoveLater: (fromIndex: number, toIndex: number) => void;
+  onMoveDay: (fromWeekday: number, toWeekday: number) => void;
+  onChangeDay: (index: number, category: WorkoutPlan['category'], focus: WorkoutFocus) => void;
   onKeep: () => void;
 }) {
   const dates = datesForSchedule(schedule);
+  const sessionCategories = [...new Set(sessions.map((session) => session.category ?? category))];
+  const currentWeek = currentWeekDates();
+  const moveDates = dates[0] && dates[0] > currentWeek[6]
+    ? currentWeek.map((date) => { const next = new Date(date); next.setDate(date.getDate() + 7); return next; })
+    : currentWeek;
   const [moveIndex, setMoveIndex] = useState<number | null>(null);
+  const [editIndex, setEditIndex] = useState<number | null>(null);
+  const [dayCategory, setDayCategory] = useState<WorkoutPlan['category']>(category);
+  const [dayFocus, setDayFocus] = useState<WorkoutFocus>(weeklyFocus);
+  const openDayEdit = (index: number) => {
+    setDayCategory(sessions[index]?.category ?? category);
+    setDayFocus(sessions[index]?.goalFocus ?? weeklyFocus);
+    setEditIndex(index);
+  };
   return (
     <>
       <FlowHeader eyebrow="Your training brief" title="Your week, built." onBack={onBack} />
       <View style={styles.planMeta}>
         {[
-          categoryLabel(category),
+          sessionCategories.length === 1 ? categoryLabel(sessionCategories[0]) : 'Mixed sessions',
           levelLabel(level),
           `${sessions.length} days`,
           `${durationMinutes} min`,
@@ -1015,7 +1015,7 @@ function GeneratedPlan({
               {planLeadTitle(weeklyFocus)}
             </Text>
           </View>
-          <TextButton label="Adjust setup" onPress={onAdjust} />
+          <TextButton label="Rebuild whole week" onPress={onAdjust} />
         </View>
         <Text style={[type.bodyMd, styles.secondaryText, styles.copyTop]}>
           {planLeadCopy(weeklyFocus, sessions)}
@@ -1044,16 +1044,17 @@ function GeneratedPlan({
                   <SectionLabel>{index === 0 ? 'Day 1' : `Day ${index + 1}`}</SectionLabel>
                   <Text style={[type.titleLg, styles.primaryText]}>{session.title}</Text>
                   <Text style={[type.bodySm, styles.secondaryText]}>
-                    {session.durationMinutes} min / {session.exercises.length} movements
+                    {categoryLabel(session.category ?? category)} · {focusLabel(session.goalFocus ?? weeklyFocus)} · {session.durationMinutes} min
                   </Text>
                 </View>
                 <ForwardIcon color={palette.primary} />
               </View>
               </Card>
             </Pressable>
-            <Pressable onPress={() => setMoveIndex(index)} style={styles.ellipsisButton} accessibilityRole="button" accessibilityLabel={`Move ${session.title} to another training day`}>
-              <Text style={[type.headlineMd, styles.accentText]}>•••</Text>
-            </Pressable>
+            <View style={styles.generatedActions}>
+              <TextButton label="Edit day" accessibilityLabel={`Edit ${shortWeekday(dates[index])} workout`} onPress={() => openDayEdit(index)} />
+              <TextButton label="Move" accessibilityLabel={`Move ${shortWeekday(dates[index])} workout`} onPress={() => setMoveIndex(index)} />
+            </View>
           </View>
         ))}
       </View>
@@ -1066,13 +1067,24 @@ function GeneratedPlan({
         </Text>
       </Card>
       <PrimaryButton label="Keep this plan" onPress={onKeep} />
-      <ActionSheet visible={moveIndex !== null} onClose={() => setMoveIndex(null)} eyebrow="Move workout" title="Choose another training day">
-        {dates.map((date, targetIndex) => (
-          <Pressable key={date.toISOString()} disabled={targetIndex === moveIndex} onPress={() => { if (moveIndex !== null) onMoveLater(moveIndex, targetIndex); setMoveIndex(null); }} style={[styles.moveDayOption, targetIndex === moveIndex && styles.disabledOption]} accessibilityRole="button">
+      <ActionSheet visible={editIndex !== null} onClose={() => setEditIndex(null)} eyebrow="Edit day" title={editIndex === null ? 'Choose this day' : `Change ${shortWeekday(dates[editIndex])}`}>
+        <ChoiceGroup label="Workout" value={dayCategory} options={dayCategories} onChange={setDayCategory} />
+        <ChoiceGroup label="Focus" value={dayFocus} options={focuses} onChange={setDayFocus} />
+        <Text style={[type.bodySm, styles.secondaryText]}>Only this day changes. The rest of your week stays as planned.</Text>
+        <PrimaryButton label="Save this day" onPress={() => { if (editIndex !== null) onChangeDay(editIndex, dayCategory, dayFocus); setEditIndex(null); }} />
+      </ActionSheet>
+      <ActionSheet visible={moveIndex !== null} onClose={() => setMoveIndex(null)} eyebrow="Move workout" title="Choose a day">
+        {moveDates.map((date) => {
+          const targetWeekday = date.getDay();
+          const currentDay = moveIndex !== null && schedule[moveIndex] === targetWeekday;
+          const occupiedIndex = schedule.indexOf(targetWeekday);
+          return (
+          <Pressable key={date.toISOString()} disabled={currentDay} onPress={() => { if (moveIndex !== null) onMoveDay(schedule[moveIndex], targetWeekday); setMoveIndex(null); }} style={[styles.moveDayOption, currentDay && styles.disabledOption]} accessibilityRole="button" accessibilityLabel={`${currentDay ? 'Current day' : occupiedIndex >= 0 ? 'Swap with' : 'Move to'} ${formatLongDate(date)}`}>
             <Text style={[type.titleMd, styles.primaryText]}>{formatLongDate(date)}</Text>
-            <Text style={[type.labelSm, styles.secondaryText]}>{targetIndex === moveIndex ? 'Current day' : 'Move here'}</Text>
+            <Text style={[type.labelSm, styles.secondaryText]}>{currentDay ? 'Current day' : occupiedIndex >= 0 ? `Swap with ${sessions[occupiedIndex]?.title}` : 'Move here · rest day'}</Text>
           </Pressable>
-        ))}
+          );
+        })}
       </ActionSheet>
     </>
   );
@@ -1215,16 +1227,19 @@ function TextButton({
   label,
   onPress,
   centered = false,
+  accessibilityLabel,
 }: {
   label: string;
   onPress: () => void;
   centered?: boolean;
+  accessibilityLabel?: string;
 }) {
   return (
     <Pressable
       onPress={onPress}
       style={[styles.textButton, centered && styles.centeredButton]}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
     >
       <Text style={[type.labelMd, styles.accentText]}>{label}</Text>
     </Pressable>
@@ -1444,7 +1459,7 @@ function shortWeekday(date?: Date) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.surface },
-  content: { paddingHorizontal: spacing.md, paddingBottom: spacing['3xl'] + spacing['3xl'] },
+  content: { width: '100%', maxWidth: 960, alignSelf: 'center', paddingHorizontal: spacing.md, paddingBottom: spacing['2xl'] },
   primaryText: { color: palette.onSurface },
   secondaryText: { color: palette.onSurfaceVariant },
   accentText: { color: palette.primary },
@@ -1493,10 +1508,14 @@ const styles = StyleSheet.create({
   heroImage: {
     width: '100%',
     aspectRatio: 1.7,
+    maxHeight: 240,
     borderRadius: radii.lg,
     backgroundColor: palette.surfaceContainerHighest,
   },
   heroContent: { padding: spacing.md },
+  heroWide: { flexDirection: 'row', alignItems: 'center' },
+  heroImageWide: { width: '45%' },
+  heroContentWide: { flex: 1 },
   heroAction: {
     minHeight: spacing['2xl'],
     marginTop: spacing.md,
@@ -1584,12 +1603,12 @@ const styles = StyleSheet.create({
   exerciseList: { gap: spacing.sm },
   warmupSection: { gap: spacing.sm },
   warmupRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  warmupVisual: { width: 72, height: 72, borderRadius: radii.md },
-  planChoiceRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
-  planChoice: { flex: 1, minHeight: 150, gap: spacing.sm, padding: spacing.md, borderRadius: radii.lg, backgroundColor: palette.surfaceContainerLow },
+  planChoice: { minHeight: spacing['2xl'] + spacing.md, marginTop: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, borderRadius: radii.lg, backgroundColor: palette.surfaceContainerLow },
+  planChoiceTitle: { flex: 1 },
+  planLoadingOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 10, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center', gap: spacing.md },
   libraryButton: { minHeight: 68, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radii.md, backgroundColor: palette.surfaceContainerHigh },
   warmupNumber: { width: spacing['2xl'], height: spacing['2xl'], borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.primaryContainer },
-  ellipsisButton: { minHeight: spacing['2xl'], alignItems: 'center', justifyContent: 'center' },
+  generatedActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.md },
   moveDayOption: { minHeight: 60, justifyContent: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, borderRadius: radii.md, backgroundColor: palette.surfaceContainerLow },
   disabledOption: { opacity: 0.45 },
   exerciseRow: {

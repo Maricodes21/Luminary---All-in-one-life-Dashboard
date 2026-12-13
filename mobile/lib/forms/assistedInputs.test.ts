@@ -56,7 +56,7 @@ test('shared assisted controls preserve their source contracts', () => {
   assert.match(multiChoiceField, /horizontal/);
   assert.match(multiChoiceField, /height:\s*44/);
   assert.match(autocompleteField, /ScrollView/);
-  assert.match(autocompleteField, /height:\s*120/);
+  assert.match(autocompleteField, /maxHeight:\s*120/);
 
   for (const source of [dateField, choiceGroup, multiChoiceField, selectField, numberField, autocompleteField]) {
     assert.match(source, /accessibility(?:Label|Role)/);
@@ -154,12 +154,15 @@ test('meals use assisted profile and serving controls while leaving meal details
   for (const source of [manual, submitFood]) {
     assert.match(source, /import\s+\{[^}]*NumberField[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
     assert.match(source, /import\s+\{[^}]*SelectField[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
-    assert.match(source, /<NumberField[\s\S]*?label="Quantity"[\s\S]*?step=\{0\.25\}/);
+    const portionLabel = source === manual ? 'Portion' : 'Quantity';
+    assert.match(source, new RegExp(`<NumberField[\\s\\S]*?label="${portionLabel}"[\\s\\S]*?step=\\{0\\.25\\}`));
     assert.match(source, /<SelectField[\s\S]*?label="Unit"[\s\S]*?options=\{servingUnits\}[\s\S]*?allowCustom/);
     const servingUnitMatch = source.match(/const servingUnits = \[([^\]]+)\];/);
     assert.ok(servingUnitMatch, 'serving unit options should be declared');
     const servingUnitValues = [...servingUnitMatch[1].matchAll(/['"]([^'"]+)['"]/g)].map(([, value]) => value);
-    assert.deepEqual(servingUnitValues, expectedServingUnits);
+    assert.deepEqual(servingUnitValues, source === manual
+      ? ['serving', 'meal', ...expectedServingUnits.slice(1)]
+      : expectedServingUnits);
   }
 
   assert.match(manual, /<Field\s+label="Food or meal name"/);

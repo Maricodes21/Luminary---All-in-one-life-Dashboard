@@ -45,6 +45,18 @@ export const LISTENING_TAGS = [
 
 export type ListeningTag = (typeof LISTENING_TAGS)[number];
 
+export const listeningTagLabels: Record<ListeningTag, string> = {
+  thoughtful: 'reflective',
+  romantic: 'romantic',
+  mellow: 'soft',
+  energized: 'high-energy',
+  focused: 'focused',
+  playful: 'playful',
+  nostalgic: 'nostalgic',
+  restless: 'restless',
+  mixed: 'mixed',
+};
+
 export type SpotifyRecap = {
   date: string;
   trackCount: number;
@@ -64,6 +76,14 @@ export type SpotifyRecap = {
   moodPhrase: string;
   averageFeatures: { valence: number; energy: number; tempo: number };
 };
+
+export function getSpotifyListeningDescription(
+  recap: Pick<SpotifyRecap, 'listeningTag' | 'soundtrackDescription'>,
+  correctedTag?: ListeningTag | null,
+): string {
+  if (!correctedTag && recap.soundtrackDescription) return recap.soundtrackDescription;
+  return `Your soundtrack leaned ${listeningTagLabels[correctedTag ?? recap.listeningTag]} today.`;
+}
 
 export type SpotifyArtistDetails = {
   id: string;
@@ -193,14 +213,13 @@ function describeSoundtrack(plays: SpotifyPlay[], genres: string[], tracks: Spot
   add('nostalgic', /\b(classic|old school|old-school|throwback|90s|80s|70s)\b/g, 1.8);
   const leadingRepeat = tracks[0]?.playCount ?? 1;
   if (leadingRepeat >= 4) scores.focused = (scores.focused ?? 0) + 1.5;
-  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]) as Array<[ListeningTag, number]>;
+  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]) as [ListeningTag, number][];
   const first = ranked[0];
   const second = ranked[1];
   const confidence = Math.min(0.92, (first?.[1] ?? 0) / 6 + Math.min(0.25, (genres.length + plays.length) / 40));
   if (!first || confidence < 0.42) return { tag: undefined, description: 'Your soundtrack moved across a few different sounds.', confidence };
-  const labels: Record<ListeningTag, string> = { thoughtful: 'reflective', romantic: 'romantic', mellow: 'soft', energized: 'high-energy', focused: 'focused', playful: 'playful', nostalgic: 'nostalgic', restless: 'restless', mixed: 'mixed' };
-  const blend = second && second[1] >= first[1] * 0.7 ? ` and ${labels[second[0]]}` : '';
-  return { tag: first[0], description: `Your soundtrack leaned ${labels[first[0]]}${blend} today.`, confidence };
+  const blend = second && second[1] >= first[1] * 0.7 ? ` and ${listeningTagLabels[second[0]]}` : '';
+  return { tag: first[0], description: `Your soundtrack leaned ${listeningTagLabels[first[0]]}${blend} today.`, confidence };
 }
 
 export function isSpotifyRecapEligible(recap: SpotifyRecap | null | undefined): recap is SpotifyRecap {
@@ -241,7 +260,7 @@ function buildMoodPhrase(plays: SpotifyPlay[], artists: SpotifyArtistSummary[]):
 
 function inferListeningTag(plays: SpotifyPlay[], tracks: SpotifyTrackSummary[]): ListeningTag {
   const words = `${plays.map((play) => `${play.name} ${play.artist.name}`).join(' ')}`.toLowerCase();
-  const semantic: Array<[ListeningTag, RegExp]> = [
+  const semantic: [ListeningTag, RegExp][] = [
     ['romantic', /\b(love|lover|kiss|heart|darling|romance|baby)\b/],
     ['nostalgic', /\b(remember|memory|memories|again|yesterday|old|home)\b/],
     ['playful', /\b(dance|party|fun|smile|sunshine|groove)\b/],

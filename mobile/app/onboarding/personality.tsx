@@ -4,7 +4,7 @@
  */
 
 import { useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, spacing, radii, type as t } from '@luminary/design-system';
@@ -50,13 +50,13 @@ export default function PersonalityScreen() {
     <View style={[styles.root, { paddingBottom: insets.bottom + spacing.xl }]}>
       <OnboardingProgress step="personality" />
 
-      <View style={styles.content}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <Text style={[t.headlineLg, styles.headline]}>How do you want to be spoken to?</Text>
         <Text style={[t.bodyMd, styles.sub]}>
           You can change this any time in settings.
         </Text>
 
-        <View style={styles.options}>
+        <View style={styles.options} accessibilityRole="radiogroup">
           {OPTIONS.map((opt) => {
             const active = selected === opt.value;
             return (
@@ -64,6 +64,7 @@ export default function PersonalityScreen() {
                 key={opt.value}
                 onPress={() => setSelected(opt.value)}
                 accessibilityRole="radio"
+                aria-checked={active}
                 accessibilityState={{ checked: active }}
                 accessibilityLabel={opt.label}
                 style={[styles.optionCard, active && styles.optionCardActive]}
@@ -85,7 +86,7 @@ export default function PersonalityScreen() {
             );
           })}
         </View>
-      </View>
+      </ScrollView>
 
       <View style={styles.actions}>
         <Pressable
@@ -103,10 +104,11 @@ export default function PersonalityScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.surface },
+  scroll: { flex: 1, minHeight: 0 },
   content: {
-    flex: 1,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.xl,
+    paddingBottom: spacing.md,
     gap: spacing.lg,
   },
   headline: { color: palette.onSurface },
@@ -120,7 +122,7 @@ const styles = StyleSheet.create({
   optionCardActive: {
     backgroundColor: palette.primaryContainer,
   },
-  actions: { paddingHorizontal: spacing.lg },
+  actions: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
   primaryBtn: {
     backgroundColor: palette.primary,
     borderRadius: radii.xl,

@@ -27,7 +27,7 @@ export default function WorkoutScreen() {
   function advance() {
     if (!selected) return;
     setWorkoutPreference(selected);
-    router.push('/onboarding/goals');
+    router.push(useOnboardingStore.getState().goals?.length ? '/onboarding/ready' : '/onboarding/goals');
   }
 
   return (
@@ -69,7 +69,7 @@ export default function WorkoutScreen() {
           onPress={advance}
           disabled={!selected}
           accessibilityRole="button"
-          accessibilityLabel="Continue to goals"
+          accessibilityLabel="Continue"
           style={({ pressed }) => [
             styles.primaryBtn,
             !selected && { opacity: 0.4 },

@@ -18,6 +18,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, spacing, radii, type as t } from '@luminary/design-system';
 import { useOnboardingStore } from '@/stores/useOnboardingStore';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useGrowthStore } from '@/stores/useGrowthStore';
+import { useProductionStore } from '@/stores/useProductionStore';
 import { saveCachedOnboardingStatus } from '@/lib/authProfileCache';
 import { OnboardingProgress } from './_layout';
 
@@ -49,11 +51,13 @@ export default function ReadyScreen() {
     setError(null);
     try {
       await store.commitOnboarding();
+      useGrowthStore.getState().seed(store.goals ?? []);
+      useProductionStore.getState().loadStarterHabits(store.habitNames ?? []);
       setOnboardingComplete(true);
       setDisplayName(store.displayName ?? null);
       const userId = useAuthStore.getState().user?.id;
       if (userId) await saveCachedOnboardingStatus(userId, 'complete');
-      router.replace('/ritual');
+      router.replace('/(tabs)');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Something went wrong. Try again.';
       setError(msg);
@@ -74,7 +78,7 @@ export default function ReadyScreen() {
           You're{'\n'}all set.
         </Text>
         <Text style={[t.bodyLg, styles.sub]}>
-          Your first evening is one tap away.
+          Your goals are ready. Pick a first action on Today.
         </Text>
 
         {goals.length > 0 && (
@@ -99,7 +103,7 @@ export default function ReadyScreen() {
 
         {store.spotifyConnected && (
           <View style={styles.summaryBlock}>
-            <Text style={[t.labelMd, styles.summaryLabel]}>mood signal</Text>
+            <Text style={[t.labelMd, styles.summaryLabel]}>listening recap</Text>
             <Text style={[t.bodyMd, { color: palette.onSurface }]}>
               Spotify connected
             </Text>
@@ -167,18 +171,22 @@ export default function ReadyScreen() {
       </ScrollView>
 
       <View style={styles.actions}>
+        <Pressable accessibilityRole="button" style={{ minHeight: spacing['2xl'], justifyContent: 'center', alignItems: 'center' }}
+          onPress={() => router.push('/onboarding/spotify')}>
+          <Text style={[t.bodyMd, { color: palette.primary }]}>Optional music and health setup</Text>
+        </Pressable>
         <Pressable
           onPress={start}
           disabled={loading}
           accessibilityRole="button"
-          accessibilityLabel="Start your first evening"
+          accessibilityLabel="Go to Today"
           style={({ pressed }) => [styles.primaryBtn, loading && { opacity: 0.7 }, pressed && { opacity: 0.85 }]}
         >
           {loading ? (
             <ActivityIndicator color={palette.onPrimary} />
           ) : (
             <Text style={[t.titleMd, { color: palette.onPrimary }]}>
-              Start your first evening
+              Go to Today
             </Text>
           )}
         </Pressable>

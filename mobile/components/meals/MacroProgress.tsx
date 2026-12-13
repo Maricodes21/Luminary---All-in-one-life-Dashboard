@@ -1,15 +1,16 @@
 import { useEffect, useRef } from 'react';
 import { AccessibilityInfo, Animated, StyleSheet, Text, View } from 'react-native';
-import { palette, radii, type } from '@luminary/design-system';
+import { palette, radii, spacing, type } from '@luminary/design-system';
 
 type MacroProgressProps = {
   label: string;
   value: number;
   target: number | null;
   color: string;
+  unit?: string;
 };
 
-export function MacroProgress({ label, value, target, color }: MacroProgressProps) {
+export function MacroProgress({ label, value, target, color, unit = 'g' }: MacroProgressProps) {
   const animatedValue = useRef(new Animated.Value(0)).current;
   const progress = target && target > 0 ? Math.min(1, value / target) : 0;
 
@@ -39,28 +40,34 @@ export function MacroProgress({ label, value, target, color }: MacroProgressProp
     extrapolate: 'clamp',
   });
 
+  const amount = Math.round(value);
+  const maximum = target == null ? null : Math.round(target);
+  const amountLabel = maximum == null ? `${amount} ${unit}` : `${amount} of ${maximum} ${unit}`;
+
   return (
     <View
       style={styles.root}
       accessible
-      accessibilityRole="progressbar"
+      accessibilityRole={maximum == null ? undefined : 'progressbar'}
       accessibilityLabel={label}
-      accessibilityValue={{ min: 0, max: target ?? 0, now: Math.round(value) }}
+      accessibilityValue={maximum == null ? { text: amountLabel } : { min: 0, max: maximum, now: Math.min(maximum, amount), text: amountLabel }}
     >
       <View style={styles.copy}>
         <Text style={[type.labelSm, styles.label]}>{label}</Text>
-        <Text style={[type.labelSm, styles.value]}>{Math.round(value)}{target == null ? 'g' : ` / ${target}g`}</Text>
+        <Text style={[type.labelSm, styles.value]}>{amountLabel}</Text>
       </View>
-      <View style={styles.track}>
-        <Animated.View style={[styles.fill, { backgroundColor: color, width }]} />
-      </View>
+      {maximum != null ? (
+        <View style={styles.track}>
+          <Animated.View style={[styles.fill, { backgroundColor: color, width }]} />
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { gap: 5 },
-  copy: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  root: { gap: spacing.xs },
+  copy: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: spacing.sm },
   label: { color: palette.onSurfaceVariant },
   value: { color: palette.onSurface },
   track: { height: 6, overflow: 'hidden', borderRadius: radii.pill, backgroundColor: palette.surfaceContainerHighest },

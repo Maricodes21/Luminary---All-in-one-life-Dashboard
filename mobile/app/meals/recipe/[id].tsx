@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 
@@ -13,8 +14,7 @@ import { makeUuid } from '@/lib/meals/state';
 import { recipeImageUri } from '@/lib/meals/recipeImages';
 import { getRecipeVisualSource } from '@/lib/meals/recipeVisuals';
 import { scaleComponentNutrition } from '@/lib/meals/componentNutrition';
-import type { CatalogRecipe } from '@/lib/meals/catalog';
-import type { Recipe } from '@/lib/meals/types';
+import { recipeTotalMinutes } from '@/lib/meals/planPresentation';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
 export default function RecipeDetailScreen() {
@@ -69,11 +69,15 @@ export default function RecipeDetailScreen() {
     router.replace('/(tabs)/meals');
   };
 
+  const minutes = recipeTotalMinutes(recipe);
+  const servings = plannedEntry?.servingQuantity ?? recipe.servings;
+  const servingLabel = `${servings} ${plannedEntry ? 'planned ' : ''}${servings === 1 ? 'serving' : 'servings'}`;
+
   return (
-    <MealScreen title={recipe.name} subtitle={plannedEntry ? `${recipeDuration(recipe)} min / ${plannedEntry.servingQuantity} planned ${plannedEntry.servingQuantity === 1 ? 'serving' : 'servings'}` : `${recipeDuration(recipe)} min / ${recipe.servings} ${recipe.servings === 1 ? 'serving' : 'servings'}`}>
-      <View style={styles.hero}>
+    <MealScreen title={recipe.name} subtitle={minutes ? `${minutes} min total · ${servingLabel}` : servingLabel}>
+      <View style={[styles.hero, localImageSource != null ? styles.squareHero : undefined]}>
         {(localImageSource || displayImageUri) && !imageFailed
-          ? <Image source={localImageSource ?? { uri: displayImageUri! }} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setImageFailed(true)} accessibilityLabel={recipe.name} />
+          ? <Image source={localImageSource ?? { uri: displayImageUri! }} style={StyleSheet.absoluteFill} contentFit={localImageSource ? 'cover' : 'contain'} cachePolicy="memory-disk" onError={() => setImageFailed(true)} accessible accessibilityLabel={recipe.name} />
           : <Icon name="meals" size={34} color={palette.onSurfaceVariant} />}
       </View>
       {imageMatch?.sourceUrl && imageMatch.creator ? (
@@ -109,12 +113,12 @@ function Stat({ label, value }: { label: string; value: string }) { return <View
 function formatValue(value: number | null, unit = '') {
   return value == null ? '—' : `${Math.round(value * 10) / 10}${unit}`;
 }
-function recipeDuration(recipe: Recipe | CatalogRecipe) { return (recipe.prepMinutes ?? 0) + (recipe.cookMinutes ?? recipe.steps.reduce((sum, step) => sum + (step.durationMinutes ?? 0), 0)); }
 function currentTimezone() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } }
 
 const styles = StyleSheet.create({
   missing: { minHeight: 380, alignItems: 'center', justifyContent: 'center', gap: spacing.md, paddingHorizontal: spacing.lg },
-  hero: { width: '100%', aspectRatio: 16 / 9, borderRadius: radii.lg, overflow: 'hidden', backgroundColor: palette.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' },
+  hero: { width: '100%', maxWidth: 480, aspectRatio: 4 / 3, alignSelf: 'center', borderRadius: radii.lg, overflow: 'hidden', backgroundColor: palette.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' },
+  squareHero: { aspectRatio: 1 },
   attribution: { color: palette.onSurfaceVariant, alignSelf: 'flex-end' },
   summary: { gap: spacing.md, backgroundColor: palette.surfaceContainer, borderRadius: radii.sm, padding: spacing.md },
   stats: { flexDirection: 'row', gap: spacing.xs },

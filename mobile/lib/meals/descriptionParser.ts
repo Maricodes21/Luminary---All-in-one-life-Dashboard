@@ -44,6 +44,8 @@ export function previewMealDescription(description: string): MealDescriptionDraf
   const exclusions: string[] = [];
   const items: ParsedMealPart[] = [];
   const clauses = description
+    .replace(/^\s*(?:(?:for (?:breakfast|lunch|dinner|a snack)[,:]?\s*)?(?:i (?:ate|had)|i've (?:eaten|had)|we (?:ate|had))\s+)/i, '')
+    .replace(/\s+for (?:breakfast|lunch|dinner|a snack)\s*[.!]?\s*$/i, '')
     .replace(/(\d),(?=\d+\s*(?:g|kg|ml|l|cup|tbsp|tsp)\b)/gi, '$1.')
     .split(/[,;\n]|\.(?=\s|$)/);
   for (const clause of clauses) {
@@ -68,17 +70,12 @@ function withoutPreparation(value: string) {
 export function reconcileMealDescription(local: MealDescriptionDraft, assisted: MealDescriptionDraft) {
   const exclusions = [...new Set([...local.exclusions, ...assisted.exclusions].map((item) => item.toLowerCase()))];
   const excluded = new Set(exclusions.map(compareFoodName));
-  const items = assisted.items
+  const items = local.items
     .filter((item) => !excluded.has(compareFoodName(item.name)))
     .map((item) => {
-      const matches = local.items.filter((part) => withoutPreparation(part.name) === withoutPreparation(item.name));
-      if (matches.length !== 1) return item;
-      const typed = matches[0];
-      return {
-        name: withoutPreparation(typed.name) !== compareFoodName(typed.name) ? typed.name : item.name,
-        quantity: typed.quantity || item.quantity,
-        unit: typed.quantity ? typed.unit : item.unit,
-      };
+      const matches = assisted.items.filter((part) => withoutPreparation(part.name) === withoutPreparation(item.name));
+      if (matches.length !== 1 || compareFoodName(matches[0].name) !== compareFoodName(item.name)) return item;
+      return { ...item, name: matches[0].name };
     });
   return { items, exclusions };
 }

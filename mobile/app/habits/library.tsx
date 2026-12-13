@@ -1,79 +1,98 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
-import { SectionLabel } from '@/components/ui/SectionLabel';
-import { habitCategories, habitSuggestions, type HabitSuggestion } from '@/lib/modulePresets';
-import { useProductionStore, type HabitSchedule } from '@/stores/useProductionStore';
+import { habitCategories, habitPresets, type HabitCategory } from '@/lib/habitPresets';
+import { DEFAULT_HABIT_SCHEDULE, isHabitActiveOn, localDateKey } from '@/lib/habits';
+import { useProductionStore, type Habit } from '@/stores/useProductionStore';
 
-const windowForCategory: Record<string, HabitSchedule['timeWindow']> = {
-  Morning: 'morning', Body: 'day', Mind: 'anytime', Home: 'evening', Money: 'evening', Sleep: 'evening', Social: 'anytime',
-};
-
-export default function CommitmentLibrary() {
+export default function HabitLibrary() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [category, setCategory] = useState('Morning');
+  const [category, setCategory] = useState<HabitCategory>('Morning');
   const habits = useProductionStore((state) => state.habits);
   const addHabit = useProductionStore((state) => state.addHabit);
-  const suggestions = useMemo(() => habitSuggestions.filter((item) => item.category === category), [category]);
+  const today = localDateKey(new Date());
+  const group = habitPresets[category];
 
-  function add(name: string, selectedCategory = category) {
-    if (!name.trim() || habits.some((habit) => habit.name.toLowerCase() === name.trim().toLowerCase())) return;
-    addHabit(name.trim(), {
-      category: selectedCategory,
-      schedule: { days: [0, 1, 2, 3, 4, 5, 6], timeWindow: windowForCategory[selectedCategory] ?? 'anytime', weeklyTarget: 5 },
-    });
+  function add(name: string) {
+    if (isAdded(useProductionStore.getState().habits, name, today)) return;
+    addHabit(name, { category, schedule: { ...DEFAULT_HABIT_SCHEDULE, timeWindow: group.timeWindow } });
   }
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.sm, paddingBottom: spacing['2xl'] }]} keyboardShouldPersistTaps="handled">
-      <View style={styles.topbar}>
-        <Pressable onPress={() => router.back()} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Back"><Icon name="back" /></Pressable>
-        <View style={styles.topbarTitle}><SectionLabel>Add commitment</SectionLabel><Text style={[type.bodySm, styles.muted]}>Start small, tune it later</Text></View>
-        <View style={styles.topbarSpacer} />
+    <ScrollView
+      style={styles.root}
+      contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom + spacing['2xl'] }]}
+    >
+      <View style={styles.header}>
+        <Pressable onPress={() => router.back()} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Back">
+          <Icon name="back" />
+        </Pressable>
+        <Text accessibilityRole="header" style={[type.displaySm, styles.title]}>Add habit</Text>
       </View>
 
-      <Text style={[type.displaySm, styles.title]}>Choose a promise{`\n`}that fits your day.</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryStrip}>
-        {habitCategories.map((item) => <Chip key={item} label={item} selected={item === category} onPress={() => setCategory(item)} />)}
-      </ScrollView>
-
-      <View style={styles.suggestionList}>
-        {suggestions.map((suggestion) => <Suggestion key={suggestion.name} suggestion={suggestion} added={habits.some((habit) => habit.name.toLowerCase() === suggestion.name.toLowerCase())} onAdd={() => add(suggestion.name, suggestion.category)} />)}
-      </View>
-
-      <Pressable onPress={() => router.push('/habits/new')} style={styles.customCard} accessibilityRole="button" accessibilityLabel="Create your own commitment">
-        <View style={styles.customIcon}><Icon name="edit" color={palette.primary} /></View>
-        <View style={styles.customBody}><SectionLabel>Your own</SectionLabel><Text style={[type.titleLg, styles.title]}>Create a commitment</Text><Text style={[type.bodySm, styles.muted]}>Choose its category, days and place in your day.</Text></View>
-        <Icon name="plus" color={palette.primary} />
+      <Pressable onPress={() => router.push('/habits/new')} style={styles.custom} accessibilityRole="button">
+        <Icon name="edit" size={spacing.md} color={palette.primary} />
+        <Text style={[type.titleMd, styles.accent]}>Create your own habit</Text>
       </Pressable>
+
+      <View style={styles.categories}>
+        {habitCategories.map((item) => (
+          <Chip key={item} label={item} selected={item === category} onPress={() => setCategory(item)} style={styles.category} />
+        ))}
+      </View>
+
+      <View style={styles.list}>
+        {group.names.map((name) => {
+          const added = isAdded(habits, name, today);
+          return (
+            <Pressable
+              key={name}
+              onPress={() => add(name)}
+              disabled={added}
+              style={styles.suggestion}
+              accessibilityRole="button"
+              accessibilityLabel={added ? `${name}, added` : `Add ${name}`}
+              accessibilityState={{ disabled: added }}
+            >
+              <Icon name={group.icon} color={palette.primary} size={spacing.md} />
+              <Text style={[type.titleMd, styles.suggestionName, added ? styles.muted : styles.title]}>{name}</Text>
+              <View style={[styles.suggestionAction, added && styles.suggestionAdded]}>
+                <Icon name={added ? 'check' : 'plus'} size={spacing.md} color={added ? palette.onSurfaceVariant : palette.primary} />
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
     </ScrollView>
   );
 }
 
-function Suggestion({ suggestion, added, onAdd }: { suggestion: HabitSuggestion; added: boolean; onAdd: () => void }) {
-  return (
-    <Pressable onPress={onAdd} disabled={added} style={[styles.suggestion, added && styles.added]} accessibilityRole="button" accessibilityState={{ disabled: added }}>
-      <View style={styles.suggestionIcon}><Icon name={suggestion.icon} color={palette.primary} /></View>
-      <View style={styles.suggestionBody}><Text style={[type.titleMd, styles.title]}>{suggestion.name}</Text><Text style={[type.bodySm, styles.muted]}>{suggestion.detail}</Text></View>
-      <View style={[styles.roundAdd, added && styles.roundAdded]}><Icon name={added ? 'check' : 'plus'} size={17} color={palette.onPrimary} /></View>
-    </Pressable>
-  );
+function isAdded(habits: Habit[], name: string, today: string) {
+  return habits.some((habit) => {
+    const start = habit.activeFrom && habit.activeFrom > today ? habit.activeFrom : today;
+    return habit.name.trim().toLowerCase() === name.toLowerCase() && isHabitActiveOn(habit, start);
+  });
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: palette.surface }, content: { paddingHorizontal: spacing.md, gap: spacing.md },
-  topbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, topbarTitle: { alignItems: 'center' }, topbarSpacer: { width: 44 },
+  root: { flex: 1, backgroundColor: palette.surface },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: spacing.md, gap: spacing.md },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   iconButton: { width: 44, height: 44, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surfaceContainerHigh },
-  title: { color: palette.onSurface }, muted: { color: palette.onSurfaceVariant }, categoryStrip: { gap: spacing.sm }, suggestionList: { gap: spacing.sm },
-  suggestion: { minHeight: 76, borderRadius: radii.lg, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: palette.surfaceContainer }, added: { opacity: 0.58 },
-  suggestionIcon: { width: 44, height: 44, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surfaceContainerHigh }, suggestionBody: { flex: 1, gap: 2 },
-  roundAdd: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.primary }, roundAdded: { backgroundColor: palette.tertiaryDim },
-  customCard: { minHeight: 104, borderRadius: radii.lg, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: palette.surfaceContainerHigh },
-  customIcon: { width: 48, height: 48, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.primaryContainer },
-  customBody: { flex: 1, gap: spacing.xs },
+  title: { color: palette.onSurface },
+  muted: { color: palette.onSurfaceVariant },
+  accent: { color: palette.primary },
+  custom: { minHeight: spacing['2xl'], paddingHorizontal: spacing.md, borderRadius: radii.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: palette.surfaceContainerHigh },
+  categories: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  category: { minHeight: 44, justifyContent: 'center' },
+  list: { gap: spacing.sm },
+  suggestion: { minHeight: spacing['3xl'], borderRadius: radii.lg, paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: palette.surfaceContainer },
+  suggestionName: { flex: 1 },
+  suggestionAction: { width: spacing.xl, height: spacing.xl, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surfaceContainerHighest },
+  suggestionAdded: { backgroundColor: palette.surfaceContainerLow },
 });

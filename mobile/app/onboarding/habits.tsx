@@ -1,7 +1,7 @@
 /**
  * Screen 8 of 10 — Habits.
  * Shows suggestions seeded by selected goals. User can toggle on/off.
- * Minimum 3 required to continue. TONE.md: "Pick something small. Three is enough."
+ * Users can choose a starter habit or continue without one.
  */
 
 import { useState, useMemo } from 'react';
@@ -11,8 +11,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, spacing, radii, type as t } from '@luminary/design-system';
 import { useOnboardingStore, HABIT_SUGGESTIONS } from '@/stores/useOnboardingStore';
 import { OnboardingProgress } from './_layout';
-
-const MIN_HABITS = 3;
 
 export default function HabitsScreen() {
   const router = useRouter();
@@ -38,7 +36,7 @@ export default function HabitsScreen() {
   }, [goals]);
 
   const [selected, setSelected] = useState<string[]>(
-    saved?.length ? saved : suggestions.slice(0, MIN_HABITS),
+    saved ?? [],
   );
 
   function toggle(habit: string) {
@@ -48,23 +46,18 @@ export default function HabitsScreen() {
   }
 
   function advance() {
-    if (selected.length < MIN_HABITS) return;
     setHabitNames(selected);
     router.push('/onboarding/personality');
   }
-
-  const remaining = Math.max(0, MIN_HABITS - selected.length);
 
   return (
     <View style={[styles.root, { paddingBottom: insets.bottom + spacing.xl }]}>
       <OnboardingProgress step="habits" />
 
       <View style={styles.header}>
-        <Text style={[t.headlineLg, styles.headline]}>Pick your habits.</Text>
+        <Text accessibilityRole="header" style={[t.headlineLg, styles.headline]}>Pick a habit</Text>
         <Text style={[t.bodyMd, styles.sub]}>
-          {remaining > 0
-            ? `Pick something small. ${remaining} more to go.`
-            : 'Three is enough. Add more later.'}
+          Start with something small, or add one later.
         </Text>
       </View>
 
@@ -95,12 +88,10 @@ export default function HabitsScreen() {
       <View style={styles.actions}>
         <Pressable
           onPress={advance}
-          disabled={selected.length < MIN_HABITS}
           accessibilityRole="button"
           accessibilityLabel="Continue to personality"
           style={({ pressed }) => [
             styles.primaryBtn,
-            selected.length < MIN_HABITS && { opacity: 0.4 },
             pressed && { opacity: 0.85 },
           ]}
         >

@@ -27,6 +27,7 @@ export function ExerciseVisual({ visualId, style }: Props) {
       {cellSize > 0 && !imageFailed ? (
         <Image
           accessible={false}
+          alt=""
           source={atlasSource(position.atlas)}
           contentFit="fill"
           cachePolicy="memory-disk"

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { recipeCatalog } from './catalog';
-import { componentBasisForFood, componentNutritionAt } from './componentNutrition';
+import { componentBasisForFood, componentNutritionAt, ingredientPortionForFood } from './componentNutrition';
+import { cataloguePortion, matchDescribedFood, summarizeDescribedMeal } from './descriptionNutrition';
+import { previewMealDescription, reconcileMealDescription } from './descriptionParser';
 import { searchOfflineFoodCatalogue } from './offlineCatalogue';
 import { rankRecipeIdeas } from './recipeIdeas';
 import type { FoodSearchResult } from './types';
@@ -39,6 +41,60 @@ test('the offline catalogue returns an attributed per-100 g food record', () => 
   assert.ok(results.every((food) => food.nutritionBasis === 'per_100_g' && food.sourceVersion === 'CoFID 2021'));
   assert.equal(results[0].servings[0].quantity, 100);
   assert.deepEqual(searchOfflineFoodCatalogue('unlisted-fixture'), []);
+});
+
+test('an unmeasured ingredient defaults to its record while measured amounts keep their units', () => {
+  const suggested = ingredientPortionForFood(cookedRice, { quantity: '', unit: 'g' }, true);
+  assert.equal(suggested?.quantity, '100');
+  assert.equal(suggested?.unit, 'g');
+  const measured = ingredientPortionForFood(cookedRice, { quantity: '0.15', unit: 'kg' }, false);
+  assert.equal(measured?.quantity, '0.15');
+  assert.equal(measured?.unit, 'kg');
+  assert.equal(componentNutritionAt(measured!.basis, Number(measured?.quantity), measured!.unit)?.calories, 195);
+});
+
+test('a composite meal cannot fall back to a matching ingredient or an unverified record', () => {
+  const draft = previewMealDescription('I had a pulled pork pie for lunch');
+  const foods = matchDescribedFood(draft.items[0], draft.exclusions, [
+    { ...cookedRice, name: 'Pulled pork' },
+    { ...cookedRice, name: 'Pork pie' },
+    { ...cookedRice, name: 'Pulled pork pie', source: 'grounded_web' },
+  ]);
+  assert.equal(foods.candidates.length, 0);
+  const details = summarizeDescribedMeal(draft, [foods]);
+  assert.equal(details.name, 'Pulled pork pie');
+  assert.equal(details.nutrition, null);
+});
+
+test('an exact pie match needs its labeled portion or explicit acceptance of a weight', () => {
+  const draft = previewMealDescription('a pulled pork pie');
+  const name = 'Pulled pork pie';
+  const weighedPie = { ...cookedRice, name };
+  const weighedMatch = matchDescribedFood(draft.items[0], [], [weighedPie]);
+  assert.equal(weighedMatch.portion, null);
+  assert.equal(cataloguePortion(draft.items[0], weighedPie, true)?.quantity, 100);
+  const pie = {
+    ...weighedPie,
+    servings: [{ id: 'pie', quantity: 1, unit: 'pie', nutrition: cookedRice.nutrition }],
+  };
+  const matched = matchDescribedFood(draft.items[0], [], [pie]);
+  assert.equal(matched.portion?.unit, 'pie');
+  assert.deepEqual(summarizeDescribedMeal(draft, [matched]).nutrition, cookedRice.nutrition);
+});
+
+test('description assistance keeps exclusions and unknown amounts and never totals a partial meal', () => {
+  const draft = reconcileMealDescription(previewMealDescription('150 g cooked rice with beans, no cheese'), {
+    items: [{ name: 'beans', quantity: '120', unit: 'g' }, { name: 'cheese', quantity: '30', unit: 'g' }],
+    exclusions: [],
+  });
+  assert.equal(draft.items.length, 2);
+  assert.equal(draft.items[1].quantity, '');
+  assert.deepEqual(draft.exclusions, ['cheese']);
+  const first = matchDescribedFood(draft.items[0], draft.exclusions, [cookedRice]);
+  assert.equal(first.portion?.nutrition.calories, 195);
+  const second = matchDescribedFood(draft.items[1], draft.exclusions, [{ ...cookedRice, name: 'Beans with cheese' }]);
+  assert.equal(second.candidates.length, 0);
+  assert.equal(summarizeDescribedMeal(draft, [first, second]).nutrition, null);
 });
 
 test('recipe ideas apply saved exclusions and rotate according to time and pantry', () => {

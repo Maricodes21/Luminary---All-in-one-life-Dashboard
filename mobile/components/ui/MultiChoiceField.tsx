@@ -66,7 +66,8 @@ const styles = StyleSheet.create({
   customRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   customInput: {
     flex: 1,
-    minHeight: 40,
+    minWidth: 0,
+    minHeight: 44,
     paddingHorizontal: spacing.md,
     borderWidth: 1,
     borderColor: palette.outlineVariant,
@@ -74,5 +75,5 @@ const styles = StyleSheet.create({
     color: palette.onSurface,
     backgroundColor: palette.surfaceContainerLow,
   },
-  addButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radii.sm, backgroundColor: palette.primary },
+  addButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radii.sm, backgroundColor: palette.primary },
 });

@@ -31,26 +31,30 @@ export type JournalPattern = {
 };
 
 const promptLibrary = [
-  'What did your body keep trying to tell you today?',
-  'Name one thing that felt lighter than expected.',
-  'What are you carrying into tomorrow?',
-  'Where did you feel most like yourself?',
-  'What took more energy than it deserved?',
-  'What made the day feel a little more yours?',
-  'Which moment would you handle differently next time?',
-  'What did you need but not ask for?',
-  'What felt steady today?',
-  'What surprised you about your own reaction?',
-  'What is still asking for your attention?',
-  'Where did you feel most at ease?',
-  'What can tomorrow inherit from today?',
-  'What can stay here instead of following you to bed?',
-  'Who or what helped you feel supported?',
-  'What did you do even though it was difficult?',
-  'What felt clear by the end of the day?',
-  'What did you notice once things became quiet?',
-  'What are you proud you made room for?',
-  'What would make tomorrow feel kinder?',
+  'What gave you energy today?',
+  'What went better than you expected?',
+  'What would make tomorrow easier?',
+  'What did you learn today?',
+  'What took more energy than you expected?',
+  'What made you smile today?',
+  'What would you do differently next time?',
+  'What could you ask for help with?',
+  'Which habit helped you today?',
+  'What surprised you today?',
+  'What is one small task you could finish tomorrow?',
+  'When did you feel most at ease?',
+  'What would you like to do again tomorrow?',
+  'What can wait until tomorrow?',
+  'Who helped you today, and how?',
+  'What did you finish even though it was hard?',
+  'What decision feels clearer now?',
+  'What would you like to remember about today?',
+  'What are you proud of today?',
+  'What would help you get some rest tonight?',
+  'What did you enjoy eating today?',
+  'What made it easier to move today?',
+  'Which purchase felt worthwhile today?',
+  'What did you make time for today?',
 ] as const;
 
 export function selectJournalPrompts(input: {
@@ -83,6 +87,10 @@ export function selectJournalPrompts(input: {
     )
     .slice(0, input.limit ?? 4)
     .map(({ prompt }) => prompt);
+}
+
+export function nextJournalPrompt(prompts: readonly string[], current: string | null) {
+  return prompts[(prompts.indexOf(current ?? '') + 1) % prompts.length] ?? null;
 }
 
 export function deriveJournalPatterns(

@@ -267,7 +267,7 @@ export default function RitualScreen() {
           <View style={styles.stage}>
             <RitualHeading
               eyebrow="Next · commitments"
-              title="How did your commitments go?"
+              title="How did your habits go?"
               description="Count what happened or skip only this day."
               onBack={goBack}
             />
@@ -542,8 +542,8 @@ function TomorrowStep({
     <View style={styles.stage}>
       <RitualHeading
         eyebrow="Then · tomorrow"
-        title="What should stay with you?"
-        description="Keep what fits, remove it from future days, or choose a substitute."
+        title="Tomorrow’s habits"
+        description=""
         onBack={onBack}
       />
       <View style={styles.tomorrowList}>
@@ -551,9 +551,6 @@ function TomorrowStep({
           <View key={habit.id} style={styles.tomorrowRow}>
             <View style={styles.tomorrowName}>
               <Text style={[type.titleMd, styles.title]}>{habit.name}</Text>
-              <Text style={[type.labelSm, styles.copy]}>
-                {habit.category ?? 'Personal'} · {habit.schedule?.timeWindow ?? 'anytime'}
-              </Text>
             </View>
             <Pressable
               onPress={() => onSubstitute(habit)}

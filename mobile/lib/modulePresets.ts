@@ -2,31 +2,6 @@ import { palette } from '@luminary/design-system';
 import type { ExpenseCategory, WorkoutPlan } from '@/stores/useProductionStore';
 import { getAllLibraryExercises, getAllLibraryMeals } from '@/lib/contentLibrary';
 
-export type HabitSuggestion = {
-  category: string;
-  name: string;
-  detail: string;
-  icon: 'sparkles' | 'health' | 'journal' | 'money' | 'home' | 'clock';
-};
-
-export const habitSuggestions: HabitSuggestion[] = [
-  { category: 'Morning', name: 'Open the curtains', detail: '2 min / daily', icon: 'sparkles' },
-  { category: 'Morning', name: 'Plan one priority', detail: '3 min / weekdays', icon: 'journal' },
-  { category: 'Body', name: 'Ten-minute walk', detail: '10 min / daily', icon: 'health' },
-  { category: 'Body', name: 'Stretch hips and neck', detail: '6 min / daily', icon: 'health' },
-  { category: 'Mind', name: 'One conscious breath', detail: '1 min / anytime', icon: 'sparkles' },
-  { category: 'Mind', name: 'Write one honest line', detail: '2 min / evening', icon: 'journal' },
-  { category: 'Home', name: 'Reset the room', detail: '5 min / evening', icon: 'home' },
-  { category: 'Home', name: 'Dishes before bed', detail: '7 min / evening', icon: 'home' },
-  { category: 'Money', name: 'Log one expense', detail: '1 min / daily', icon: 'money' },
-  { category: 'Money', name: 'Check tomorrow spend', detail: '2 min / evening', icon: 'money' },
-  { category: 'Sleep', name: 'Screen-off wind down', detail: '20 min / nightly', icon: 'clock' },
-  { category: 'Sleep', name: 'Water before bed', detail: '1 min / nightly', icon: 'clock' },
-  { category: 'Social', name: 'Send one kind message', detail: '3 min / daily', icon: 'sparkles' },
-];
-
-export const habitCategories = ['Morning', 'Body', 'Mind', 'Home', 'Money', 'Sleep', 'Social'];
-
 export type MealPreset = {
   name: string;
   mealType: 'breakfast' | 'lunch' | 'dinner' | 'snack';
