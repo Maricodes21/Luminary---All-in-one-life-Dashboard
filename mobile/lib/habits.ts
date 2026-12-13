@@ -60,8 +60,9 @@ export function scheduledHabitsForDate(habits: Habit[], date: string): Habit[] {
   return sortHabits(habits.filter((habit) => isHabitDueOn(habit, date)));
 }
 
-export function habitDayLog(habits: Habit[], date: string) {
+export function habitDayLog(habits: Habit[], date: string, { includeInactiveRecords = false } = {}) {
   const entries = sortHabits(habits).flatMap((habit) => {
+    if (!includeInactiveRecords && !isHabitActiveOn(habit, date)) return [];
     const skipped = isHabitSkippedOn(habit, date);
     const done = isHabitDoneOn(habit, date);
     // Historical records still belong to this day after a schedule changes.

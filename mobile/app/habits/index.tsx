@@ -31,7 +31,7 @@ export default function HabitsHub() {
 
   const dates = habitWeekDates(selectedDate);
   const currentWeek = localDateKey(dates[6]) >= today;
-  const { entries, completed, total } = habitDayLog(allHabits, selectedDate);
+  const { entries, completed, total } = habitDayLog(allHabits, selectedDate, { includeInactiveRecords: selectedDate < today });
   const selectedDay = localDateFromKey(selectedDate);
 
   function selectDate(date: string) {

@@ -373,6 +373,8 @@ export const useProductionStore = create<ProductionState>()(
       endHabit: (habitId, effectiveDate) =>
         set((state) => {
           const activeUntil = previousLocalDate(effectiveDate);
+          const habit = state.habits.find((item) => item.id === habitId);
+          if (!habit || (habit.activeUntil && habit.activeUntil <= activeUntil)) return state;
           return {
             habits: state.habits.map((habit) => (habit.id === habitId ? { ...habit, activeUntil } : habit)),
             syncQueue: [...state.syncQueue, enqueue('habit', 'update', { id: habitId, activeUntil })],

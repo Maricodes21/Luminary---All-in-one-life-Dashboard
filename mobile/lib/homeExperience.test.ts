@@ -85,7 +85,8 @@ test('the habits hub offers one add path and keeps changes in habit details', ()
   assert.doesNotMatch(hub, /Browse library|\bRest\b|\bPause\b/);
   assert.match(detail, /label="Edit"/);
   assert.match(detail, /Replace from tomorrow/);
-  assert.match(detail, /This removes the habit starting tomorrow/);
+  assert.match(detail, /This removes the habit from today and future days/);
+  assert.match(detail, /endHabit\(habitId, localDateKey\(new Date\(\)\)\)/);
   assert.doesNotMatch(detail, /Edit rhythm|>Direction</);
   assert.match(library, /habitCategories\.map/);
 });

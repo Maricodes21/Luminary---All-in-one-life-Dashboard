@@ -41,6 +41,7 @@ export default function HabitDetail() {
   const habitId = habit.id;
   const schedule = habit.schedule ?? DEFAULT_HABIT_SCHEDULE;
   const canManage = isHabitActiveOn(habit, tomorrow);
+  const canRemove = canManage || isHabitActiveOn(habit, today);
   const canSkipTomorrow = isHabitDueOn(habit, tomorrow);
   const skippedTomorrow = isHabitSkippedOn(habit, tomorrow);
 
@@ -54,10 +55,10 @@ export default function HabitDetail() {
   function remove() {
     confirmDestructiveAction(
       'Remove this habit?',
-      'This removes the habit starting tomorrow. Today and earlier history will stay.',
+      'This removes the habit from today and future days. Your check-off history stays saved.',
       'Remove habit',
       () => {
-        endHabit(habitId, nextLocalDate(localDateKey(new Date())));
+        endHabit(habitId, localDateKey(new Date()));
         router.dismissTo('/habits');
       },
     );
@@ -104,14 +105,14 @@ export default function HabitDetail() {
 
       <HabitHistory habit={habit} today={today} />
 
-      {canManage && !editing ? (
+      {canRemove && !editing ? (
         <Card style={styles.actions}>
           <Text accessibilityRole="header" style={[type.headlineMd, styles.title]}>Actions</Text>
-          <HabitAction icon="edit" label="Edit" onPress={() => {
+          {canManage ? <HabitAction icon="edit" label="Edit" onPress={() => {
             setName(habit.name);
             setTimeWindow(schedule.timeWindow);
             setEditing(true);
-          }} />
+          }} /> : null}
           {canSkipTomorrow ? (
             <HabitAction
               icon={skippedTomorrow ? 'undo' : 'calendar'}
@@ -119,11 +120,11 @@ export default function HabitDetail() {
               onPress={() => toggleSkip(habitId, tomorrow)}
             />
           ) : null}
-          <HabitAction
+          {canManage ? <HabitAction
             icon="swap"
             label="Replace from tomorrow"
             onPress={() => router.push({ pathname: '/habits/new', params: { replaceId: habitId, effectiveDate: tomorrow } })}
-          />
+          /> : null}
           <HabitAction icon="trash" label="Remove habit" onPress={remove} destructive />
         </Card>
       ) : null}
