@@ -51,6 +51,9 @@ import { useDailySignalsStore } from '@/stores/useDailySignalsStore';
 import { useSignalStore } from '@/stores/useSignalStore';
 import { useCameraReviewStore } from '@/stores/useCameraReviewStore';
 import { useMealDescriptionDraft } from '@/stores/useMealDescriptionDraft';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
+import { useTrackerReminders } from '@/hooks/useTrackerReminders';
+import { useTrackerPreferenceSync } from '@/hooks/useTrackerPreferenceSync';
 import { useGrowthStore } from '@/stores/useGrowthStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -81,6 +84,7 @@ const privateStores = [
   privateStore(useSignalStore),
   privateStore(usePersonalizationStore),
   privateStore(useGrowthStore),
+  privateStore(useTrackerPreferences),
 ];
 
 export default function RootLayout() {
@@ -109,6 +113,8 @@ export default function RootLayout() {
   const router = useRouter();
   const segments = useSegments();
   useMealsBootstrap();
+  useTrackerReminders(session?.user.id ?? null, authResolving || !hydrated);
+  useTrackerPreferenceSync(authResolving ? null : session?.user.id ?? null);
   useOfflineSync(authResolving ? null : session?.user.id ?? null);
 
   useEffect(() => {
@@ -270,7 +276,7 @@ export default function RootLayout() {
       <PwaBootstrap />
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
-          <StatusBar style="light" />
+          <StatusBar style="dark" />
           <Stack
             screenOptions={{
               headerShown: false,
@@ -288,6 +294,13 @@ export default function RootLayout() {
             <Stack.Screen name="music" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="habits" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="meals" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="tracker-preferences" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="savings" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="mood" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="reminders" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="history" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="tasks-notes" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="grocery-budget" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="health/workout" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="health/library" options={{ animation: 'slide_from_right' }} />
             </Stack.Protected>

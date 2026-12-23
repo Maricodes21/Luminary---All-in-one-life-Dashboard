@@ -1,9 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { palette, radii, spacing, type } from '@luminary/design-system';
+import { estimateGroceries, formatRand, groceryRemaining } from '@/lib/groceryBudget';
+import { shiftDay, weekStart } from '@/lib/growth';
+import { localDateKey } from '@/lib/meals/dates';
+import { useProductionStore } from '@/stores/useProductionStore';
+import { ActionSheet } from '@/components/ui/ActionSheet';
+import { NumberField } from '@/components/ui';
+import { GoalButton } from '@/components/growth/GoalButton';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { Icon } from '@/components/ui/Icon';
-import { buildShoppingList, type ShoppingCategory } from '@/lib/meals/shoppingList';
+import { buildShoppingList, type ShoppingCategory, type ShoppingItem } from '@/lib/meals/shoppingList';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
 const categories: ShoppingCategory[] = ['Produce', 'Protein', 'Dairy', 'Pantry', 'Frozen', 'Other'];
@@ -11,7 +18,33 @@ const categories: ShoppingCategory[] = ['Produce', 'Protein', 'Dairy', 'Pantry',
 export default function ShoppingListScreen() {
   const user = useMealsStore(activeMealsUser);
   const plan = user?.plans[0] ?? null;
-  const items = useMemo(() => (plan ? buildShoppingList(plan) : []), [plan]);
+  const allowance = useProductionStore((state) => state.groceryAllowance);
+  const expenses = useProductionStore((state) => state.expenses);
+  const prices = useProductionStore((state) => state.groceryPrices);
+  const setPrice = useProductionStore((state) => state.setGroceryPrice);
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [pricing, setPricing] = useState<ShoppingItem | null>(null);
+  const [priceDraft, setPriceDraft] = useState({ pack: '', rand: '', pantry: '' });
+  const isMonth = (plan?.periodDays ?? 0) > 7;
+  const from = plan ? shiftDay(weekStart(new Date(plan.weekOf + 'T12:00:00')), weekOffset * 7) : null;
+  const fromKey = from ? localDateKey(from) : '';
+  const through = from ? localDateKey(shiftDay(from, 7)) : '';
+  const lastDay = plan ? localDateKey(shiftDay(new Date(plan.weekOf + 'T12:00:00'), (plan.periodDays ?? 7) - 1)) : '';
+  const items = useMemo(() => {
+    if (!plan) return [];
+    return buildShoppingList(isMonth
+      ? { ...plan, entries: plan.entries.filter((entry) => entry.localDate >= fromKey && entry.localDate < through) }
+      : plan);
+  }, [plan, isMonth, fromKey, through]);
+  const estimate = estimateGroceries(items, prices);
+  const today = localDateKey(new Date());
+  const estimateDate = fromKey > today ? fromKey : today;
+  const available = allowance ? groceryRemaining(allowance, expenses, estimateDate) : null;
+  const unitCount = Number(priceDraft.pack.replace(',', '.'));
+  const priceRand = Number(priceDraft.rand.replace(',', '.'));
+  const pantry = Number(priceDraft.pantry.replace(',', '.'));
+  const priceValid = Number.isFinite(unitCount) && unitCount > 0 && priceDraft.rand.trim() &&
+    Number.isFinite(priceRand) && priceRand >= 0 && Number.isFinite(pantry) && pantry >= 0;
   const [checked, setChecked] = useState<string[]>([]);
   const [openCategories, setOpenCategories] = useState<ShoppingCategory[]>(['Produce']);
   const sections = categories
@@ -22,6 +55,26 @@ export default function ShoppingListScreen() {
       title="Shopping list"
       subtitle={plan ? `${plan.title} · ${items.length} ingredients` : 'Build a meal plan first'}
     >
+      {isMonth && from ? (
+        <View style={styles.stats}>
+          <GoalButton label="Previous shop" disabled={weekOffset === 0} onPress={() => { setWeekOffset(weekOffset - 1); setChecked([]); }} />
+          <Text style={[type.bodyMd, styles.title]}>{from.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</Text>
+          <GoalButton label="Next shop" disabled={through > lastDay} onPress={() => { setWeekOffset(weekOffset + 1); setChecked([]); }} />
+        </View>
+      ) : null}
+      {items.length ? (
+        <View style={styles.categoryCard}>
+          <View style={styles.categoryHeader}>
+            <View style={styles.copy}>
+              <Text style={[type.titleMd, styles.title]}>{formatRand(estimate.knownCents)} in known pack costs</Text>
+              {estimate.missing ? <Text style={[type.bodySm, styles.muted]}>{estimate.missing} items need prices</Text> : null}
+              {available != null ? <Text style={[type.bodySm, styles.muted]}>
+                {formatRand(available)} {estimateDate > today ? 'planned' : 'left'} for this {allowance?.period}
+              </Text> : null}
+            </View>
+          </View>
+        </View>
+      ) : null}
       {items.length ? (
         <>
           <View style={styles.stats}>
@@ -59,8 +112,8 @@ export default function ShoppingListScreen() {
                     ? section.data.map((item) => {
                         const done = checked.includes(item.id);
                         return (
+                          <View key={item.id}>
                           <Pressable
-                            key={item.id}
                             onPress={() =>
                               setChecked((current) =>
                                 current.includes(item.id)
@@ -87,6 +140,16 @@ export default function ShoppingListScreen() {
                               </Text>
                             </View>
                           </Pressable>
+                          <View style={styles.priceButton}>
+                            <GoalButton label={prices[item.id] ? 'Edit pack price' : 'Add pack price'} onPress={() => {
+                              const existing = prices[item.id];
+                              setPriceDraft(existing
+                                ? { pack: String(existing.packQuantity), rand: String(existing.priceCents / 100), pantry: String(existing.onHand) }
+                                : { pack: '', rand: '', pantry: '' });
+                              setPricing(item);
+                            }} />
+                          </View>
+                          </View>
                         );
                       })
                     : null}
@@ -103,6 +166,19 @@ export default function ShoppingListScreen() {
           </Text>
         </View>
       )}
+      <ActionSheet visible={!!pricing} title={pricing?.name ?? 'Pack price'} onClose={() => setPricing(null)}>
+        <NumberField label="Pack size" value={priceDraft.pack} onChangeText={(pack) => setPriceDraft({ ...priceDraft, pack })}
+          min={0} unit={pricing?.unit} showStepper={false} />
+        <NumberField label="Price per pack" value={priceDraft.rand} onChangeText={(rand) => setPriceDraft({ ...priceDraft, rand })}
+          min={0} unit="R" showStepper={false} />
+        <NumberField label="On hand" value={priceDraft.pantry} onChangeText={(pantry) => setPriceDraft({ ...priceDraft, pantry })}
+          min={0} unit={pricing?.unit} showStepper={false} />
+        <GoalButton label="Save pack price" primary disabled={!priceValid} onPress={() => {
+          if (!pricing || !priceValid) return;
+          setPrice(pricing.id, { packQuantity: unitCount, priceCents: Math.round(priceRand * 100), onHand: pantry, recordedOn: today });
+          setPricing(null);
+        }} />
+      </ActionSheet>
     </MealScreen>
   );
 }
@@ -120,6 +196,7 @@ function formatQuantity(quantity: number, unit: string) {
   return quantity ? `${quantity} ${unit}` : unit === 'item' ? 'As needed' : unit;
 }
 const styles = StyleSheet.create({
+  priceButton: { paddingHorizontal: spacing.md, paddingBottom: spacing.xs, alignItems: 'flex-start' },
   stats: { flexDirection: 'row', gap: spacing.sm },
   stat: {
     flex: 1,

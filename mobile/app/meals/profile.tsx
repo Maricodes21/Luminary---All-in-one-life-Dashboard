@@ -1,3 +1,4 @@
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -106,6 +107,8 @@ export default function NutritionProfileScreen() {
       setSaveError('Choose a maximum prep time from 5 to 240 minutes.');
       return;
     }
+    const preferences = useTrackerPreferences.getState();
+    if (preferences.values.meals) preferences.apply({ meals: { ...preferences.values.meals, targets: undefined } });
     updateProfile({
       dateOfBirth,
       biologicalSex: sex,

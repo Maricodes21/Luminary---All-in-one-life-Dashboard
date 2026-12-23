@@ -25,6 +25,7 @@ export const nutritionValuesSchema = z.object({
 });
 
 export const mealLogRecordSchema = z.object({
+  planEntryId: z.string().optional(),
   id: z.string(),
   name: z.string(),
   localDate: z.string().regex(localDatePattern),
@@ -82,6 +83,7 @@ export const foodSearchResultSchema = z
     source: mealSourceSchema,
     servings: z.array(foodServingSchema).default([]),
     brand: z.string().optional(),
+    requiresLabelReview: z.boolean().optional(),
     providerId: z.string().optional(),
     imageUri: z.string().optional(),
     confidence: z.number().min(0).max(1).nullable().optional(),

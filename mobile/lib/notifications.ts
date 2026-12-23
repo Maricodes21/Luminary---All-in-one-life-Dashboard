@@ -61,7 +61,7 @@ export async function scheduleEveningReminder(
 }
 
 export async function cancelScheduledReminders(): Promise<void> {
-  // Cancel all scheduled — Luminary only ever schedules one reminder,
-  // so this is safe and avoids needing to persist the notification ID.
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  const notices = await Notifications.getAllScheduledNotificationsAsync();
+  await Promise.all(notices.filter((item) => item.content.data?.source === 'evening_reminder')
+    .map((item) => Notifications.cancelScheduledNotificationAsync(item.identifier)));
 }

@@ -6,6 +6,7 @@ import type {
   RecipeProvenance,
   RecipeStep,
 } from './types';
+import { buildBowlVariations } from './recipeVariations';
 import { socialRecipeDefinitions } from './socialCatalog';
 
 export type CompleteNutrition = {
@@ -91,7 +92,9 @@ export type RecipeDefinition = {
   goalTags?: readonly RecipeGoalTag[];
 };
 
-function buildRecipe(definition: RecipeDefinition): CatalogRecipe {
+function buildRecipe(definition: RecipeDefinition): CatalogRecipeCore & {
+  image: Extract<CatalogRecipeImage, { kind: 'bundled' }>;
+} {
   const ingredients: CatalogRecipeIngredient[] = definition.ingredients.map(
     ([name, quantity, unit, note], index) => ({
       id: `${definition.id}_ingredient_${index + 1}`,
@@ -3995,7 +3998,16 @@ export const recipeCatalog: readonly CatalogRecipe[] = Object.freeze(
   recipeDefinitions.map(buildRecipe),
 );
 
-const recipesById = new Map(recipeCatalog.map((recipe) => [recipe.id, recipe]));
+export const recipeVariations: readonly CatalogRecipe[] = Object.freeze(
+  buildBowlVariations().map((definition): CatalogRecipe => ({
+    ...buildRecipe(definition),
+    image: { kind: 'absent', reason: 'No recipe photo is available yet.' },
+  })),
+);
+
+export const planningRecipes: readonly CatalogRecipe[] = Object.freeze([...recipeCatalog, ...recipeVariations]);
+
+const recipesById = new Map(planningRecipes.map((recipe) => [recipe.id, recipe]));
 
 export function getRecipeById(id: string): CatalogRecipe | undefined {
   return recipesById.get(id);

@@ -11,6 +11,8 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { accountStorage } from '@/lib/accountStorage';
 import { z } from 'zod';
+import type { BudgetSetup, StarterHabit } from '@/lib/budgetLedger';
+import type { TrackerPreferences } from '@/lib/trackerPreferences';
 import type { OnboardingStep } from '@/lib/authRouting';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -53,6 +55,8 @@ export type OnboardingData = z.infer<typeof onboardingSchema>;
 
 type OnboardingStore = Partial<OnboardingData> & {
   currentStep: OnboardingStep;
+  routineDraft: { step: number; preferences: TrackerPreferences; habits: StarterHabit[]; budget?: BudgetSetup };
+  setRoutineDraft: (draft: OnboardingStore['routineDraft']) => void;
   spotifyAuthPending: boolean;
   hasHydrated: boolean;
   setDisplayName: (v: string) => void;
@@ -111,6 +115,8 @@ export const useOnboardingStore = create<OnboardingStore>()(persist((set, get) =
   spotifyConnected: false,
   spotifyAuthPending: false,
   currentStep: 'welcome',
+  routineDraft: { step: 0, preferences: {}, habits: [] },
+  setRoutineDraft: (routineDraft) => set({ routineDraft }),
   hasHydrated: false,
   reminderHour: 21,
   reminderMinute: 0,
@@ -185,6 +191,7 @@ export const useOnboardingStore = create<OnboardingStore>()(persist((set, get) =
     reminderHour: state.reminderHour,
     reminderMinute: state.reminderMinute,
     currentStep: state.currentStep,
+    routineDraft: state.routineDraft,
   }),
   onRehydrateStorage: () => (state) => state?.setHasHydrated(true),
 }));

@@ -6,7 +6,7 @@ import { palette, spacing, radii, elevation, accent, glass, ghostBorder } from '
 import { type, fontFamily, fontWeight } from './typography';
 
 export const darkTheme = {
-  mode: 'dark' as const,
+  mode: 'light' as const,
   palette,
   accent,
   spacing,

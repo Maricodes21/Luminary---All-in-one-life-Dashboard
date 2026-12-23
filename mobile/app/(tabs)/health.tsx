@@ -21,6 +21,7 @@ import { ChoiceGroup } from '@/components/ui';
 import { ExerciseVisual } from '@/components/health/ExerciseVisual';
 import { useHealthMetrics } from '@/hooks/useHealthMetrics';
 import {
+  buildMixedWorkoutPlan,
   buildWorkoutPlan,
   type PlannedExercise,
   type PlannedExerciseAlternative,
@@ -35,13 +36,13 @@ import {
 import { useGuidedWorkoutStore } from '@/stores/useGuidedWorkoutStore';
 import { formatClock, warmupExercisesForSession } from '@/lib/guidedWorkout';
 import { localDateKey } from '@/lib/meals/dates';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { useDecisionStore } from '@/stores/useDecisionStore';
 
 type HealthView = 'today' | 'setup' | 'plan';
-type OutsideMode = Extract<WorkoutPlan['category'], 'cardio' | 'cycling'>;
 
 const levels: WorkoutPlan['level'][] = ['beginner', 'steady', 'advanced'];
-const durations = [25, 40, 55];
+const durations = [20, 30, 35, 45];
 const adjustmentDurations = [15, 25, 40];
 const adjustmentReasons: { value: DailyWorkoutAdjustment['reason']; label: string }[] = [
   { value: 'time', label: 'Less time' },
@@ -51,9 +52,10 @@ const adjustmentReasons: { value: DailyWorkoutAdjustment['reason']; label: strin
 ];
 const focuses: { value: WorkoutFocus; label: string }[] = [
   { value: 'strength', label: 'Build strength' },
+  { value: 'endurance', label: 'Improve endurance' },
   { value: 'mobility', label: 'Move better' },
   { value: 'energy', label: 'More energy' },
-  { value: 'momentum', label: 'Keep momentum' },
+  { value: 'momentum', label: 'Stay consistent' },
 ];
 const dayCategories: { value: WorkoutPlan['category']; label: string }[] = [
   { value: 'calisthenics', label: 'Home' },
@@ -86,10 +88,11 @@ export default function HealthScreen() {
 
   const [view, setView] = useState<HealthView>('today');
   const [planLoading, setPlanLoading] = useState<'opening' | 'building' | null>(null);
-  const [category, setCategory] = useState<WorkoutPlan['category']>('calisthenics');
-  const [outsideMode, setOutsideMode] = useState<OutsideMode>('cardio');
+  const [categories, setCategories] = useState<WorkoutPlan['category'][]>(['calisthenics']);
+  const [showDraft, setShowDraft] = useState(false);
+  const category = categories[0] ?? 'calisthenics';
   const [level, setLevel] = useState<WorkoutPlan['level']>('steady');
-  const [durationMinutes, setDurationMinutes] = useState(40);
+  const [durationMinutes, setDurationMinutes] = useState(35);
   const [selectedWeekdays, setSelectedWeekdays] = useState<number[]>([1, 2, 4, 6]);
   const [weeklyFocus, setWeeklyFocus] = useState<WorkoutFocus>('strength');
   const [connectOpen, setConnectOpen] = useState(false);
@@ -103,19 +106,22 @@ export default function HealthScreen() {
 
   const previewSessions = useMemo(
     () =>
-      buildWorkoutPlan({
-        category,
+      buildMixedWorkoutPlan({
+        categories,
         level,
         durationMinutes,
         daysPerWeek: selectedWeekdays.length,
+        seed: todayKey,
         weeklyFocus,
       }),
-    [category, durationMinutes, level, selectedWeekdays.length, weeklyFocus],
+    [categories, durationMinutes, level, selectedWeekdays.length, todayKey, weeklyFocus],
   );
   const planSessions = useMemo(() => {
     if (hasCurrentWorkoutSessions(latestPlan?.sessions))
       return normalizeWorkoutVisuals(latestPlan.sessions);
-    if (!latestPlan) return previewSessions;
+    if (!latestPlan) return previewSessions.length ? previewSessions : buildWorkoutPlan({
+      category: 'calisthenics', level: 'beginner', durationMinutes: 35, daysPerWeek: 1, availableEquipment: [],
+    });
     return buildWorkoutPlan({
       category: latestPlan.category,
       level: latestPlan.level,
@@ -162,11 +168,16 @@ export default function HealthScreen() {
     })),
   ];
 
+  const workoutDefaults = useTrackerPreferences((state) => state.values.workouts);
   const openSetup = () => {
+    if (!latestPlan && workoutDefaults) {
+      setCategories(workoutDefaults.categories);
+      setSelectedWeekdays(workoutDefaults.weekdays);
+      setDurationMinutes(workoutDefaults.minutes);
+      setWeeklyFocus(workoutDefaults.goal);
+    }
     if (latestPlan) {
-      setCategory(latestPlan.category);
-      if (latestPlan.category === 'cardio' || latestPlan.category === 'cycling')
-        setOutsideMode(latestPlan.category);
+      setCategories(latestPlan.categories ?? [...new Set(planSessions.map((session) => session.category ?? latestPlan.category))]);
       setLevel(latestPlan.level);
       setDurationMinutes(latestPlan.durationMinutes ?? 40);
       setSelectedWeekdays(
@@ -176,6 +187,7 @@ export default function HealthScreen() {
       );
       setWeeklyFocus(latestPlan.weeklyFocus ?? 'momentum');
     }
+    setShowDraft(false);
     setView('setup');
   };
 
@@ -189,12 +201,13 @@ export default function HealthScreen() {
   };
 
   const buildPlan = () => {
-    if (planLoading) return;
+    if (planLoading || !previewSessions.length || previewSessions.length !== selectedWeekdays.length) return;
     setPlanLoading('building');
     requestAnimationFrame(() => setTimeout(() => {
       try {
         createWorkoutPlan({
           category,
+          categories,
           level,
           durationMinutes,
           scheduledWeekdays: selectedWeekdays,
@@ -202,6 +215,7 @@ export default function HealthScreen() {
         });
         setReplacements({});
         setSelectedSessionIndex(0);
+        setShowDraft(false);
         setView('plan');
       } catch {
         Alert.alert('Could not build this week', 'Your settings are safe. Please try again.');
@@ -220,7 +234,8 @@ export default function HealthScreen() {
       category: nextCategory,
       level: planLevel,
       durationMinutes: original.durationMinutes,
-      daysPerWeek: 2,
+      daysPerWeek: 1,
+      availableEquipment: nextCategory === 'calisthenics' ? [] : undefined,
       weeklyFocus: nextFocus,
       seed: `${latestPlan.id}:${index}:${nextCategory}:${nextFocus}`,
     })[0];
@@ -272,7 +287,7 @@ export default function HealthScreen() {
   const toggleWeekday = (weekday: number) => {
     setSelectedWeekdays((current) => {
       if (current.includes(weekday)) {
-        return current.length <= 2 ? current : current.filter((item) => item !== weekday);
+        return current.filter((item) => item !== weekday);
       }
       return [...current, weekday].sort((left, right) => weekdayOrder(left) - weekdayOrder(right));
     });
@@ -299,6 +314,7 @@ export default function HealthScreen() {
     completeWorkout({
       title: session.title,
       workoutType: session.category ?? planCategory,
+      plannedSessionId: latestPlan?.id ? session.id : undefined,
       durationMinutes: session.durationMinutes,
       notes: session.exercises
         .map((exercise) => replacements[`${session.id}:${exercise.id}`]?.name ?? exercise.name)
@@ -359,25 +375,37 @@ export default function HealthScreen() {
             onAdjustToday={openTodayAdjustment}
             onConnect={() => setConnectOpen(true)}
           />
+        ) : view === 'setup' && showDraft ? (
+          <>
+            <FlowHeader eyebrow="Workout plan" title="Preview workout plan" onBack={() => setShowDraft(false)} />
+            {previewSessions.map((session, index) => (
+              <Card key={session.id} style={styles.sectionTop}>
+                <Text style={[type.labelMd, styles.secondaryText]}>{new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(datesForSchedule(selectedWeekdays)[index])}</Text>
+                <Text style={[type.titleLg, styles.primaryText]}>{session.title}</Text>
+                <Text style={[type.bodyMd, styles.secondaryText]}>{categoryLabel(session.category ?? category)} · {session.durationMinutes} min</Text>
+              </Card>
+            ))}
+            <Text style={[type.bodyMd, styles.secondaryText, styles.fieldNote]}>
+              {previewSessions.reduce((total, session) => total + session.durationMinutes, 0)} minutes this week
+            </Text>
+            <PrimaryButton label="Save workout plan" onPress={buildPlan} />
+          </>
         ) : view === 'setup' ? (
           <PlanSetup
-            category={category}
-            outsideMode={outsideMode}
+            categories={categories}
             level={level}
             durationMinutes={durationMinutes}
             selectedWeekdays={selectedWeekdays}
             weeklyFocus={weeklyFocus}
             onBack={() => setView('today')}
-            onCategoryChange={setCategory}
-            onOutsideModeChange={(mode) => {
-              setOutsideMode(mode);
-              setCategory(mode);
-            }}
+            onCategoryChange={(item) => setCategories((previous) =>
+              previous.includes(item) ? previous.filter((value) => value !== item) : [...previous, item],
+            )}
             onLevelChange={setLevel}
             onDurationChange={setDurationMinutes}
             onToggleWeekday={toggleWeekday}
             onFocusChange={setWeeklyFocus}
-            onBuild={buildPlan}
+            onBuild={() => setShowDraft(true)}
           />
         ) : (
           <GeneratedPlan
@@ -749,30 +777,26 @@ function TodayBrief({
 }
 
 function PlanSetup({
-  category,
-  outsideMode,
+  categories,
   level,
   durationMinutes,
   selectedWeekdays,
   weeklyFocus,
   onBack,
   onCategoryChange,
-  onOutsideModeChange,
   onLevelChange,
   onDurationChange,
   onToggleWeekday,
   onFocusChange,
   onBuild,
 }: {
-  category: WorkoutPlan['category'];
-  outsideMode: OutsideMode;
+  categories: WorkoutPlan['category'][];
   level: WorkoutPlan['level'];
   durationMinutes: number;
   selectedWeekdays: number[];
   weeklyFocus: WorkoutFocus;
   onBack: () => void;
   onCategoryChange: (category: WorkoutPlan['category']) => void;
-  onOutsideModeChange: (mode: OutsideMode) => void;
   onLevelChange: (level: WorkoutPlan['level']) => void;
   onDurationChange: (duration: number) => void;
   onToggleWeekday: (weekday: number) => void;
@@ -780,14 +804,14 @@ function PlanSetup({
   onBuild: () => void;
 }) {
   const weekDates = currentWeekDates();
-  const location =
-    category === 'gym'
-      ? 'gym'
-      : category === 'calisthenics'
-        ? 'home'
-        : category === 'yoga'
-          ? 'yoga'
-          : 'outside';
+  const choices = [
+    { value: 'calisthenics', label: 'Home', detail: 'Bodyweight', icon: 'home' },
+    { value: 'gym', label: 'Gym', detail: 'Machines and weights', icon: 'health' },
+    { value: 'cardio', label: 'Cardio', detail: 'Walk or run', icon: 'trend' },
+    { value: 'cycling', label: 'Cycling', detail: 'Indoor or outdoor', icon: 'trend' },
+    { value: 'yoga', label: 'Yoga', detail: 'Stretch and restore', icon: 'heart' },
+  ] as const;
+  const canPreview = categories.length > 0 && selectedWeekdays.length >= categories.length;
   return (
     <>
       <FlowHeader eyebrow="Plan setup / 1 of 2" title="Plan around real life." onBack={onBack} />
@@ -796,51 +820,13 @@ function PlanSetup({
         complete it.
       </Text>
 
-      <SetupField number="01" title="Where will you move?">
+      <SetupField number="01" title="Workout types">
         <View style={styles.locationGrid}>
-          <LocationChoice
-            label="Home"
-            detail="Bodyweight + bands"
-            icon="home"
-            selected={location === 'home'}
-            onPress={() => onCategoryChange('calisthenics')}
-          />
-          <LocationChoice
-            label="Gym"
-            detail="Machines + weights"
-            icon="health"
-            selected={location === 'gym'}
-            onPress={() => onCategoryChange('gym')}
-          />
-          <LocationChoice
-            label="Outside"
-            detail="Run or cycle"
-            icon="trend"
-            selected={location === 'outside'}
-            onPress={() => onCategoryChange(outsideMode)}
-          />
-          <LocationChoice
-            label="Yoga"
-            detail="Stretch + restore"
-            icon="heart"
-            selected={location === 'yoga'}
-            onPress={() => onCategoryChange('yoga')}
-          />
+          {choices.map(({ value, ...item }) => (
+            <LocationChoice key={value} {...item} selected={categories.includes(value)}
+              onPress={() => onCategoryChange(value)} />
+          ))}
         </View>
-        {location === 'outside' ? (
-          <View style={styles.segmentedRow}>
-            <Segment
-              label="Run"
-              selected={outsideMode === 'cardio'}
-              onPress={() => onOutsideModeChange('cardio')}
-            />
-            <Segment
-              label="Cycle"
-              selected={outsideMode === 'cycling'}
-              onPress={() => onOutsideModeChange('cycling')}
-            />
-          </View>
-        ) : null}
       </SetupField>
 
       <SetupField number="02" title="What's your starting level?">
@@ -880,7 +866,7 @@ function PlanSetup({
           })}
         </View>
         <Text style={[type.bodySm, styles.secondaryText, styles.fieldNote]}>
-          Choose at least two. Sessions follow these days in order.
+          Pick a day for each workout type. Extra days repeat your selected types in order.
         </Text>
       </SetupField>
 
@@ -896,9 +882,7 @@ function PlanSetup({
           ))}
         </View>
         <Text style={[type.bodySm, styles.secondaryText, styles.fieldNote]}>
-          {durationMinutes} minutes gives each day{' '}
-          {durationMinutes <= 25 ? 'four' : durationMinutes >= 55 ? 'six' : 'five'} movements with
-          room to settle in.
+          Each selected day uses the same session length.
         </Text>
       </SetupField>
 
@@ -930,7 +914,7 @@ function PlanSetup({
           <View style={styles.headerCopy}>
             <SectionLabel>Your shape</SectionLabel>
             <Text style={[type.titleLg, styles.primaryText, styles.copyTop]}>
-              {categoryLabel(category)} / {levelLabel(level)} / {selectedWeekdays.length} days
+              {categories.map(categoryLabel).join(', ') || 'Choose a workout type'} · {levelLabel(level)} · {selectedWeekdays.length} days
             </Text>
             <Text style={[type.bodySm, styles.secondaryText, styles.copyTop]}>
               {durationMinutes} minutes with {focusLabel(weeklyFocus).toLowerCase()} as the lead.
@@ -944,7 +928,9 @@ function PlanSetup({
           </View>
         </View>
       </Card>
-      <PrimaryButton label="Build my week" onPress={onBuild} />
+      {canPreview
+        ? <PrimaryButton label="Preview workout plan" onPress={onBuild} />
+        : <Text style={[type.bodyMd, styles.secondaryText]}>Select a workout type and enough days to preview the week.</Text>}
     </>
   );
 }
@@ -1336,7 +1322,7 @@ function focusLabel(focus: WorkoutFocus) {
 function planLeadTitle(focus: WorkoutFocus) {
   if (focus === 'strength') return 'Strength, then room to recover.';
   if (focus === 'mobility') return 'Control first, strength through range.';
-  if (focus === 'energy') return 'Build the engine without emptying it.';
+  if (focus === 'energy' || focus === 'endurance') return 'Build endurance at a steady pace.';
   return 'A repeatable week that can bend.';
 }
 

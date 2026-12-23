@@ -31,10 +31,10 @@ export default function WelcomeScreen() {
 
       <Animated.View style={[styles.content, { opacity, transform: [{ translateY }] }]}>
         <Text style={[t.displayLg, styles.headline]}>
-          Your evening{'\n'}starts here.
+          Make room for{'\n'}the day ahead.
         </Text>
         <Text style={[t.bodyLg, styles.sub]}>
-          A quiet ritual for people who want to know themselves better.
+          Plan your days and keep meals, movement, habits and spending together.
         </Text>
       </Animated.View>
 
@@ -43,10 +43,10 @@ export default function WelcomeScreen() {
         <Pressable
           onPress={() => router.push('/onboarding/account')}
           accessibilityRole="button"
-          accessibilityLabel="Get started"
+          accessibilityLabel="Create account"
           style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }]}
         >
-          <Text style={[t.titleMd, { color: palette.onPrimary }]}>Get started</Text>
+          <Text style={[t.titleMd, { color: palette.onAction }]}>Create account</Text>
         </Pressable>
         <Pressable
           onPress={() => router.push({ pathname: '/onboarding/account', params: { mode: 'sign-in' } })}
@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   primaryBtn: {
-    backgroundColor: palette.primary,
+    backgroundColor: palette.action,
     borderRadius: radii.xl,
     paddingVertical: spacing.md,
     alignItems: 'center',

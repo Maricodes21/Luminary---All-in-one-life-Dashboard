@@ -1,4 +1,4 @@
-import { recipeCatalog } from './catalog';
+import { getRecipeById } from './catalog';
 import type { MealPlan } from './types';
 
 export type ShoppingCategory = 'Produce' | 'Protein' | 'Dairy' | 'Pantry' | 'Frozen' | 'Other';
@@ -14,7 +14,7 @@ export type ShoppingItem = {
 export function buildShoppingList(plan: MealPlan): ShoppingItem[] {
   const consolidated = new Map<string, ShoppingItem>();
   for (const entry of plan.entries) {
-    const recipe = entry.recipeSnapshot ?? recipeCatalog.find((item) => item.id === entry.recipeId);
+    const recipe = entry.recipeSnapshot ?? getRecipeById(entry.recipeId ?? '');
     if (!recipe) continue;
     for (const ingredient of recipe.ingredients) {
       const name = ingredient.name.trim();
@@ -24,7 +24,7 @@ export function buildShoppingList(plan: MealPlan): ShoppingItem[] {
       const current = consolidated.get(key);
       const quantity =
         Math.max(0, ingredient.quantity ?? 0) *
-        Math.max(0, entry.servingQuantity || 1) /
+        Math.max(0, entry.cookServings ?? (entry.servingQuantity || 1)) /
         Math.max(1, recipe.servings);
       if (current) {
         current.quantity = round(current.quantity + quantity);
@@ -71,7 +71,7 @@ function categorize(name: string): ShoppingCategory {
 function normalizeIngredient(value: string) {
   return value
     .toLowerCase()
-    .replace(/\b(fresh|chopped|diced|sliced|cooked|raw|large|small)\b/g, '')
+    .replace(/\b(fresh|chopped|diced|sliced|large|small)\b/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }

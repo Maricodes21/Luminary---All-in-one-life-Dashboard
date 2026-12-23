@@ -1,0 +1,335 @@
+// Preview and smoke test for a web export configured with a local Supabase URL.
+// No production account or credentials are used.
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const http = require('node:http');
+const path = require('node:path');
+
+const port = Number(process.env.LUMINARY_TEST_PORT ?? 18123);
+const origin = 'http://127.0.0.1:' + port;
+const root = path.resolve(process.env.LUMINARY_WEB_ROOT || path.join(__dirname, '../dist'));
+const owner = '10000000-0000-0000-0000-000000000001';
+const plans = new Map();
+const entries = new Map();
+const logs = new Map();
+const confirmations = new Set();
+const session = () => ({
+  access_token: 'synthetic.testing.token', refresh_token: 'synthetic-testing',
+  expires_at: Math.floor(Date.now() / 1000) + 7200,
+  user: { id: owner, email: 'local-test@example.invalid', app_metadata: {}, user_metadata: {} },
+});
+const contentTypes = {
+  '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png',
+  '.ttf': 'font/ttf', '.css': 'text/css', '.webmanifest': 'application/manifest+json',
+};
+let disconnected = false;
+let onboardingComplete = true;
+const trackerPrefs = new Map();
+let failedRequests = 0;
+
+function bodyAsJson(request) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString())); } catch (error) { reject(error); }
+    });
+    request.on('error', reject);
+  });
+}
+
+const server = http.createServer(async (request, response) => {
+  const url = new URL(request.url, origin);
+  const json = (data, status = 200) => response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
+  if (url.pathname === '/demo') {
+    response.writeHead(200, { 'Content-Type': 'text/html' }).end(
+      '<!doctype html><title>Luminary app test</title><script>localStorage.setItem("sb-127-auth-token", '
+      + JSON.stringify(JSON.stringify(session())) + ');location.replace("/plan");</script>',
+    );
+    return;
+  }
+  if (url.pathname.startsWith('/rest/v1/')) {
+    const table = url.pathname.split('/').at(-1);
+    if (disconnected && table !== 'profiles') {
+      if (request.method !== 'GET') failedRequests++;
+      return json({ message: 'Simulated loss of backend connection' }, 503);
+    }
+    if (table === 'confirm_planned_meal') {
+      const { details } = await bodyAsJson(request);
+      const active = [...logs.values()].find((meal) => meal.plan_entry_id === details.plan_entry_id);
+      if (!confirmations.has(details.id)) {
+        confirmations.add(details.id);
+        if (!active) logs.set(details.id, details);
+      }
+      const saved = active ?? logs.get(details.id);
+      return json(saved ? [saved] : []);
+    }
+    if (table === 'remove_planned_meal') {
+      const { meal_id: id } = await bodyAsJson(request);
+      return json(logs.delete(id));
+    }
+    if (table === 'meals') {
+      if (request.method === 'POST') {
+        for (const record of [await bodyAsJson(request)].flat()) logs.set(record.id, record);
+        return json([], 201);
+      }
+      return json([...logs.values()]);
+    }
+    if ((table === 'meal_plans' || table === 'meal_plan_entries') && request.method === 'POST') {
+      for (const row of [await bodyAsJson(request)].flat()) {
+        (table === 'meal_plans' ? plans : entries).set(row.id, row);
+      }
+      return json([], 201);
+    }
+    if (table === 'meal_plans') {
+      return json([...plans.values()].map((plan) => ({
+        ...plan, meal_plan_entries: [...entries.values()].filter((entry) => entry.plan_id === plan.id),
+      })));
+    }
+    if (table === 'profiles') {
+      if (request.method === 'POST') {
+        const profile = await bodyAsJson(request);
+        onboardingComplete = Boolean(profile.onboarding_complete);
+        return json([], 201);
+      }
+      return json({ onboarding_complete: onboardingComplete, display_name: 'Test Account', goals: [] });
+    }
+    if (table === 'tracker_preferences') return json([...trackerPrefs.values()]);
+    if (table === 'save_tracker_preference') {
+      const pref = await bodyAsJson(request);
+      trackerPrefs.set(pref.pref_section, { section: pref.pref_section, settings: pref.pref_settings });
+      return json(null);
+    }
+    return json([]);
+  }
+  // Do not serve files outside the exported app.
+  let file = path.resolve(root, '.' + decodeURIComponent(url.pathname));
+  if (!file.startsWith(root + path.sep)) file = path.join(root, 'index.html');
+  try {
+    if (!(await fs.stat(file)).isFile()) file = path.join(root, 'index.html');
+  } catch {
+    file = path.join(root, 'index.html');
+  }
+  try {
+    const asset = await fs.readFile(file);
+    response.writeHead(200, { 'Content-Type': contentTypes[path.extname(file)] || 'application/octet-stream' }).end(asset);
+  } catch {
+    response.writeHead(404).end('Export the test build first.');
+  }
+});
+
+async function waitUntil(condition, label) {
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    if (await condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw Error(label);
+}
+
+async function run() {
+  await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
+  if (process.argv.includes('--serve')) {
+    console.log(origin + '/demo');
+    return;
+  }
+  const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME_EXECUTABLE || undefined,
+    headless: true,
+  });
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Africa/Johannesburg', serviceWorkers: 'block' });
+    const page = await context.newPage();
+    page.setDefaultTimeout(14000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('dialog', (dialog) => dialog.accept());
+
+    // Fixtures use a consistent lunchtime and deterministic local dates.
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Johannesburg', dateStyle: 'short' }).format(new Date());
+    await page.clock.setFixedTime(new Date(today + 'T12:30:00+02:00'));
+    await page.goto(origin + '/demo');
+    await page.getByRole('heading', { name: 'Plan', exact: true }).waitFor();
+    await page.getByRole('button', { name: /Meal plan/ }).click();
+    await page.getByRole('button', { name: 'Create my week' }).click();
+    await page.getByRole('checkbox', { name: 'breakfast' }).click();
+    await page.getByRole('checkbox', { name: 'dinner' }).click();
+    await page.getByRole('button', { name: 'Build my plan' }).click();
+    await page.getByText('7 meals and snacks', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Use this plan' }).click();
+    await waitUntil(() => entries.size === 7, 'Week did not sync');
+    const planned = [...entries.values()].find((entry) => entry.local_date === today);
+    assert.ok(planned);
+    const lunch = planned.recipe_snapshot.name;
+    const unrelatedSnack = {
+      id: '10000000-0000-0000-0000-000000000011', user_id: owner, name: 'Apple snack',
+      meal_date: today, consumed_at: today + 'T07:00:00Z', meal_type: 'snack', calories: 100,
+    };
+    // Backfill a snack from another device, then read it through the normal app bootstrap.
+    logs.set(unrelatedSnack.id, unrelatedSnack);
+    await page.goto(origin + '/');
+    await page.getByRole('button', { name: 'Log planned meal' }).click();
+    await page.getByRole('heading', { name: lunch, exact: true }).waitFor();
+    const confirm = page.getByRole('button', { name: 'Log this portion' });
+    disconnected = true;
+    // Dispatching a second click immediately exercises the local idempotency guard.
+    await confirm.evaluate((button) => { button.click(); button.click(); });
+    await page.getByText(lunch, { exact: true }).filter({ visible: true }).first().waitFor();
+    await waitUntil(() => failedRequests > 0, 'Offline log did not attempt to sync');
+    await page.reload();
+    await page.getByText(lunch, { exact: true }).filter({ visible: true }).first().waitFor();
+    await page.locator('a[role=tab][href="/plan"]').click();
+    await page.getByText(/Logged · \d+ kcal/).waitFor();
+    await page.locator('a[role=tab][href="/"]').click();
+    await page.getByText('kcal logged', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Log planned meal' }).count(), 0);
+    await page.getByRole('tab', { name: 'Growth', exact: true }).click();
+    await page.getByText('1 day with meals logged', { exact: true }).filter({ visible: true }).first().waitFor();
+    await page.getByRole('button', { name: 'Meal records' }).click();
+    try {
+      await page.getByRole('heading', { name: 'History', exact: true }).waitFor({ timeout: 5000 });
+    } catch (error) {
+      console.error(page.url(), (await page.locator('body').innerText()).slice(-1500), errors);
+      throw error;
+    }
+    await page.getByText(lunch, { exact: true }).filter({ visible: true }).waitFor();
+    await page.getByRole('button', { name: 'Apple snack snack · 100 kcal' }).waitFor();
+
+    disconnected = false;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await waitUntil(() => logs.size === 2, 'Offline lunch did not sync');
+    const saved = [...logs.values()].find((meal) => meal.plan_entry_id === planned.id);
+    assert.equal(saved.meal_date, today);
+    assert.equal(confirmations.size, 1);
+
+    const second = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Africa/Johannesburg', serviceWorkers: 'block' });
+    const secondPage = await second.newPage();
+    await secondPage.clock.setFixedTime(new Date(today + 'T12:30:00+02:00'));
+    await secondPage.goto(origin + '/demo');
+    await secondPage.getByText(/Logged · \d+ kcal/).waitFor();
+    await second.close();
+
+    disconnected = true;
+    await page.getByRole('button', { name: 'Undo planned log' }).click();
+    await page.getByText(lunch, { exact: true }).filter({ visible: true }).waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Apple snack snack · 100 kcal' }).waitFor();
+    await page.reload();
+    await page.getByRole('button', { name: 'Apple snack snack · 100 kcal' }).waitFor();
+    assert.equal(await page.getByText(lunch, { exact: true }).filter({ visible: true }).count(), 0);
+    disconnected = false;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await waitUntil(() => logs.size === 1, 'Offline undo did not reach the server');
+    assert.ok(logs.has(unrelatedSnack.id));
+    await page.goto(origin + '/plan');
+    await page.getByText(lunch, { exact: true }).filter({ visible: true }).waitFor();
+    await page.getByText('lunch · Review portion', { exact: true }).waitFor();
+    if (process.argv.includes('--pilot')) {
+      await page.goto(origin + '/meals/plan-builder');
+      await page.getByRole('checkbox', { name: 'Month', exact: true }).click();
+      await page.getByRole('checkbox', { name: 'breakfast', exact: true }).click();
+      await page.getByRole('checkbox', { name: 'lunch', exact: true }).click();
+      await page.getByRole('button', { name: 'Build my plan' }).click();
+      const days = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0).getDate();
+      await page.getByText(days + ' meals and snacks', { exact: true }).waitFor();
+
+      await page.goto(origin + '/health');
+      await page.getByRole('button', { name: /Plan your first week/ }).click();
+      await page.getByRole('button', { name: /Gym Machines and weights/ }).click();
+      await page.getByRole('button', { name: /Cycling Indoor or outdoor/ }).click();
+      await page.getByText('Preview workout plan', { exact: true }).click();
+      await page.getByText('140 minutes this week', { exact: true }).waitFor();
+      await page.getByText('Save workout plan', { exact: true }).click();
+      await page.getByText('Mixed sessions', { exact: true }).waitFor();
+
+      await page.goto(origin + '/grocery-budget');
+      await page.getByRole('textbox', { name: 'Amount' }).fill('500');
+      await page.getByText('Weekly', { exact: true }).click();
+      await page.getByRole('button', { name: 'Save grocery allowance' }).click();
+      await page.goto(origin + '/money?capture=1');
+      await page.getByRole('textbox', { name: 'Amount' }).fill('100');
+      await page.getByRole('textbox', { name: 'Merchant' }).fill('Test Grocer');
+      await page.getByRole('checkbox', { name: 'Mark as grocery purchase' }).click();
+      await page.getByText('Log purchase', { exact: true }).click();
+      await page.goto(origin + '/grocery-budget');
+      await page.getByText(/400.*left this week/).waitFor();
+
+      await page.goto(origin + '/tasks-notes?capture=task');
+      await page.getByRole('textbox', { name: 'Title' }).fill('Collect parcel');
+      await page.locator('input[type=date]').fill(today);
+      await page.getByRole('button', { name: 'Save task' }).click();
+      await page.goto(origin + '/plan');
+      await page.getByRole('button', { name: 'Collect parcel Mark done' }).click();
+      await page.goto(origin + '/history');
+      await page.getByRole('button', { name: 'Collect parcel Task completed' }).waitFor();
+
+      await page.goto(origin + '/tasks-notes?capture=note');
+      await page.getByRole('textbox', { name: 'Title' }).fill('Book idea');
+      await page.getByRole('textbox', { name: 'Note body' }).fill('Private test note content');
+      await page.getByRole('button', { name: 'Save note' }).click();
+      await page.goto(origin + '/history');
+      await page.getByRole('button', { name: 'Book idea Note' }).waitFor();
+      assert.equal(await page.getByText('Private test note content', { exact: true }).count(), 0);
+      console.log('Passed pilot UI: monthly meal preview, mixed workout save, shared grocery spending, dated task and private note.');
+    }
+    if (process.argv.includes('--setup')) {
+      onboardingComplete = false;
+      const setup = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Africa/Johannesburg', serviceWorkers: 'block' });
+      const setupPage = await setup.newPage();
+      setupPage.setDefaultTimeout(14000);
+      await setupPage.clock.setFixedTime(new Date(today + 'T12:30:00+02:00'));
+      await setupPage.goto(origin + '/demo');
+      await setupPage.getByRole('heading', { name: 'Your usual week', exact: true }).waitFor();
+      await setupPage.getByRole('checkbox', { name: new Date(today + 'T12:30:00+02:00').toLocaleDateString('en-ZA', { weekday: 'short', timeZone: 'Africa/Johannesburg' }), exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Continue', exact: true }).click();
+      await setupPage.getByRole('checkbox', { name: 'vegetarian', exact: true }).click();
+      await setupPage.getByRole('checkbox', { name: 'None', exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Continue', exact: true }).click();
+      await setupPage.getByText('Improve endurance', { exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Continue', exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Read', exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Continue', exact: true }).click();
+      await setupPage.getByRole('textbox', { name: 'Monthly income' }).fill('6000');
+      await setupPage.getByRole('textbox', { name: 'Bill name' }).fill('Internet');
+      await setupPage.getByRole('textbox', { name: 'Bill amount' }).fill('650');
+      await setupPage.getByRole('textbox', { name: 'Goal name' }).fill('Emergency fund');
+      await setupPage.getByRole('textbox', { name: 'Target amount' }).fill('3000');
+      await setupPage.getByRole('button', { name: 'Review setup', exact: true }).click();
+      await setupPage.getByRole('heading', { name: 'Review your setup' }).waitFor();
+      await setupPage.getByRole('button', { name: 'Open Today', exact: true }).click();
+      await setupPage.getByRole('heading', { name: /Good afternoon/ }).waitFor();
+      assert.ok(onboardingComplete);
+      await waitUntil(() => trackerPrefs.size === 3, 'Confirmed setup preferences did not sync');
+      await setupPage.goto(origin + '/plan');
+      await setupPage.getByRole('button', { name: /Work hours.*09:00/ }).waitFor();
+      await setupPage.goto(origin + '/money');
+      await setupPage.getByRole('button', { name: /Internet.*Unpaid/ }).waitFor();
+      await setupPage.getByText('Record income', { exact: true }).click();
+      await setupPage.getByRole('textbox', { name: 'Name' }).fill('Salary');
+      await setupPage.getByRole('textbox', { name: 'Amount' }).fill('6000');
+      await setupPage.getByRole('button', { name: 'Save income' }).click();
+      await setupPage.getByText(/5.?350.00 after upcoming bills/).waitFor();
+      await setupPage.getByRole('button', { name: /Internet.*Unpaid/ }).click();
+      await setupPage.getByRole('button', { name: 'Record payment' }).click();
+      await setupPage.getByRole('button', { name: /Internet.*Paid/ }).waitFor();
+      await setupPage.getByText(/5.?350.00 after upcoming bills/).waitFor();
+      await setupPage.goto(origin + '/savings');
+      await setupPage.getByRole('button', { name: /Emergency fund/ }).click();
+      await setupPage.getByRole('button', { name: 'Log savings' }).click();
+      await setupPage.getByRole('textbox', { name: 'Contribution', exact: true }).fill('200');
+      await setupPage.getByRole('button', { name: 'Save contribution' }).click();
+      await setupPage.getByText(/R.?200.00/, { exact: false }).filter({ visible: true }).first().waitFor();
+      await setup.close();
+      console.log('Passed setup UI: confirmation, work hours, meal and workout preferences, habit, optional budget and savings transfer.');
+    }
+    assert.deepEqual(errors, []);
+    console.log('Passed app flow: double-tap, offline reload, all five surfaces, second session, offline undo and unrelated snack preserved.');
+  } finally {
+    await browser.close();
+  }
+}
+
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+}).finally(() => { if (!process.argv.includes('--serve')) server.close(); });

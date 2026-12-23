@@ -1,0 +1,43 @@
+import { useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { GoalButton } from '@/components/growth/GoalButton';
+import { MealScreen } from '@/components/meals/MealScreen';
+import { TrackerEditor, PreferenceNote, sectionTitle } from '@/components/onboarding/TrackerEditors';
+import { QuickActionTile } from '@/components/ui/QuickActionTile';
+import { emptyFood, emptyWork, emptyWorkout, preferenceSchemas, type PreferenceKey } from '@/lib/trackerPreferences';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
+
+const fallback = { work: emptyWork, meals: emptyFood, workouts: emptyWorkout };
+
+export default function TrackerPreferencesScreen() {
+  const router = useRouter();
+  const { section, date } = useLocalSearchParams<{ section?: string; date?: string }>();
+  const current = useTrackerPreferences((s) => s.values);
+  const apply = useTrackerPreferences((s) => s.apply);
+  const [draft, setDraft] = useState(current);
+  const [error, setError] = useState('');
+  if (section !== 'work' && section !== 'meals' && section !== 'workouts') {
+    return <MealScreen title="Tracker preferences">
+      {(['work', 'meals', 'workouts'] as const).map((item) => <QuickActionTile key={item}
+        icon={item === 'work' ? 'calendar' : item === 'meals' ? 'meals' : 'health'} label={sectionTitle[item]}
+        onPress={() => router.push({ pathname: '/tracker-preferences', params: { section: item } })} />)}
+      <QuickActionTile icon="check" label="Habits" onPress={() => router.push('/habits')} />
+      <QuickActionTile icon="money" label="Budget" onPress={() => router.push('/(tabs)/money')} />
+    </MealScreen>;
+  }
+  const key: PreferenceKey = section;
+  const onSave = () => {
+    const parsed = preferenceSchemas[key].safeParse(draft[key] ?? fallback[key]);
+    if (!parsed.success) { setError('Check your selections and enter work times in 24-hour format.'); return; }
+    if (key === 'work') apply({ work: preferenceSchemas.work.parse(draft.work ?? fallback.work) });
+    else if (key === 'meals') apply({ meals: preferenceSchemas.meals.parse(draft.meals ?? fallback.meals) });
+    else apply({ workouts: preferenceSchemas.workouts.parse(draft.workouts ?? fallback.workouts) });
+    router.back();
+  };
+  return <MealScreen title={date && key === 'work' ? 'Work hours' : sectionTitle[key]} subtitle={date}>
+    <TrackerEditor section={key} values={draft} onChange={setDraft} date={date}
+      estimate={key === 'meals' ? () => router.push('/meals/profile') : undefined} />
+    {error ? <PreferenceNote>{error}</PreferenceNote> : null}
+    <GoalButton label="Save preferences" onPress={onSave} primary />
+  </MealScreen>;
+}

@@ -14,7 +14,7 @@ import { makeUuid } from '@/lib/meals/state';
 import { recipeImageUri } from '@/lib/meals/recipeImages';
 import { getRecipeVisualSource } from '@/lib/meals/recipeVisuals';
 import { scaleComponentNutrition } from '@/lib/meals/componentNutrition';
-import { recipeTotalMinutes } from '@/lib/meals/planPresentation';
+import { loggedMealForEntry, recipeTotalMinutes } from '@/lib/meals/planPresentation';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
 export default function RecipeDetailScreen() {
@@ -25,7 +25,10 @@ export default function RecipeDetailScreen() {
     .flatMap((plan) => Array.isArray(plan.entries) ? plan.entries : [])
     .find((entry) => entry.id === entryId), [entryId, user?.plans]);
   const snapshot = plannedEntry?.recipeSnapshot;
-  const recipe = getRecipeById(id) ?? (snapshot?.id === id ? snapshot : undefined);
+  const recipe = snapshot?.id === id ? snapshot : getRecipeById(id);
+  const loggedMeal = plannedEntry && loggedMealForEntry(plannedEntry, user?.meals ?? []);
+  const logPlannedMeal = useMealsStore((state) => state.logPlannedMeal);
+  const [logError, setLogError] = useState(false);
   const addMeal = useMealsStore((state) => state.addMeal);
   const recordFeedback = useMealsStore((state) => state.recordSuggestionFeedback);
   const defaultPortion = plannedEntry?.servingQuantity ?? 1;
@@ -62,6 +65,21 @@ export default function RecipeDetailScreen() {
 
   const logRecipe = () => {
     if (!displayedNutrition) return;
+    if (entryId) {
+      if (!plannedEntry || plannedEntry.recipeId !== id) { setLogError(true); return; }
+      logPlannedMeal(plannedEntry, {
+        servingQuantity: portionAmount,
+        nutrition: displayedNutrition,
+        timezone: currentTimezone(),
+        imageUri: displayImageUri,
+      });
+      if (!loggedMealForEntry(plannedEntry, activeMealsUser(useMealsStore.getState())?.meals ?? [])) {
+        setLogError(true);
+        return;
+      }
+      router.replace({ pathname: '/(tabs)/meals', params: { mode: 'today', date: plannedEntry.localDate } });
+      return;
+    }
     const now = new Date();
     const mealType = plannedEntry?.mealType ?? getRecipeById(id)?.mealType ?? mealWindowFor(now);
     addMeal({ id: makeUuid(), name: recipe.name, localDate: localDateKey(now), consumedAt: now.toISOString(), timezone: currentTimezone(), mealType, servingQuantity: portionAmount, servingUnit: 'serving', nutrition: displayedNutrition, source: recipe.source, providerId: recipe.providerId, imageUri: displayImageUri });
@@ -102,8 +120,19 @@ export default function RecipeDetailScreen() {
       <View style={styles.section}><Text style={[type.headlineSm, { color: palette.onSurface }]}>Ingredients</Text>{ingredientRows.map((ingredient) => { const done = checked.has(ingredient.id); return <Pressable key={ingredient.id} onPress={() => setChecked((current) => { const next = new Set(current); if (next.has(ingredient.id)) next.delete(ingredient.id); else next.add(ingredient.id); return next; })} style={styles.ingredient} accessibilityRole="checkbox" accessibilityState={{ checked: done }}><View style={[styles.checkbox, done && styles.checkboxDone]}>{done ? <Icon name="check" size={14} color={palette.onPrimary} /> : null}</View><Text style={[type.bodyMd, { color: done ? palette.onSurfaceVariant : palette.onSurface, flex: 1 }]}>{ingredient.quantity} {ingredient.unit} {ingredient.name}{ingredient.note ? `, ${ingredient.note}` : ''}</Text></Pressable>; })}</View>
       <View style={styles.section}><Text style={[type.headlineSm, { color: palette.onSurface }]}>Instructions</Text>{instructionRows.map((step, index) => <View key={step.id} style={styles.step}><View style={styles.stepNumber}><Text style={[type.labelSm, { color: palette.primary }]}>{index + 1}</Text></View><View style={{ flex: 1 }}><Text style={[type.bodyMd, { color: palette.onSurface }]}>{step.text}</Text><Text style={[type.bodySm, { color: palette.onSurfaceVariant, marginTop: spacing.xs }]}>{step.durationMinutes} min / {step.cue}</Text></View></View>)}</View>
       {entryId ? <Pressable onPress={() => router.push({ pathname: '/meals/substitute', params: { id: entryId } })} style={styles.secondary}><Icon name="swap" size={18} color={palette.primary} /><Text style={[type.labelMd, { color: palette.primary }]}>Substitute meal</Text></Pressable> : null}
-      <Pressable onPress={logRecipe} disabled={!displayedNutrition} style={[styles.primary, !displayedNutrition && { opacity: 0.5 }]} accessibilityRole="button">
-        <Text style={[type.labelMd, { color: palette.onPrimary }]}>Log this portion</Text>
+      {plannedEntry ? (
+        <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
+          {new Date(plannedEntry.localDate + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
+        </Text>
+      ) : null}
+      {logError ? <Text accessibilityRole="alert" style={{ color: palette.error }}>This meal changed. Open the plan to review it.</Text> : null}
+      <Pressable
+        onPress={loggedMeal ? () => router.replace({ pathname: '/history', params: { date: loggedMeal.localDate } }) : logRecipe}
+        disabled={!displayedNutrition && !loggedMeal}
+        style={[styles.primary, !displayedNutrition && !loggedMeal && { opacity: 0.5 }]}
+        accessibilityRole="button"
+      >
+        <Text style={[type.labelMd, { color: palette.onPrimary }]}>{loggedMeal ? 'View logged meal' : 'Log this portion'}</Text>
       </Pressable>
     </MealScreen>
   );

@@ -1,6 +1,6 @@
 export type WorkoutCategory = 'calisthenics' | 'cardio' | 'cycling' | 'gym' | 'yoga';
 export type WorkoutLevel = 'beginner' | 'steady' | 'advanced';
-export type WorkoutFocus = 'strength' | 'mobility' | 'energy' | 'momentum';
+export type WorkoutFocus = 'strength' | 'mobility' | 'energy' | 'momentum' | 'endurance';
 
 export type PlannedExercise = {
   id: string;
@@ -43,6 +43,7 @@ export type WorkoutPlanInput = {
   level: WorkoutLevel;
   durationMinutes: number;
   daysPerWeek?: number;
+  availableEquipment?: readonly string[];
   weeklyFocus?: WorkoutFocus;
   seed?: string;
 };
@@ -2127,7 +2128,7 @@ export function buildWorkoutPlan(input: WorkoutPlanInput): WorkoutSession[] {
   const sessionCount =
     input.daysPerWeek == null
       ? defaultSessionCount
-      : Math.min(6, Math.max(2, Math.round(input.daysPerWeek)));
+      : Math.min(7, Math.max(0, Math.round(input.daysPerWeek)));
   const exerciseCount = input.durationMinutes <= 25 ? 4 : input.durationMinutes >= 55 ? 6 : 5;
   const templates = orderTemplatesForFocus(
     focusTemplates[input.category],
@@ -2137,8 +2138,13 @@ export function buildWorkoutPlan(input: WorkoutPlanInput): WorkoutSession[] {
   const progression = progressionFor(seed, input.category, input.level);
   const pool = movements.filter(
     (item) =>
-      item.category === input.category && levelRank(item.minLevel) <= levelRank(input.level),
+      item.category === input.category &&
+      levelRank(item.minLevel) <= levelRank(input.level) &&
+      (!input.availableEquipment ||
+        item.equipment.every((item) => item === 'bodyweight' || input.availableEquipment?.includes(item))),
   );
+
+  if (!pool.length) return [];
 
   const selections = Array.from({ length: sessionCount }, (_, index) => {
     const template = templates[index % templates.length];
@@ -2192,6 +2198,29 @@ export function buildWorkoutPlan(input: WorkoutPlanInput): WorkoutSession[] {
   });
 }
 
+export function buildMixedWorkoutPlan(
+  input: Omit<WorkoutPlanInput, 'category'> & { categories: readonly WorkoutCategory[]; daysPerWeek: number },
+): WorkoutSession[] {
+  const { categories, daysPerWeek, ...preferences } = input;
+  const types = [...new Set(categories)];
+  const count = Math.min(7, Math.max(0, Math.round(daysPerWeek)));
+  if (!types.length || !count) return [];
+  const slots = Array.from({ length: count }, (_, index) => types[index % types.length]);
+  const sessions = new Map(types.map((category) => [
+    category,
+    buildWorkoutPlan({
+      ...preferences,
+      category,
+      daysPerWeek: slots.filter((type) => type === category).length,
+      availableEquipment: category === 'calisthenics' ? preferences.availableEquipment ?? [] : undefined,
+    }),
+  ]));
+  return slots.flatMap((category) => {
+    const session = sessions.get(category)?.shift();
+    return session ? [session] : [];
+  });
+}
+
 function generatedWarmups(category: WorkoutCategory, focus: string[], seed: string): WarmupExercise[] {
   const pools: Record<WorkoutCategory, Array<[string, string, string]>> = {
     gym: [['Bodyweight good morning', 'Stand tall with hands across your chest.', 'Push the hips back, keep the spine long, then stand smoothly.'], ['Alternating reverse lunge', 'Stand with feet under your hips.', 'Step back softly, lower with control, and alternate sides.'], ['Scapular wall slide', 'Place your back and forearms against a wall.', 'Slide the arms upward without shrugging, then return slowly.'], ['Glute bridge', 'Lie down with feet planted near your hips.', 'Press through the feet and lift the hips without arching your back.']],
@@ -2215,6 +2244,7 @@ function orderTemplatesForFocus(templates: FocusTemplate[], focus: WorkoutFocus)
     strength: ['hinge', 'push', 'pull', 'squat', 'strength'],
     mobility: ['mobility', 'recovery', 'technique'],
     energy: ['conditioning', 'speed', 'tempo', 'base', 'cadence'],
+    endurance: ['base', 'endurance', 'cadence', 'tempo', 'conditioning'],
   };
   const tags = preferredTags[focus];
   return templates

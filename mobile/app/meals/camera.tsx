@@ -1,3 +1,4 @@
+import { expandUpcE } from '../../../supabase/functions/_shared/meals/foodIdentity';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
@@ -42,13 +43,22 @@ export default function MealCameraScreen() {
   const attachmentMode = params.purpose === 'attachment';
   const analysisMode = !barcodeMode && !attachmentMode;
 
-  const onBarcode = async ({ data }: BarcodeScanningResult) => {
+  const onBarcode = async ({ data, type }: BarcodeScanningResult) => {
     if (!barcodeMode || scanned || busy) return;
     setScanned(true);
     setBusy(true);
-    const result = await lookupBarcode(data);
+    const code = type === 'upc_e' ? expandUpcE(data) : data;
+    const result = code ? await lookupBarcode(code) : null;
     setBusy(false);
-    if (result) openManual(router, result);
+    if (result?.requiresLabelReview) {
+      Alert.alert('Check the nutrition label', 'The energy values in this listing disagree. Use the values on your pack.', [
+        { text: 'Scan again', onPress: () => setScanned(false) },
+        { text: 'Enter label', onPress: () => router.replace({
+          pathname: '/meals/manual',
+          params: { name: result.name, notes: 'Barcode: ' + data },
+        }) },
+      ]);
+    } else if (result) openManual(router, result);
     else
       Alert.alert(
         'Barcode not found',
@@ -253,11 +263,14 @@ export default function MealCameraScreen() {
 }
 
 function openManual(router: ReturnType<typeof useRouter>, result: FoodSearchResult) {
-  const nutrition = result.servings[0]?.nutrition ?? result.nutrition;
+  const serving = result.servings[0];
+  const nutrition = serving?.nutrition ?? result.nutrition;
   router.replace({
     pathname: '/meals/manual',
     params: {
       name: result.name,
+      quantity: serving?.quantity.toString(),
+      unit: serving?.unit,
       calories: nutrition?.calories?.toString() ?? '',
       protein: nutrition?.proteinG?.toString() ?? '',
       carbs: nutrition?.carbsG?.toString() ?? '',

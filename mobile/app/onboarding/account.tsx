@@ -27,6 +27,7 @@ export default function AccountScreen() {
   const signingIn = mode === 'sign-in';
   const insets = useSafeAreaInsets();
 
+  const [preferredName, setPreferredName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -41,9 +42,10 @@ export default function AccountScreen() {
     setLoading(true);
     setError(null);
 
-    const { error: authError } = await supabase.auth.signUp({
+    const { data, error: authError } = await supabase.auth.signUp({
       email: normalizedEmail,
       password,
+      options: { data: { display_name: preferredName.trim().slice(0, 80) } },
     });
     setLoading(false);
 
@@ -55,7 +57,11 @@ export default function AccountScreen() {
       );
       return;
     }
-    router.push('/onboarding/profile');
+    if (!data.session) {
+      setError('Check your email to confirm your account, then sign in here.');
+      return;
+    }
+    router.replace('/onboarding/setup');
   }
 
   async function signIn() {
@@ -77,7 +83,8 @@ export default function AccountScreen() {
       setError(authError.message);
       return;
     }
-    router.replace('/onboarding/profile');
+    // The root auth guard restores any confirmed profile and saved setup step.
+    router.replace('/onboarding/setup');
   }
 
   return (
@@ -95,6 +102,11 @@ export default function AccountScreen() {
           <Text accessibilityRole="header" style={[t.headlineLg, styles.headline]}>{signingIn ? 'Sign in' : 'Create your account'}</Text>
 
           <View style={styles.fields}>
+            {!signingIn ? <View>
+              <Text style={[t.labelMd, styles.label]}>Preferred name (optional)</Text>
+              <TextInput style={styles.input} value={preferredName} onChangeText={setPreferredName}
+                maxLength={80} accessibilityLabel="Preferred name" />
+            </View> : null}
             <View>
               <Text style={[t.labelMd, styles.label]}>email</Text>
               <TextInput

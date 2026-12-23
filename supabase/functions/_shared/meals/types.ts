@@ -35,6 +35,7 @@ export interface FoodServing {
 }
 
 export interface FoodSearchResult {
+  requiresLabelReview?: boolean;
   provider: FoodProviderId | string;
   providerId: string;
   name: string;

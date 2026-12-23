@@ -1,3 +1,5 @@
+import { saveRecordsCopy } from '@/lib/recordsExport';
+import { GoalButton } from '@/components/growth/GoalButton';
 import { useState } from 'react';
 import {
   ScrollView,
@@ -52,6 +54,7 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
   const [aiJournalText, setAiJournalText] = useState(profileSettings.aiJournalText ?? false);
   const [aiHealthContext, setAiHealthContext] = useState(profileSettings.aiHealthContext ?? false);
   const [reminderOpen, setReminderOpen] = useState(false);
+  const [exportStatus, setExportStatus] = useState('');
   const [status, setStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -152,6 +155,8 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
       </Card>
 
       <Card>
+        <GoalButton label="Tracker preferences" onPress={() => router.push('/tracker-preferences')} />
+        <GoalButton label="Reminders & quiet hours" onPress={() => router.push('/reminders')} />
         <SectionLabel>Evening reminder</SectionLabel>
         {Platform.OS === 'web' ? <Text style={[type.bodyMd, { color: palette.onSurfaceVariant, marginTop: spacing.sm }]}>
           Reminders are available in the mobile app.
@@ -262,6 +267,10 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
         )}
       </Pressable>
 
+      <QuickActionTile icon="download" label="Export device records" detail="Save your records as a JSON file"
+        onPress={() => void saveRecordsCopy().then((saved) => setExportStatus(saved ? 'Records exported.' : 'Export cancelled.'))
+          .catch(() => setExportStatus('Your records could not be exported. Try again.'))} />
+      {exportStatus ? <Text accessibilityLiveRegion="polite" style={[type.bodySm, { color: palette.onSurfaceVariant }]}>{exportStatus}</Text> : null}
       <Pressable onPress={onSignOut} style={styles.secondaryButton}>
         <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Sign out</Text>
       </Pressable>

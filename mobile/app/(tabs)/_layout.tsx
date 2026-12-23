@@ -2,7 +2,7 @@ import { Tabs } from 'expo-router';
 import { View, StyleSheet } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { palette, glass, spacing, type } from '@luminary/design-system';
+import { palette, glass, radii, spacing, type } from '@luminary/design-system';
 import { Icon } from '@/components/ui/Icon';
 
 export default function TabsLayout() {
@@ -16,9 +16,11 @@ export default function TabsLayout() {
           tabBarLabelStyle: type.bodySm,
           tabBarActiveTintColor: palette.primary,
           tabBarInactiveTintColor: palette.onSurfaceVariant,
+          tabBarActiveBackgroundColor: palette.surfaceContainer,
+          tabBarItemStyle: { borderRadius: radii.lg, marginHorizontal: spacing.xs },
           tabBarStyle: {
             borderTopWidth: 0,
-            backgroundColor: palette.surfaceContainerLow,
+            backgroundColor: palette.surface,
             height: spacing['3xl'] + bottom,
             paddingBottom: spacing.xs + bottom,
             paddingTop: spacing.xs,
@@ -37,10 +39,14 @@ export default function TabsLayout() {
             tabBarIcon: ({ color }) => <Icon name="home" color={color} />,
           }}
         />
+        <Tabs.Screen name="plan" options={{
+          title: 'Plan',
+          tabBarIcon: ({ color }) => <Icon name="calendar" color={color} />,
+        }} />
         <Tabs.Screen
           name="log"
           options={{
-            title: 'Log',
+            title: 'Trackers',
             tabBarIcon: ({ color }) => <Icon name="journal" color={color} />,
           }}
         />
@@ -51,13 +57,7 @@ export default function TabsLayout() {
             tabBarIcon: ({ color }) => <Icon name="trend" color={color} />,
           }}
         />
-        <Tabs.Screen
-          name="profile"
-          options={{
-            title: 'Profile',
-            tabBarIcon: ({ color }) => <Icon name="profile" color={color} />,
-          }}
-        />
+        <Tabs.Screen name="profile" options={{ href: null }} />
         <Tabs.Screen name="journal" options={{ href: null }} />
         <Tabs.Screen name="meals" options={{ href: null }} />
         <Tabs.Screen name="health" options={{ href: null }} />

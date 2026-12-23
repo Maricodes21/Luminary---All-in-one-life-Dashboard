@@ -6,47 +6,38 @@
  */
 
 export const palette = {
-  // Surface hierarchy — the "no-line" foundation. Depth comes from these.
-  surface: '#0c0e10',
-  surfaceContainerLowest: '#0a0c0e',
-  surfaceContainerLow: '#111416',
-  surfaceContainer: '#171a1c',
-  surfaceContainerHigh: '#1d2022',
-  surfaceContainerHighest: '#232629',
-  surfaceBright: '#2a2d30',
+  surface: '#fbf9f4',
+  surfaceContainerLowest: '#fffdf8',
+  surfaceContainerLow: '#f1f1e8',
+  surfaceContainer: '#e8ecdf',
+  surfaceContainerHigh: '#e0e7d9',
+  surfaceContainerHighest: '#d6e0d1',
+  surfaceBright: '#fffdf8',
 
-  // Primary — Focused Blue. The ONE blue. Active states, focus, primary CTAs.
-  primary: '#8cacff',
-  primaryDim: '#2c6dec',
-  primaryFixed: '#769dff',
-  primaryContainer: '#003095',
-  onPrimary: '#001f56',
+  primary: '#0c3026',
+  primaryDim: '#245346',
+  primaryFixed: '#d9f65b',
+  primaryContainer: '#e1edbf',
+  onPrimary: '#fbf9f4',
+  action: '#dcfa55',
+  onAction: '#0c3026',
 
-  // Secondary — Sunrise Orange. Warmth, urgency, morning mode.
-  secondary: '#fe7d5e',
-  secondaryDim: '#f7785a',
-  secondaryContainer: '#5d1900',
+  secondary: '#825010',
+  secondaryDim: '#9a631c',
+  secondaryContainer: '#f2e4c1',
+  tertiary: '#276544',
+  tertiaryDim: '#437558',
+  tertiaryContainer: '#dce9d8',
 
-  // Tertiary — Energetic Green. Completion, fitness mode.
-  tertiary: '#b6ffbf',
-  tertiaryDim: '#49ee7f',
-  tertiaryContainer: '#005321',
-
-  // Error — restrained red.
-  error: '#ff716c',
-  errorContainer: '#690000',
-
-  // Foreground.
-  onSurface: '#eeeef0',
-  onSurfaceVariant: '#aaabad',
-  onSurfaceInverse: '#0c0e10',
-
-  // Outlines — only for ghost borders, never as 1px sectioning lines.
-  outline: '#747578',
-  outlineVariant: '#46484a',
-
-  // Ambient surface tint — used for cool modal glow, not for fills.
-  surfaceTint: '#8cacff',
+  error: '#a0352c',
+  errorContainer: '#f5ded7',
+  onSurface: '#0c3026',
+  onSurfaceVariant: '#45594e',
+  onSurfaceInverse: '#fbf9f4',
+  outline: '#65796d',
+  outlineVariant: '#b8c6b7',
+  surfaceTint: '#74866d',
+  sun: '#e99c2e',
 } as const;
 
 export type PaletteKey = keyof typeof palette;
@@ -96,7 +87,7 @@ export type RadiiKey = keyof typeof radii;
 
 /**
  * Elevation. Drop shadows are forbidden — use these "glow" presets only.
- * Each is a cool, ambient shadow derived from `surfaceTint`.
+ * Each is a subtle, ambient shadow derived from `surfaceTint`.
  */
 export const elevation = {
   none: 'none',
@@ -124,13 +115,13 @@ export const elevation = {
  */
 export const glass = {
   intensity: 60, // expo-blur intensity
-  tint: 'dark' as const,
+  tint: 'light' as const,
   // Use this background under the BlurView when the platform doesn't support backdrop-filter.
-  fallbackBackground: 'rgba(23, 26, 28, 0.6)',
+  fallbackBackground: 'rgba(251, 249, 244, 0.94)',
 } as const;
 
 /**
  * Ghost border helper. Returns the rgba string for a 15% opacity outline-variant.
  * Use ONLY when surface-shift contrast is insufficient. Never as a 1px sectioning line.
  */
-export const ghostBorder = (opacity = 0.15): string => `rgba(70, 72, 74, ${opacity})`;
+export const ghostBorder = (opacity = 0.15): string => `rgba(101, 121, 109, ${opacity})`;

@@ -11,6 +11,10 @@ import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Card } from '@/components/ui/Card';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { ProgressBar } from '@/components/ui/ProgressBar';
+import { DayArc, useLocalClock } from '@/components/ui/DayArc';
+import { dailyGoalsFor } from '@/lib/trackerPreferences';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
+import { formatRand, groceryRemaining } from '@/lib/groceryBudget';
 import { WorkspaceScreen } from '@/components/ui/WorkspaceScreen';
 import { InstallLuminaryCard } from '@/components/web/InstallLuminaryCard';
 import { useGrowth } from '@/hooks/useGrowth';
@@ -18,6 +22,7 @@ import { useSpotifyAuth } from '@/hooks/useSpotifyAuth';
 import { formatHomeDate, isRitualCompletedForDate, selectDailyRitualSignals } from '@/lib/dailyRitual';
 import { habitDayLog } from '@/lib/habits';
 import { nextPlannedMeal } from '@/lib/meals/planPresentation';
+import { localDateKey } from '@/lib/meals/dates';
 import { calculateMealTotals } from '@/lib/meals/totals';
 import { mergeTransactions, transactionsForMonth } from '@/lib/monthlySpending';
 import { fetchRecap } from '@/lib/spotify';
@@ -32,10 +37,14 @@ import { useRitualStore } from '@/stores/useRitualStore';
 
 export default function TodayScreen() {
   const router = useRouter();
+  const now = useLocalClock();
+  const groceryAllowance = useProductionStore((state) => state.groceryAllowance);
+  const nextTask = useProductionStore((state) => state.dailyTasks.find((task) => !task.completedOn && task.dueDate === localDateKey(now)));
   const { width, fontScale } = useWindowDimensions();
   const sideBySide = width / fontScale >= 350;
   const { date, today, progress, records, expenses, habits, wallet } = useGrowth();
   const owner = useAuthStore((s) => s.user?.id);
+  const displayName = useAuthStore((s) => s.displayName);
   const checkToday = useGrowthStore((s) => s.checkToday);
   const toggleHabit = useProductionStore((s) => s.toggleHabitCompletion);
   const recordDecision = useDecisionStore((s) => s.record);
@@ -75,8 +84,9 @@ export default function TodayScreen() {
   const totalHabits = habitsToday.total + legacyCheckoffs.length;
   const mealsToday = mealsUser?.meals.filter((meal) => meal.localDate === today) ?? [];
   const calories = Math.round(calculateMealTotals(mealsToday).calories);
-  const caloriesTarget = mealsUser?.targets[today]?.calories;
-  const upcomingMeal = nextPlannedMeal(mealsUser?.plans ?? [], mealsToday, today, new Date());
+  const foodPreferences = useTrackerPreferences((state) => state.values.meals);
+  const caloriesTarget = dailyGoalsFor(foodPreferences, mealsUser?.targets[today] ?? null)?.calories;
+  const upcomingMeal = nextPlannedMeal(mealsUser?.plans ?? [], mealsUser?.meals ?? [], today, now);
   const moneyHistory = mergeTransactions(
     expenses.map(({ id, transactionDate, amount }) => ({ id, date: transactionDate, amount })),
     wallet.transactions.map(({ id, transaction_date, amount }) => ({ id, date: transaction_date, amount: Number(amount) })),
@@ -105,9 +115,29 @@ export default function TodayScreen() {
   }
 
   return (
-    <WorkspaceScreen title="Today" description={formatHomeDate(date)}>
+    <WorkspaceScreen title={greeting(now, displayName)} description={formatHomeDate(date)}
+      masthead={<Text style={[type.headlineSm, styles.title]}>Luminary</Text>}
+      action={
+      <Pressable accessibilityRole="button" accessibilityLabel="Profile" style={styles.avatar}
+        onPress={() => router.push('/(tabs)/profile')}>
+        <Text style={[type.titleMd, styles.title]}>{displayName?.trim()[0]?.toUpperCase() ?? '•'}</Text>
+      </Pressable>
+    }>
+      <DayArc now={now} />
       <View style={styles.stack}>
-        <DashboardCard icon="meals" label="Meals" featured onPress={() => router.navigate('/(tabs)/meals')}>
+        <Text accessibilityRole="header" style={[type.headlineSm, styles.sectionTitle]}>Quick log</Text>
+        <View style={styles.captureRow}>
+          <Capture icon="meals" label="Meal" featured onPress={() => router.navigate({ pathname: '/(tabs)/meals', params: { capture: '1', mode: 'today' } })} />
+          <Capture icon="money" label="Expense" onPress={() => router.navigate({ pathname: '/(tabs)/money', params: { capture: '1' } })} />
+          <Capture icon="edit" label="Note" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'note' } })} />
+          <Capture icon="check" label="To-do" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'task' } })} />
+        </View>
+        <Text accessibilityRole="header" style={[type.headlineSm, styles.sectionTitle]}>My trackers</Text>
+        <DashboardCard icon="meals" label="Meals" featured onPress={() => router.navigate('/(tabs)/meals')}
+          footer={upcomingMeal ? <GoalButton label="Log planned meal" onPress={() => router.push({
+            pathname: '/meals/recipe',
+            params: { id: upcomingMeal.recipeId ?? 'missing', entryId: upcomingMeal.id },
+          })} /> : null}>
           {caloriesTarget || mealsToday.length ? (
             <Text style={[type.displaySm, styles.metric]}>
               {calories.toLocaleString()} <Text style={[type.bodyMd, styles.muted]}>
@@ -124,7 +154,7 @@ export default function TodayScreen() {
         </DashboardCard>
 
         <View style={[styles.stack, sideBySide && styles.tilePair]}>
-          <DashboardCard icon="health" label="Health" style={sideBySide ? styles.pairedTile : undefined}
+          <DashboardCard icon="health" label="Workouts" style={sideBySide ? styles.pairedTile : undefined}
             onPress={() => router.navigate('/(tabs)/health')}
             footer={plannedWorkout ? <GoalButton label="Change workout time" onPress={() => setWorkoutMinutes(currentMinutes)} /> : null}>
             {plannedWorkout ? <>
@@ -132,9 +162,9 @@ export default function TodayScreen() {
               <Text style={[type.bodySm, styles.muted]}>{workout.title}</Text>
             </> : <Text style={[type.bodyMd, styles.muted]}>{workoutLogged ? 'Workout logged today' : 'No workout scheduled today'}</Text>}
           </DashboardCard>
-          <DashboardCard icon="money" label="Money" style={sideBySide ? styles.pairedTile : undefined}
+          <DashboardCard icon="money" label="Budget" style={sideBySide ? styles.pairedTile : undefined}
             onPress={() => router.navigate('/(tabs)/money')}>
-            {spendingLoading ? <Text style={[type.bodyMd, styles.muted]}>Loading spending…</Text> : <>
+            {groceryAllowance ? <Text style={[type.bodyMd, styles.muted]}>{formatRand(groceryRemaining(groceryAllowance, expenses, today))} left for groceries</Text> : spendingLoading ? <Text style={[type.bodyMd, styles.muted]}>Loading spending…</Text> : <>
               <Text style={[type.headlineSm, styles.metric]}>
                 {monthLogged.toLocaleString('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 })}
               </Text>
@@ -142,6 +172,14 @@ export default function TodayScreen() {
             </>}
           </DashboardCard>
         </View>
+
+        <DashboardCard icon="journal" label="Tasks & notes" onPress={() => router.push('/tasks-notes')}>
+          <Text style={[type.bodyMd, styles.muted]}>{nextTask?.title ?? 'Open your to-dos and quick notes'}</Text>
+        </DashboardCard>
+
+        <DashboardCard icon="heart" label="Mood & music" onPress={() => router.push('/mood')}>
+          <Text style={[type.bodyMd, styles.muted]}>Check in or see today’s listening</Text>
+        </DashboardCard>
 
         <DashboardCard icon="journal" label="Journal" onPress={() => router.navigate('/(tabs)/journal')}>
           <Text style={[type.bodyMd, styles.muted]}>{records.journal.has(today) ? 'Note saved today' : 'No note yet today'}</Text>
@@ -211,6 +249,24 @@ export default function TodayScreen() {
   );
 }
 
+function greeting(now: Date, name: string | null) {
+  const hour = now.getHours();
+  const part = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
+  const preferred = name?.trim().split(/\s+/)[0];
+  return 'Good ' + part + (preferred ? ', ' + preferred : '');
+}
+
+function Capture({ icon, label, featured, onPress }: { icon: IconName; label: string; featured?: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.capture}>
+      <View style={[styles.captureIcon, featured && styles.captureFeatured]}>
+        <Icon name={icon} color={palette.onAction} size={24} />
+      </View>
+      <Text style={[type.labelMd, styles.muted]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 function HabitCheck({ name, done, skipped = false, onPress }: {
   name: string; done: boolean; skipped?: boolean; onPress: () => void;
 }) {
@@ -251,6 +307,12 @@ function DashboardCard({ icon, label, onPress, children, featured, footer, style
 }
 
 const styles = StyleSheet.create({
+  capture: { flex: 1, minWidth: 64, alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs },
+  captureIcon: { width: 62, height: 62, borderRadius: radii.pill, backgroundColor: palette.surfaceContainer,
+    alignItems: 'center', justifyContent: 'center' },
+  captureFeatured: { backgroundColor: palette.action },
+  avatar: { width: 48, height: 48, borderRadius: radii.pill, backgroundColor: palette.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' },
+  captureRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
   stack: { gap: spacing.sm },
   spread: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   title: { color: palette.onSurface },

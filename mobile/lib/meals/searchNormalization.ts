@@ -28,6 +28,7 @@ export function normalizeGatewayResults(value: unknown): FoodSearchResult[] {
     return [
       {
         id: providerId,
+        requiresLabelReview: row.requiresLabelReview === true,
         name,
         source,
         providerId,

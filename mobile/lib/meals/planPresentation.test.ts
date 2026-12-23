@@ -35,8 +35,9 @@ test('Today points to an unlogged meal in the current or next meal window', () =
     { ...current.entries[0], id: 'lunch', name: 'Rice bowl', mealType: 'lunch' as const },
     { ...current.entries[0], id: 'dinner', name: 'Bean tacos', mealType: 'dinner' as const },
   ] };
-  const lunch: MealLogRecord = { ...plan.entries[5], consumedAt: '2026-09-24T12:00:00.000Z', timezone: 'Africa/Johannesburg' };
+  const lunch: MealLogRecord = { ...plan.entries[5], planEntryId: 'lunch', consumedAt: '2026-09-24T12:00:00.000Z', timezone: 'Africa/Johannesburg' };
   assert.equal(nextPlannedMeal([plan], [], date, new Date(`${date}T12:00:00`))?.name, 'Rice bowl');
+  assert.equal(nextPlannedMeal([plan], [{ ...lunch, planEntryId: undefined }], date, new Date(date + 'T12:00:00'))?.name, 'Rice bowl');
   assert.equal(nextPlannedMeal([plan], [lunch], date, new Date(`${date}T12:00:00`))?.name, 'Bean tacos');
   assert.equal(nextPlannedMeal([plan], [], date, new Date(`${date}T23:30:00`)), undefined);
 });

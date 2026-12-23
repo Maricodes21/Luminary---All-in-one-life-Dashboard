@@ -31,3 +31,4 @@ require(path.resolve(__dirname, '../lib/journalIntelligence.test.ts'));
 require(path.resolve(__dirname, '../lib/meals/shoppingList.test.ts'));
 require(path.resolve(__dirname, '../lib/meals/descriptionParser.test.ts'));
 require(path.resolve(__dirname, '../lib/ai/localGateway.test.ts'));
+require(path.resolve(__dirname, '../lib/productionRoutine.test.ts'));

@@ -1,6 +1,7 @@
 export const ONBOARDING_STEPS = [
   'welcome',
   'account',
+  'setup',
   'profile',
   'spotify',
   'body',
@@ -40,11 +41,12 @@ export function routeForAuthState(input: {
 
   if (input.onboardingStatus === 'incomplete') {
     if (inOnboarding) return null;
-    return `/onboarding/${input.resumeStep ?? 'welcome'}`;
+    const step = input.resumeStep;
+    return step && step !== 'welcome' && step !== 'account' ? '/onboarding/' + step as `/onboarding/${OnboardingStep}` : '/onboarding/setup';
   }
 
   const allowed = input.firstSegment !== undefined &&
-    ['(tabs)', 'ritual', 'settings', 'meals', 'habits', 'health', 'personalization', 'music'].includes(input.firstSegment);
+    ['(tabs)', 'ritual', 'settings', 'meals', 'history', 'mood', 'reminders', 'savings', 'tracker-preferences', 'grocery-budget', 'tasks-notes', 'habits', 'health', 'personalization', 'music'].includes(input.firstSegment);
   return allowed ? null : '/(tabs)';
 }
 

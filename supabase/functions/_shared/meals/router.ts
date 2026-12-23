@@ -1,3 +1,4 @@
+import { canonicalGtin, localFoodQuery } from './foodIdentity.ts';
 import { DisabledMealAIProvider } from './ai.ts';
 import {
   hasRelevantFoodMatch,
@@ -160,7 +161,7 @@ export function createMealsApiHandler(dependencies: MealsApiDependencies) {
     if (!query) return error('invalid_query', 'A food search query is required.', 400);
     const locale = typeof input.locale === 'string' ? input.locale : 'en-ZA';
     const initial = await collectProviderResults(dependencies.foodProviders, (provider) =>
-      provider.search({ query, locale, limit: 20 }),
+      provider.search({ query: locale === 'en-ZA' ? localFoodQuery(query) : query, locale, limit: 20 }),
     );
     let allResults = initial.results;
     const degradedProviders = new Set(initial.degradedProviders);
@@ -430,8 +431,8 @@ export function createMealsApiHandler(dependencies: MealsApiDependencies) {
     }
     if (body.action === 'lookup-barcode') {
       const barcode = typeof input.barcode === 'string' ? input.barcode.trim() : '';
-      if (!/^\d{6,14}$/.test(barcode)) {
-        return error('invalid_barcode', 'A 6 to 14 digit barcode is required.', 400);
+      if (!canonicalGtin(barcode)) {
+        return error('invalid_barcode', 'Scan a valid retail barcode.', 400);
       }
       const lookup = await collectProviderResults(dependencies.foodProviders, (provider) =>
         provider.lookupBarcode(barcode, typeof input.locale === 'string' ? input.locale : 'en-ZA'),
@@ -439,7 +440,7 @@ export function createMealsApiHandler(dependencies: MealsApiDependencies) {
       return json({
         data: {
           results: rankFoodResults(
-            lookup.results,
+            lookup.results.filter((result) => result.barcode && canonicalGtin(result.barcode) === canonicalGtin(barcode)),
             barcode,
             new Set(),
             typeof input.locale === 'string' ? input.locale : 'en-ZA',
