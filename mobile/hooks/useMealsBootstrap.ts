@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { supabase } from '@/lib/supabase';
@@ -11,63 +12,86 @@ import type {
   MealMutation,
   MealPlan,
   MealPlanEntry,
+  MealPlanTargets,
   MealsUserData,
   NutritionProfile,
 } from '@/lib/meals/types';
 import { useAuthStore } from '@/stores/useAuthStore';
-import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
+import { useMealsStore } from '@/stores/useMealsStore';
 
 export function useMealsBootstrap() {
   const userId = useAuthStore((state) => state.authResolving ? null : state.user?.id ?? null);
   const activeUserId = useMealsStore((state) => state.activeUserId);
-  const user = useMealsStore(activeMealsUser);
   const hydrateUser = useMealsStore((state) => state.hydrateUser);
   const importLegacyData = useMealsStore((state) => state.importLegacyData);
   const clearSyncedMutation = useMealsStore((state) => state.clearSyncedMutation);
-  const syncing = useRef(false);
 
   useEffect(() => {
     if (!userId || activeUserId !== userId) return;
     let cancelled = false;
+    let hydrated = false;
+    let syncing = false;
+    const isCurrentUser = () =>
+      !cancelled &&
+      useMealsStore.getState().activeUserId === userId &&
+      useAuthStore.getState().user?.id === userId;
+
+    async function flush() {
+      if (!hydrated || syncing || !userId || !isCurrentUser()) return;
+      syncing = true;
+      try {
+        // Observe the current queue after each write so appending a new mutation
+        // during the request cannot cancel the previous mutation's acknowledgement.
+        while (isCurrentUser()) {
+          const mutation = useMealsStore.getState().users[userId]?.syncQueue[0];
+          if (!mutation) break;
+          await syncMutation(userId, mutation);
+          if (isCurrentUser()) clearSyncedMutation(mutation.id);
+        }
+      } catch (error) {
+        console.warn(
+          '[meals] Offline change is waiting to sync',
+          error instanceof Error ? error.message : error,
+        );
+      } finally {
+        syncing = false;
+      }
+    }
+
+    const unsubscribe = useMealsStore.subscribe((state, previous) => {
+      if (state.users[userId]?.syncQueue !== previous.users[userId]?.syncQueue) void flush();
+    });
+    const foreground = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void flush();
+    });
+    const browser = Platform.OS === 'web' && typeof window !== 'undefined' ? window : null;
+    const retryOnline = () => { void flush(); };
+    browser?.addEventListener('online', retryOnline);
 
     void (async () => {
-      await importLegacyMealsOnce(userId, importLegacyData);
-      const data = await loadMealsUser(userId);
-      if (!cancelled && data) hydrateUser(userId, data);
+      try {
+        await importLegacyMealsOnce(userId, importLegacyData);
+        if (!isCurrentUser()) return;
+        const data = await loadMealsUser(userId);
+        if (data && isCurrentUser()) hydrateUser(userId, data);
+      } catch (error) {
+        console.warn(
+          '[meals] Could not refresh account data',
+          error instanceof Error ? error.message : error,
+        );
+      } finally {
+        hydrated = true;
+        void flush();
+      }
     })();
 
     return () => {
       cancelled = true;
+      unsubscribe();
+      foreground.remove();
+      browser?.removeEventListener('online', retryOnline);
     };
-  }, [activeUserId, hydrateUser, importLegacyData, userId]);
-
-  useEffect(() => {
-    if (!userId || activeUserId !== userId || !user?.syncQueue.length || syncing.current) return;
-    let cancelled = false;
-    syncing.current = true;
-
-    void (async () => {
-      for (const mutation of user.syncQueue) {
-        if (cancelled) break;
-        try {
-          await syncMutation(userId, mutation);
-          if (!cancelled) clearSyncedMutation(mutation.id);
-        } catch (error) {
-          console.warn(
-            '[meals] Offline change is waiting to sync',
-            error instanceof Error ? error.message : error,
-          );
-          break;
-        }
-      }
-    })().finally(() => {
-      syncing.current = false;
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeUserId, clearSyncedMutation, user?.syncQueue, userId]);
+  }, [activeUserId, userId, hydrateUser, importLegacyData, clearSyncedMutation]);
 }
 
 async function importLegacyMealsOnce(
@@ -359,16 +383,17 @@ async function syncPlanMutation(userId: string, mutation: MealMutation) {
   }
   if (!Array.isArray(payload)) return;
   for (const plan of payload) {
-    const target = Object.values(useMealsStore.getState().users[userId]?.targets ?? {}).at(-1);
-    if (!target) throw new Error('A nutrition target is required before syncing a plan.');
+    const target = plan.targets;
     const planResult = await supabase.from('meal_plans').upsert({
       id: plan.id,
       user_id: userId,
       week_of: plan.weekOf,
-      calorie_target: target.calories,
-      protein_target_g: target.proteinG,
-      carbs_target_g: target.carbsG,
-      fat_target_g: target.fatG,
+      ...(target !== undefined ? {
+        calorie_target: target?.calories ?? null,
+        protein_target_g: target?.proteinG ?? null,
+        carbs_target_g: target?.carbsG ?? null,
+        fat_target_g: target?.fatG ?? null,
+      } : {}),
       days: [],
       created_at: plan.createdAt,
     });
@@ -463,6 +488,11 @@ function mapMeal(row: Record<string, unknown>): MealLogRecord {
 }
 
 function mapPlan(row: Record<string, unknown>): MealPlan {
+  const targets: MealPlanTargets = {};
+  if (typeof row.calorie_target === 'number') targets.calories = row.calorie_target;
+  if (typeof row.protein_target_g === 'number') targets.proteinG = row.protein_target_g;
+  if (typeof row.carbs_target_g === 'number') targets.carbsG = row.carbs_target_g;
+  if (typeof row.fat_target_g === 'number') targets.fatG = row.fat_target_g;
   const entries = Array.isArray(row.meal_plan_entries)
     ? row.meal_plan_entries.map(mapPlanEntry)
     : [];
@@ -470,6 +500,7 @@ function mapPlan(row: Record<string, unknown>): MealPlan {
     id: String(row.id),
     weekOf: String(row.week_of),
     title: 'Weekly plan',
+    targets: Object.keys(targets).length ? targets : null,
     entries,
     createdAt: String(row.created_at),
   };

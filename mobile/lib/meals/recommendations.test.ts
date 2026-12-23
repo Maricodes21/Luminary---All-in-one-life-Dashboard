@@ -104,6 +104,54 @@ test('overnight recommendation is snack-only and never exceeds remaining calorie
   assert.ok((result.primary?.nutrition.calories ?? Infinity) <= 300);
 });
 
+test('a new account can plan lunch without a nutrition profile or targets', () => {
+  const plan = buildCatalogPlan({
+    recipes: recipeCatalog,
+    weekOf: '2026-07-13',
+    options: { days: 5, mealTypes: ['lunch'] },
+  });
+
+  assert.equal(plan.targets, null);
+  assert.equal(plan.entries.length, 5);
+  assert.equal(new Set(plan.entries.map((entry) => entry.localDate)).size, 5);
+  assert.ok(plan.entries.every((entry) => entry.mealType === 'lunch' && entry.servingQuantity === 1));
+  assert.ok(plan.entries.every((entry) => (entry.nutrition?.calories ?? 0) > 0));
+});
+
+test('a totals-only week still applies a saved ingredient exclusion', () => {
+  const lunch = recipeCatalog.find((recipe) => recipe.mealType === 'lunch')!;
+  const excluded = { ...lunch, id: 'lunch-with-peanuts',
+    ingredients: [{ ...lunch.ingredients[0], name: 'peanut butter' }] };
+  const allowed = { ...lunch, id: 'lunch-with-rice',
+    ingredients: [{ ...lunch.ingredients[0], name: 'rice' }] };
+  const plan = buildCatalogPlan({
+    recipes: [excluded, allowed],
+    profile: { foodAllergies: ['peanut'] },
+    target: null,
+    weekOf: '2026-07-13',
+    options: { days: 1, mealTypes: ['lunch'] },
+  });
+  assert.deepEqual(plan.entries.map((entry) => entry.recipeId), [allowed.id]);
+});
+
+test('a protein-only plan does not impose calories, carbs or fat targets', () => {
+  const plan = buildCatalogPlan({
+    recipes: recipeCatalog,
+    target: { proteinG: 30 },
+    weekOf: '2026-07-13',
+    options: { days: 5, mealTypes: ['lunch'] },
+  });
+
+  assert.equal(plan.targets?.proteinG, 30);
+  assert.equal(plan.targets?.calories, undefined);
+  assert.equal(plan.entries.length, 5);
+  assert.ok(plan.entries.every((entry) => entry.mealType === 'lunch'));
+  const first = plan.entries[0];
+  assert.ok(first.nutrition?.proteinG);
+  assert.equal(planDayMeetsTarget([first], { proteinG: first.nutrition.proteinG }), true);
+  assert.equal(planDayMeetsTarget([first], { proteinG: first.nutrition.proteinG + 1 }), false);
+});
+
 test('weekly catalog plan covers daily calorie and protein targets with balanced macros', () => {
   const plan = buildCatalogPlan({
     recipes: recipeCatalog,

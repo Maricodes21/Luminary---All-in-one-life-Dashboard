@@ -18,7 +18,7 @@ import { getRecipeById, recipeCatalog } from '@/lib/meals/catalog';
 import { planDayMeetsTarget, planDayTotals, recommendForNow } from '@/lib/meals/recommendations';
 import { recipeImageUri } from '@/lib/meals/recipeImages';
 import { calculateMealTotals, calculateRemaining } from '@/lib/meals/totals';
-import type { DailyNutritionTarget, MealLogRecord, MealPlan, MealPlanEntry } from '@/lib/meals/types';
+import type { MealLogRecord, MealPlan, MealPlanEntry, MealPlanTargets } from '@/lib/meals/types';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { buildDailyDecisionContext } from '@/lib/dailyDecisionSystem';
 import { confirmDestructiveAction } from '@/lib/forms/confirmDestructiveAction';
@@ -153,7 +153,7 @@ export default function MealsScreen() {
         ) : (
           <PlanMode
             plan={plan}
-            target={user?.targets[selectedDate] ?? target}
+            target={plan?.targets === undefined ? user?.targets[selectedDate] ?? target : plan.targets}
             hasExpiredPlan={!!user?.plans.length && !plan}
             selectedDate={selectedDate}
             dates={dates}
@@ -522,7 +522,7 @@ function PlanMode({
   onDeletePlan,
 }: {
   plan: MealPlan | null;
-  target: DailyNutritionTarget | null;
+  target: MealPlanTargets | null;
   hasExpiredPlan: boolean;
   selectedDate: string;
   dates: string[];

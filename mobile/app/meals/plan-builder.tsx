@@ -37,36 +37,56 @@ export default function PlanBuilderScreen() {
   const [planError, setPlanError] = useState('');
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [useAi, setUseAi] = useState(false);
-  const [preview, setPreview] = useState<{ plan: MealPlan; days: number; gaps: number; note?: string } | null>(null);
+  const [totalsOnly, setTotalsOnly] = useState(false);
+  const [draft, setPreview] = useState<{
+    owner: string;
+    plan: MealPlan;
+    days: number;
+    gaps: number;
+    note?: string;
+  } | null>(null);
   const [previewDay, setPreviewDay] = useState(0);
   const request = useRef<AbortController | null>(null);
   const owner = useMealsStore((state) => state.activeUserId);
   const [preparationMethods, setPreparationMethods] = useState<PreparationMethod[]>([]);
   const [preparationBalance, setPreparationBalance] = useState<PreparationBalance>('spread');
   const today = localDateKey(new Date());
-  const target = user?.targets[today];
+  const savedProfile = user?.profile;
+  const savedTarget = user?.targets[today];
+  const target = totalsOnly ? null : savedTarget ?? null;
+  const preview = draft?.owner === owner ? draft : null;
   const previewDate = preview ? new Date(`${preview.plan.weekOf}T12:00:00`) : null;
   previewDate?.setDate(previewDate.getDate() + previewDay);
   const previewMeals = preview && previewDate
     ? preview.plan.entries.filter((entry) => entry.localDate === localDateKey(previewDate))
     : [];
 
-  useEffect(() => { ensureTarget(); }, [ensureTarget]);
-  useEffect(() => () => request.current?.abort(), [owner]);
+  useEffect(() => {
+    if (savedProfile) ensureTarget();
+  }, [ensureTarget, savedProfile, today]);
+
+  useEffect(() => {
+    setPreview(null);
+    setIsGenerating(false);
+    setPlanError('');
+    setUseAi(false);
+    setTotalsOnly(false);
+    return () => request.current?.abort();
+  }, [owner]);
 
   const toggleMeal = (mealType: MealType) => setMealTypes((current) => current.includes(mealType) ? current.filter((item) => item !== mealType) : [...current, mealType]);
   const toggleMethod = (method: PreparationMethod) => setPreparationMethods((current) => current.includes(method) ? current.filter((item) => item !== method) : [...current, method]);
   const generate = async () => {
     if (isGenerating) return;
-    if (!user?.profile) {
-      setPlanError('Set your food preferences first.');
+    if (!owner || !user) {
+      setPlanError('Open Meals again once your account is ready.');
       return;
     }
-    if (!target || !mealTypes.length) {
-      setPlanError(!mealTypes.length ? 'Choose at least one meal.' : 'Your nutrition targets are still loading.');
+    if (!mealTypes.length) {
+      setPlanError('Choose at least one meal.');
       return;
     }
-    const { profile } = user;
+    const profile = user.profile ?? {};
     const controller = new AbortController();
     request.current = controller;
     setPlanError('');
@@ -113,8 +133,8 @@ export default function PlanBuilderScreen() {
           history: user.planHistory,
         });
       let plan = build(rankedRecipeIds);
-      let gaps = planNutritionGaps(plan, target, days).length;
-      if (rankedRecipeIds?.length && gaps) {
+      let gaps = target ? planNutritionGaps(plan, target, days).length : 0;
+      if (target && rankedRecipeIds?.length && gaps) {
         const standard = build();
         const standardGaps = planNutritionGaps(standard, target, days).length;
         if (standardGaps < gaps) {
@@ -125,7 +145,7 @@ export default function PlanBuilderScreen() {
       }
       if (plan.entries.length === 0) { setPlanError('No recipes fit these choices. Try changing the meals or preferences.'); return; }
       setPreviewDay(0);
-      setPreview({ plan, days, gaps, note });
+      setPreview({ owner, plan, days, gaps, note });
     } catch {
       if (!controller.signal.aborted) setPlanError('Couldn’t build a plan. Try again.');
     } finally {
@@ -173,7 +193,15 @@ export default function PlanBuilderScreen() {
       </> : null}
       <View style={styles.profileSummary}>
         <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Your settings</Text>
-        <Text style={[type.bodyMd, { color: palette.onSurface, marginTop: spacing.xs }]}>{user?.profile && target ? `${target.calories} calories a day · Up to ${user.profile.maxPrepMinutes ?? 60} min per recipe` : 'Add your food preferences first'}</Text>
+        <Text style={[type.bodyMd, { color: palette.onSurface, marginTop: spacing.xs }]}>{target ? `${target.calories} calories a day` : 'Show nutrition totals'}</Text>
+        {savedTarget ? (
+          <Setting label="Plan without targets" selected={totalsOnly} onPress={() => setTotalsOnly(!totalsOnly)} />
+        ) : null}
+        <Text style={[type.bodySm, { color: palette.onSurfaceVariant, marginTop: spacing.xs }]}>
+          {user?.profile
+            ? `Up to ${user.profile.maxPrepMinutes ?? 60} min per recipe`
+            : 'Browse catalogue recipes. Check the ingredients before cooking.'}
+        </Text>
         <Pressable accessibilityRole="button" onPress={() => router.push('/meals/profile')} style={styles.editProfile}><Text style={[type.titleMd, { color: palette.primary }]}>Edit preferences</Text></Pressable>
       </View>
       {planError ? <Text style={[type.bodySm, { color: palette.error }]}>{planError}</Text> : null}
@@ -183,7 +211,10 @@ export default function PlanBuilderScreen() {
       </Pressable>
       {preview && previewDate ? <ActionSheet visible title="Preview meal plan" onClose={() => setPreview(null)}>
         <Text style={[type.bodyMd, { color: palette.onSurface }]}>
-          {preview.plan.entries.length} meals and snacks · {preview.days - preview.gaps} of {preview.days} days meet your targets
+          {preview.plan.entries.length} meals and snacks
+          {preview.plan.targets
+            ? ` · ${preview.days - preview.gaps} of ${preview.days} days meet your targets`
+            : ''}
         </Text>
         {preview.gaps ? <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>You can save this and adjust the days with gaps.</Text> : null}
         {preview.note ? <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>{preview.note}</Text> : null}
@@ -208,7 +239,7 @@ export default function PlanBuilderScreen() {
           {previewMeals.length === 0 ? <Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>No meals planned for this day.</Text> : null}
         </View>
         <GoalButton label="Use this plan" primary onPress={() => {
-          if (useMealsStore.getState().activeUserId !== owner) return;
+          if (useMealsStore.getState().activeUserId !== preview.owner) return;
           replacePlans([preview.plan]);
           router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan' } });
         }} />

@@ -80,6 +80,15 @@ export type DailyNutritionTarget = {
   calculatedAt: string;
 };
 
+export type MealPreferences = Pick<
+  NutritionProfile,
+  'dietaryPreferences' | 'foodAllergies' | 'dislikedIngredients' | 'maxPrepMinutes'
+>;
+
+export type MealPlanTargets = Partial<
+  Pick<DailyNutritionTarget, 'calories' | 'proteinG' | 'carbsG' | 'fatG'>
+>;
+
 export type MealMutation = {
   id: string;
   action: 'create' | 'update' | 'delete';
@@ -247,6 +256,8 @@ export type MealPlan = {
   id: string;
   weekOf: string;
   title: string;
+  /** Undefined for older local plans. Null means the plan has no nutrition targets. */
+  targets?: MealPlanTargets | null;
   entries: MealPlanEntry[];
   createdAt: string;
 };

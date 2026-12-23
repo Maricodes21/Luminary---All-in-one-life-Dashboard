@@ -2,13 +2,19 @@
 
 **23 December 2026 · Production proposal for Mari**
 
-Base `origin/develop` at `dd0013b` · branch `codex/luminary-production` · planning and research only
+Base `origin/develop` at `dd0013b` · branch `codex/luminary-production`
 
 **Decided with Mari** — South Africa first, international fallback, and an open-data pilot with no new recurring API spend wherever possible. Keep the current Expo app and Supabase project. Treat paid options as experiments that need evidence and a separate spending decision.
 
 **My recommendation** — Make a real lunch the first milestone. Sign in, skip nutrition targets, schedule lunch, check the portion, log it offline and reopen the app. A single entry should explain every change in Today, Plan, Meals, History and Growth. Undo from History should put lunch back on the plan. This proves the design, persistence and nutrition pipeline together before we migrate every tracker.
 
 [Screen and storage contracts](records.md) · [Food, recipes and training engines](engines.md) · [Provider evidence and live SA results](research.md) · [Repeatable probe](probe.cjs)
+
+## Implementation status
+
+The first Meals slice is in the existing planner. A signed-in account can build and save a catalogue plan with nutrition totals. An account with confirmed targets can use them or turn them off for that plan. Each plan keeps its target snapshot. The pending queue retries on foreground and when the web connection returns. A failed fetch keeps the cached diary and plans available. The optional-target migration must be applied before testing against a hosted backend.
+
+Verified on the isolated web build with a local test API and in a local PostgreSQL migration rehearsal. The approved navigation, registration preferences and shared lunch occurrence remain part of the first milestone.
 
 ## What the pilot should do
 
@@ -59,4 +65,4 @@ Each row ends in a walkthrough for Mari. Keep each change independently switchab
 
 The approved reference is the December 23 state of `deliverables/Luminary-daily-tracker-script.md` and `deliverables/luminary-plan-2026-12-15/preview/` in the original checkout. Use its `AGENTS.md`, `design-qa.md`, `src/Prototype.tsx` and selected studies. The [design fingerprint list](design.sha256) identifies the exact versions of 44 reference files relative to the original deliverables directory. These local files are outside the tracked base. Match the checksums before porting and resolve any differences against the latest approved walkthrough. The older December 14 design pack and August navigation notes are historical. [The screen contract](records.md) captures the selected behaviours on this branch.
 
-At the base revision, the focused mobile suites passed 172 tests and the Meals backend suites passed 41. The [research log](research.md) distinguishes live data tests from source inspection and historical benchmarks. No production database, hosted configuration, build or release was changed.
+At the base revision, the focused mobile suites passed 172 tests and the Meals backend suites passed 41. The [research log](research.md) distinguishes live data tests from source inspection and historical benchmarks. That planning run used local code and public food lookups.
