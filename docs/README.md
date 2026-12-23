@@ -2,6 +2,10 @@
 
 Reference assets, historical originals, mockups, and living implementation plans.
 
+## Production planning
+
+- [Luminary production plan](production/README.md) covers the approved December prototype, shared records, South African food sources and workout recommendations.
+
 ## Current release
 
 - `releases/2026-08-luminary-mobile.md` - release summary and review guide.
