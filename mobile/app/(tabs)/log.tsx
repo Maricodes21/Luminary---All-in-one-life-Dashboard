@@ -14,8 +14,10 @@ const destinations = [
 export default function LogScreen() {
   const router = useRouter();
   return (
-    <WorkspaceScreen title="Log">
+    <WorkspaceScreen title="Trackers">
       <View style={styles.list}>
+        <QuickActionTile icon="journal" label="Tasks & notes" detail="Capture a task or a note" onPress={() => router.push('/tasks-notes')} />
+        <QuickActionTile icon="calendar" label="History" detail="Review dated records" onPress={() => router.push('/history')} />
         {destinations.map(({ icon, title, detail, route }) => (
           <QuickActionTile key={title} icon={icon} label={title} detail={detail} onPress={() => router.navigate(route)} />
         ))}

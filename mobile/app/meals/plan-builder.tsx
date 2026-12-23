@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 
+import { estimateGroceries, formatRand, groceryRemaining } from '@/lib/groceryBudget';
+import { useProductionStore } from '@/stores/useProductionStore';
+import { buildShoppingList } from '@/lib/meals/shoppingList';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Icon } from '@/components/ui/Icon';
 import { GoalButton } from '@/components/growth/GoalButton';
-import { recipeCatalog, type PreparationMethod } from '@/lib/meals/catalog';
+import { planningRecipes, type PreparationMethod } from '@/lib/meals/catalog';
 import { localDateKey } from '@/lib/meals/dates';
 import { mealAiAvailable, rankWithMealAi } from '@/lib/meals/localMealAi';
 import { buildCatalogPlan, isRecipeAllowed, planNutritionGaps, type PreparationBalance } from '@/lib/meals/recommendations';
@@ -27,15 +30,20 @@ const preparationChoices: { value: PreparationMethod; label: string }[] = [
 
 export default function PlanBuilderScreen() {
   const router = useRouter();
+  const { date } = useLocalSearchParams<{ date?: string }>();
   const user = useMealsStore(activeMealsUser);
   const ensureTarget = useMealsStore((state) => state.ensureTarget);
   const replacePlans = useMealsStore((state) => state.replacePlans);
-  const [days, setDays] = useState<5 | 7>(7);
+  const [period, setPeriod] = useState<'week' | 'month'>('week');
   const [mealTypes, setMealTypes] = useState<MealType[]>(['breakfast', 'lunch', 'dinner']);
   const [highProtein, setHighProtein] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [planError, setPlanError] = useState('');
   const [adjustOpen, setAdjustOpen] = useState(false);
+  const allowance = useProductionStore((state) => state.groceryAllowance);
+  const expenses = useProductionStore((state) => state.expenses);
+  const prices = useProductionStore((state) => state.groceryPrices);
+  const [ignoreAllowance, setIgnoreAllowance] = useState(false);
   const [useAi, setUseAi] = useState(false);
   const [totalsOnly, setTotalsOnly] = useState(false);
   const [draft, setPreview] = useState<{
@@ -51,10 +59,18 @@ export default function PlanBuilderScreen() {
   const [preparationMethods, setPreparationMethods] = useState<PreparationMethod[]>([]);
   const [preparationBalance, setPreparationBalance] = useState<PreparationBalance>('spread');
   const today = localDateKey(new Date());
+  const requestedDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
+  const requestedDay = new Date(requestedDate + 'T12:00:00');
+  const start = period === 'month' ? requestedDate.slice(0, 7) + '-01' : requestedDate;
+  const days = period === 'month'
+    ? new Date(requestedDay.getFullYear(), requestedDay.getMonth() + 1, 0).getDate()
+    : 7;
   const savedProfile = user?.profile;
   const savedTarget = user?.targets[today];
   const target = totalsOnly ? null : savedTarget ?? null;
   const preview = draft?.owner === owner ? draft : null;
+  const estimate = preview ? estimateGroceries(buildShoppingList(preview.plan), prices) : null;
+  const available = allowance && !ignoreAllowance ? groceryRemaining(allowance, expenses, today) : null;
   const previewDate = preview ? new Date(`${preview.plan.weekOf}T12:00:00`) : null;
   previewDate?.setDate(previewDate.getDate() + previewDay);
   const previewMeals = preview && previewDate
@@ -102,7 +118,7 @@ export default function PlanBuilderScreen() {
         dates.add(meal.localDate);
         recent.set(meal.providerId, dates);
       }
-      const eligible = recipeCatalog.filter((recipe) => mealTypes.includes(recipe.mealType) && isRecipeAllowed(recipe, profile));
+      const eligible = planningRecipes.filter((recipe) => mealTypes.includes(recipe.mealType) && isRecipeAllowed(recipe, profile));
       const familiarRecipeIds = new Set(eligible
         .filter(({ providerId }) => providerId && (recent.get(providerId)?.size ?? 0) >= 2)
         .map(({ id }) => id));
@@ -125,10 +141,10 @@ export default function PlanBuilderScreen() {
       }
       if (controller.signal.aborted || useMealsStore.getState().activeUserId !== owner) return;
       const build = (ranking?: string[]) => buildCatalogPlan({
-          recipes: recipeCatalog,
+          recipes: planningRecipes,
           profile,
           target,
-          weekOf: today,
+          weekOf: start,
           options: { days, mealTypes, highProtein, preparationMethods, preparationBalance, familiarRecipeIds, rankedRecipeIds: ranking },
           history: user.planHistory,
         });
@@ -155,7 +171,13 @@ export default function PlanBuilderScreen() {
 
   return (
     <MealScreen title="Build a meal plan">
-      <ChoiceGroup label="Plan length" values={[5, 7] as const} value={days} onChange={setDays} format={(value) => `${value} days`} />
+      <View style={styles.group}>
+        <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Plan period</Text>
+        <View style={styles.row}>
+          <Toggle label="Week" selected={period === 'week'} onPress={() => setPeriod('week')} />
+          <Toggle label="Month" selected={period === 'month'} onPress={() => setPeriod('month')} />
+        </View>
+      </View>
       <View style={styles.group}>
         <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Meals to plan</Text>
         <View style={styles.row}>{planMealTypes.map((mealType) => <Toggle key={mealType} label={mealType} selected={mealTypes.includes(mealType)} onPress={() => toggleMeal(mealType)} />)}</View>
@@ -204,6 +226,16 @@ export default function PlanBuilderScreen() {
         </Text>
         <Pressable accessibilityRole="button" onPress={() => router.push('/meals/profile')} style={styles.editProfile}><Text style={[type.titleMd, { color: palette.primary }]}>Edit preferences</Text></Pressable>
       </View>
+      <View style={styles.profileSummary}>
+        <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Groceries</Text>
+        <Text style={[type.bodyMd, { color: palette.onSurface }]}>
+          {available == null ? 'Plan without a grocery limit' : formatRand(available) + ' left this ' + allowance?.period}
+        </Text>
+        <Pressable accessibilityRole="button" style={styles.editProfile} onPress={() => router.push('/grocery-budget')}>
+          <Text style={[type.titleMd, { color: palette.primary }]}>{allowance ? 'Change grocery allowance' : 'Set grocery allowance'}</Text>
+        </Pressable>
+        {allowance ? <Setting label="Plan without a limit" selected={ignoreAllowance} onPress={() => setIgnoreAllowance(!ignoreAllowance)} /> : null}
+      </View>
       {planError ? <Text style={[type.bodySm, { color: palette.error }]}>{planError}</Text> : null}
       <Pressable onPress={() => void generate()} disabled={isGenerating} style={styles.generate} accessibilityRole="button" accessibilityLabel={isGenerating ? 'Building your plan' : 'Build my plan'}>
         {isGenerating ? <ActivityIndicator color={palette.onPrimary} /> : null}
@@ -217,6 +249,12 @@ export default function PlanBuilderScreen() {
             : ''}
         </Text>
         {preview.gaps ? <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>You can save this and adjust the days with gaps.</Text> : null}
+        {estimate ? (
+          <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
+            {formatRand(estimate.knownCents)} in known grocery costs
+            {estimate.missing ? ' · ' + estimate.missing + ' items need pack prices' : ''}
+          </Text>
+        ) : null}
         {preview.note ? <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>{preview.note}</Text> : null}
         <View style={styles.previewDay}>
           <Pressable accessibilityRole="button" accessibilityLabel="Previous plan day" disabled={previewDay === 0}
@@ -241,15 +279,11 @@ export default function PlanBuilderScreen() {
         <GoalButton label="Use this plan" primary onPress={() => {
           if (useMealsStore.getState().activeUserId !== preview.owner) return;
           replacePlans([preview.plan]);
-          router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan' } });
+          router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan', selectedDate: requestedDate } });
         }} />
       </ActionSheet> : null}
     </MealScreen>
   );
-}
-
-function ChoiceGroup<T extends number>({ label, values, value, onChange, format }: { label: string; values: readonly T[]; value: T; onChange: (value: T) => void; format: (value: T) => string }) {
-  return <View style={styles.group}><Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>{label}</Text><View style={styles.row}>{values.map((item) => <Toggle key={item} label={format(item)} selected={item === value} onPress={() => onChange(item)} />)}</View></View>;
 }
 
 function Toggle({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {

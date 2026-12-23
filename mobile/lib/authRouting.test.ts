@@ -94,3 +94,9 @@ test('existing-account signup errors direct the user to sign in', () => {
   const source = fs.readFileSync(path.resolve(__dirname, '../app/onboarding/account.tsx'), 'utf8');
   assert.match(source, /This email already has an account\. Sign in below\./);
 });
+
+
+test('a signed-in user can open History without being redirected to Today', () => {
+  assert.equal(routeForAuthState({ hasSession: true, onboardingStatus: 'complete', firstSegment: 'history' }), null);
+  assert.equal(routeForAuthState({ hasSession: false, onboardingStatus: 'incomplete', firstSegment: 'history' }), '/onboarding/welcome');
+});

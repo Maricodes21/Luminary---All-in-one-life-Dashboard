@@ -4,7 +4,8 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import type { BodyProfile } from '@/lib/nutrition';
 import { parseExpenseNotification } from '@/lib/expenseNotifications';
 import { buildMealPlanWeek } from '@/lib/planning';
-import { buildWorkoutPlan, type WorkoutFocus, type WorkoutSession } from '@/lib/workoutPlanning';
+import type { GroceryAllowance, GroceryPrice } from '@/lib/groceryBudget';
+import { buildMixedWorkoutPlan, type WorkoutFocus, type WorkoutSession } from '@/lib/workoutPlanning';
 import { moveWorkoutToWeekday, replaceWorkoutSession } from '@/lib/workoutPlanEditing';
 import { isHabitSkippedOn, localDateKey, previousLocalDate } from '@/lib/habits';
 
@@ -114,6 +115,7 @@ export type WorkoutPlan = {
   level: 'beginner' | 'steady' | 'advanced';
   durationMinutes?: number;
   scheduledWeekdays?: number[];
+  categories?: WorkoutPlan['category'][];
   weeklyFocus?: WorkoutFocus;
   days: string[];
   sessions?: WorkoutSession[];
@@ -130,7 +132,7 @@ export type DailyWorkoutAdjustment = {
   reason: NonNullable<WorkoutPlan['adjustmentReason']>;
 };
 
-export type WorkoutPlanSetup = Pick<WorkoutPlan, 'category' | 'level'> & {
+export type WorkoutPlanSetup = Pick<WorkoutPlan, 'category' | 'categories' | 'level'> & {
   durationMinutes: number;
   scheduledWeekdays: number[];
   weeklyFocus: WorkoutFocus;
@@ -140,6 +142,7 @@ export type LocalWorkoutLog = {
   id: string;
   workoutDate: string;
   workoutType: WorkoutPlan['category'];
+  plannedSessionId?: string;
   title: string;
   durationMinutes: number;
   guidedWorkoutId?: string;
@@ -166,10 +169,14 @@ export type Expense = {
   merchant: string;
   amount: number;
   category: ExpenseCategory;
+  grocery?: boolean;
   transactionDate: string;
   note?: string;
   source: 'manual' | 'notification';
 };
+
+export type DailyTask = { id: string; title: string; dueDate: string | null; completedOn: string | null };
+export type QuickNote = { id: string; title: string; body: string; createdOn: string; updatedAt: string };
 
 export type Budget = {
   id: string;
@@ -208,6 +215,10 @@ type ProductionState = {
   workoutAdjustments: Record<string, DailyWorkoutAdjustment>;
   expenses: Expense[];
   budgets: Budget[];
+  groceryAllowance: GroceryAllowance | null;
+  groceryPrices: Record<string, GroceryPrice>;
+  dailyTasks: DailyTask[];
+  quickNotes: QuickNote[];
   monthlyIncome: number;
   monthlyBudget: number;
   savingGoals: SavingGoal[];
@@ -248,6 +259,11 @@ type ProductionState = {
   completeWorkout: (workout: Omit<LocalWorkoutLog, 'id' | 'workoutDate'> & { workoutDate?: string }) => void;
   addExpense: (expense: Omit<Expense, 'id' | 'transactionDate' | 'source'> & Partial<Pick<Expense, 'transactionDate' | 'source'>>) => void;
   addBudget: (category: ExpenseCategory, limit: number) => void;
+  setGroceryAllowance: (allowance: GroceryAllowance | null) => void;
+  setGroceryPrice: (id: string, price: GroceryPrice) => void;
+  saveDailyTask: (task: Omit<DailyTask, 'id' | 'completedOn'>, taskId?: string) => void;
+  toggleDailyTask: (taskId: string, day: string) => void;
+  saveQuickNote: (note: Pick<QuickNote, 'title' | 'body'>, noteId?: string) => void;
   updateBudget: (category: ExpenseCategory, limit: number) => void;
   updateMonthlyPlan: (income: number, monthlyBudget: number) => void;
   addSavingGoal: (name: string, targetAmount: number) => void;
@@ -314,6 +330,10 @@ export const useProductionStore = create<ProductionState>()(
       monthlyIncome: 0,
       monthlyBudget: 0,
       budgets: [],
+      groceryAllowance: null,
+      groceryPrices: {},
+      dailyTasks: [],
+      quickNotes: [],
       savingGoals: [],
       expensePrompts: [],
       syncQueue: [],
@@ -506,18 +526,20 @@ export const useProductionStore = create<ProductionState>()(
           mealPlan: [],
           syncQueue: [...state.syncQueue, enqueue('meal_plan', 'delete', { weekOf: today(), ids: state.mealPlan.map((day) => day.id) })],
         })),
-      createWorkoutPlan: ({ category, level, durationMinutes, scheduledWeekdays, weeklyFocus }) =>
+      createWorkoutPlan: ({ category, categories, level, durationMinutes, scheduledWeekdays, weeklyFocus }) =>
         set((state) => {
-          const sessions = buildWorkoutPlan({
-            category,
+          const sessions = buildMixedWorkoutPlan({
+            categories: categories ?? [category],
             level,
             durationMinutes,
             daysPerWeek: scheduledWeekdays.length,
             weeklyFocus,
             seed: today(),
           });
+          if (!sessions.length || sessions.length !== scheduledWeekdays.length) return state;
           const plan = {
             id: id('workout'),
+            categories: categories ?? [category],
             weekOf: today(),
             category,
             level,
@@ -625,12 +647,15 @@ export const useProductionStore = create<ProductionState>()(
         }),
       completeWorkout: (workout) =>
         set((state) => {
-          if (workout.guidedWorkoutId &&
-              state.workoutLogs.some((log) => log.guidedWorkoutId === workout.guidedWorkoutId)) return state;
+          const workoutDate = workout.workoutDate ?? today();
+          if (state.workoutLogs.some((log) =>
+            (workout.guidedWorkoutId && log.guidedWorkoutId === workout.guidedWorkoutId) ||
+            (workout.plannedSessionId && log.plannedSessionId === workout.plannedSessionId && log.workoutDate === workoutDate),
+          )) return state;
           const item = {
             ...workout,
             id: id('workout_log'),
-            workoutDate: workout.workoutDate ?? today(),
+            workoutDate,
           };
           return {
             workoutLogs: [item, ...state.workoutLogs],
@@ -650,6 +675,23 @@ export const useProductionStore = create<ProductionState>()(
             syncQueue: [...state.syncQueue, enqueue('expense', 'create', item)],
           };
         }),
+      setGroceryAllowance: (groceryAllowance) => set({ groceryAllowance }),
+      setGroceryPrice: (id, price) => set((state) => ({ groceryPrices: { ...state.groceryPrices, [id]: price } })),
+      saveDailyTask: (details, taskId) => set((state) => ({
+        dailyTasks: taskId
+          ? state.dailyTasks.map((task) => task.id === taskId ? { ...task, ...details } : task)
+          : [{ ...details, id: id('task'), completedOn: null }, ...state.dailyTasks],
+      })),
+      toggleDailyTask: (taskId, day) => set((state) => ({
+        dailyTasks: state.dailyTasks.map((task) => task.id === taskId
+          ? { ...task, completedOn: task.completedOn ? null : day }
+          : task),
+      })),
+      saveQuickNote: (details, noteId) => set((state) => ({
+        quickNotes: noteId
+          ? state.quickNotes.map((note) => note.id === noteId ? { ...note, ...details, updatedAt: now() } : note)
+          : [{ ...details, id: id('note'), createdOn: today(), updatedAt: now() }, ...state.quickNotes],
+      })),
       addBudget: (category, limit) =>
         set((state) => {
           const item = { id: id('budget'), category, limit };
@@ -744,6 +786,10 @@ export const useProductionStore = create<ProductionState>()(
         workoutAdjustments: state.workoutAdjustments,
         expenses: state.expenses,
         budgets: state.budgets,
+        groceryAllowance: state.groceryAllowance,
+        groceryPrices: state.groceryPrices,
+        dailyTasks: state.dailyTasks,
+        quickNotes: state.quickNotes,
         monthlyIncome: state.monthlyIncome,
         monthlyBudget: state.monthlyBudget,
         savingGoals: state.savingGoals,

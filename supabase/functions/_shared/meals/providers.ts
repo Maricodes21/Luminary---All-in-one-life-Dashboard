@@ -1,3 +1,4 @@
+import { canonicalGtin } from './foodIdentity.ts';
 import type {
   FoodSearchProvider,
   FoodSearchQuery,
@@ -5,11 +6,16 @@ import type {
   FoodServing,
 } from './types.ts';
 
+const OFF_HEADERS = {
+  accept: 'application/json',
+  'user-agent': 'Luminary/1.0 (https://github.com/Maricodes21/Luminary---All-in-one-life-Dashboard)',
+};
+
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 function finiteNumber(value: unknown): number | undefined {
-  const number = typeof value === 'string' ? Number(value) : value;
-  return typeof number === 'number' && Number.isFinite(number) ? number : undefined;
+  const number = typeof value === 'string' && value.trim() ? Number(value) : value;
+  return typeof number === 'number' && Number.isFinite(number) && number >= 0 ? number : undefined;
 }
 
 function compactServing(serving: FoodServing): FoodServing {
@@ -49,17 +55,24 @@ function normalizeOpenFoodFactsProduct(value: unknown): FoodSearchResult | null 
     nutriments.carbohydrates_serving,
     nutriments.fat_serving,
   ];
+  const portion = parseServingLabel(product.serving_size);
   const hasServingNutrition =
     typeof product.serving_size === 'string' &&
-    Boolean(product.serving_size.trim()) &&
+    Boolean(product.serving_size.trim()) && (portion.quantity ?? 0) > 0 &&
     servingNutrition.every((item) => finiteNumber(item) !== undefined);
   const suffix = hasServingNutrition ? 'serving' : '100g';
   const servingLabel = hasServingNutrition
-    ? parseServingLabel(product.serving_size)
+    ? portion
     : { label: '100 g', quantity: 100, unit: 'g' };
+
+  const kcal = finiteNumber(nutriments['energy-kcal_' + suffix]);
+  const kj = finiteNumber(nutriments['energy-kj_' + suffix]);
+  const requiresLabelReview = kcal != null && kj != null &&
+    (kcal === 0 ? kj !== 0 : Math.abs(kj / (4.184 * kcal) - 1) > 0.05);
 
   return {
     provider: 'open_food_facts',
+    requiresLabelReview,
     providerId: `open_food_facts:${code}`,
     name,
     brand: typeof product.brands === 'string' ? product.brands.trim() || undefined : undefined,
@@ -70,7 +83,7 @@ function normalizeOpenFoodFactsProduct(value: unknown): FoodSearchResult | null 
     nutritionBasis: hasServingNutrition ? 'label_serving' : 'per_100_g',
     serving: compactServing({
       ...servingLabel,
-      calories: finiteNumber(nutriments[`energy-kcal_${suffix}`]),
+      calories: kcal,
       proteinG: finiteNumber(nutriments[`proteins_${suffix}`]),
       carbsG: finiteNumber(nutriments[`carbohydrates_${suffix}`]),
       fatG: finiteNumber(nutriments[`fat_${suffix}`]),
@@ -97,7 +110,7 @@ export class OpenFoodFactsProvider implements FoodSearchProvider {
     });
     const response = await this.fetcher(
       `https://world.openfoodfacts.org/cgi/search.pl?${params.toString()}`,
-      { headers: { accept: 'application/json' } },
+      { headers: OFF_HEADERS },
     );
     if (!response.ok) throw new Error(`open_food_facts_http_${response.status}`);
     const body = (await response.json()) as { products?: unknown[] };
@@ -109,13 +122,14 @@ export class OpenFoodFactsProvider implements FoodSearchProvider {
   async lookupBarcode(barcode: string): Promise<FoodSearchResult[]> {
     const response = await this.fetcher(
       `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json`,
-      { headers: { accept: 'application/json' } },
+      { headers: OFF_HEADERS },
     );
     if (response.status === 404) return [];
     if (!response.ok) throw new Error(`open_food_facts_http_${response.status}`);
     const body = (await response.json()) as { product?: unknown };
     const result = normalizeOpenFoodFactsProduct(body.product);
-    return result ? [result] : [];
+    const requested = canonicalGtin(barcode);
+    return result?.barcode && requested && canonicalGtin(result.barcode) === requested ? [result] : [];
   }
 }
 

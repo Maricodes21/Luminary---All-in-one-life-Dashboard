@@ -36,6 +36,7 @@ export default function TodayScreen() {
   const sideBySide = width / fontScale >= 350;
   const { date, today, progress, records, expenses, habits, wallet } = useGrowth();
   const owner = useAuthStore((s) => s.user?.id);
+  const displayName = useAuthStore((s) => s.displayName);
   const checkToday = useGrowthStore((s) => s.checkToday);
   const toggleHabit = useProductionStore((s) => s.toggleHabitCompletion);
   const recordDecision = useDecisionStore((s) => s.record);
@@ -76,7 +77,7 @@ export default function TodayScreen() {
   const mealsToday = mealsUser?.meals.filter((meal) => meal.localDate === today) ?? [];
   const calories = Math.round(calculateMealTotals(mealsToday).calories);
   const caloriesTarget = mealsUser?.targets[today]?.calories;
-  const upcomingMeal = nextPlannedMeal(mealsUser?.plans ?? [], mealsToday, today, new Date());
+  const upcomingMeal = nextPlannedMeal(mealsUser?.plans ?? [], mealsUser?.meals ?? [], today, new Date());
   const moneyHistory = mergeTransactions(
     expenses.map(({ id, transactionDate, amount }) => ({ id, date: transactionDate, amount })),
     wallet.transactions.map(({ id, transaction_date, amount }) => ({ id, date: transaction_date, amount: Number(amount) })),
@@ -105,9 +106,25 @@ export default function TodayScreen() {
   }
 
   return (
-    <WorkspaceScreen title="Today" description={formatHomeDate(date)}>
+    <WorkspaceScreen title="Today" description={formatHomeDate(date)} action={
+      <Pressable accessibilityRole="button" accessibilityLabel="Profile" style={styles.avatar}
+        onPress={() => router.push('/(tabs)/profile')}>
+        <Text style={[type.titleMd, styles.title]}>{displayName?.trim()[0]?.toUpperCase() ?? '•'}</Text>
+      </Pressable>
+    }>
       <View style={styles.stack}>
-        <DashboardCard icon="meals" label="Meals" featured onPress={() => router.navigate('/(tabs)/meals')}>
+        <Text accessibilityRole="header" style={[type.headlineSm, styles.sectionTitle]}>Quick log</Text>
+        <View style={styles.captureRow}>
+          <GoalButton label="Meal" primary onPress={() => router.navigate({ pathname: '/(tabs)/meals', params: { capture: '1', mode: 'today' } })} />
+          <GoalButton label="Expense" onPress={() => router.navigate({ pathname: '/(tabs)/money', params: { capture: '1' } })} />
+          <GoalButton label="Note" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'note' } })} />
+          <GoalButton label="To-do" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'task' } })} />
+        </View>
+        <DashboardCard icon="meals" label="Meals" featured onPress={() => router.navigate('/(tabs)/meals')}
+          footer={upcomingMeal ? <GoalButton label="Log planned meal" onPress={() => router.push({
+            pathname: '/meals/recipe',
+            params: { id: upcomingMeal.recipeId ?? 'missing', entryId: upcomingMeal.id },
+          })} /> : null}>
           {caloriesTarget || mealsToday.length ? (
             <Text style={[type.displaySm, styles.metric]}>
               {calories.toLocaleString()} <Text style={[type.bodyMd, styles.muted]}>
@@ -142,6 +159,10 @@ export default function TodayScreen() {
             </>}
           </DashboardCard>
         </View>
+
+        <DashboardCard icon="journal" label="Tasks & notes" onPress={() => router.push('/tasks-notes')}>
+          <Text style={[type.bodyMd, styles.muted]}>Open your to-dos and quick notes</Text>
+        </DashboardCard>
 
         <DashboardCard icon="journal" label="Journal" onPress={() => router.navigate('/(tabs)/journal')}>
           <Text style={[type.bodyMd, styles.muted]}>{records.journal.has(today) ? 'Note saved today' : 'No note yet today'}</Text>
@@ -251,6 +272,8 @@ function DashboardCard({ icon, label, onPress, children, featured, footer, style
 }
 
 const styles = StyleSheet.create({
+  avatar: { width: 48, height: 48, borderRadius: radii.pill, backgroundColor: palette.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' },
+  captureRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
   stack: { gap: spacing.sm },
   spread: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   title: { color: palette.onSurface },

@@ -1,4 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { formatRand, groceryRemaining } from '@/lib/groceryBudget';
+import { localDateKey } from '@/lib/meals/dates';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ScrollView,
   View,
@@ -39,6 +42,10 @@ const savingGoalSuggestions = [
 
 export default function MoneyScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const allowance = useProductionStore((s) => s.groceryAllowance);
+  const [groceryPurchase, setGroceryPurchase] = useState(false);
+  const today = localDateKey(new Date());
   const { transactions, goals, bills, isLoading } = useWallet();
   const expenses = useProductionStore((s) => s.expenses);
   const budgets = useProductionStore((s) => s.budgets);
@@ -56,6 +63,13 @@ export default function MoneyScreen() {
   const dismissExpensePrompt = useProductionStore((s) => s.dismissExpensePrompt);
   const logExpensePrompt = useProductionStore((s) => s.logExpensePrompt);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const { capture } = useLocalSearchParams<{ capture?: string }>();
+  useEffect(() => {
+    if (capture === '1') {
+      setQuickAddOpen(true);
+      router.setParams({ capture: undefined });
+    }
+  }, [capture, router]);
   const [goalOpen, setGoalOpen] = useState(false);
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [contributionOpen, setContributionOpen] = useState(false);
@@ -120,11 +134,13 @@ export default function MoneyScreen() {
       merchant: merchant.trim(),
       amount: parsedAmount,
       category,
+      grocery: groceryPurchase,
       note: note.trim() || undefined,
     });
     setMerchant('');
     setAmount('');
     setNote('');
+    setGroceryPurchase(false);
     setQuickAddOpen(false);
   };
 
@@ -234,6 +250,8 @@ export default function MoneyScreen() {
 
             <View style={styles.spaced}>
               <View style={styles.actionGrid}>
+                <QuickActionTile icon="receipt" label="Grocery allowance" onPress={() => router.push('/grocery-budget')}
+                  detail={allowance ? formatRand(groceryRemaining(allowance, expenses, today)) + ' left this ' + allowance.period : 'Set a weekly or monthly amount'} />
                 <QuickActionTile
                   icon="trend"
                   label="Income & budget"
@@ -471,6 +489,12 @@ export default function MoneyScreen() {
             status="Current month"
           />
         </View>
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: groceryPurchase }}
+          onPress={() => setGroceryPurchase(!groceryPurchase)}>
+          <Text style={[type.titleMd, { color: palette.primary }]}>
+            {groceryPurchase ? '✓ Grocery purchase' : 'Mark as grocery purchase'}
+          </Text>
+        </Pressable>
         <Pressable onPress={onAddExpense} style={styles.primaryButton}>
           <Text style={[type.labelMd, { color: palette.onPrimary }]}>Log purchase</Text>
         </Pressable>

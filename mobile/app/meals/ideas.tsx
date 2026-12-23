@@ -6,7 +6,7 @@ import { palette, radii, spacing, type } from '@luminary/design-system';
 import { DynamicMealCard } from '@/components/meals/DynamicMealCard';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { ChoiceGroup, SelectField } from '@/components/ui';
-import { recipeCatalog, type PreparationMethod } from '@/lib/meals/catalog';
+import { planningRecipes, recipeVariations, type PreparationMethod } from '@/lib/meals/catalog';
 import { recipeImageUri } from '@/lib/meals/recipeImages';
 import { rankRecipeIdeas } from '@/lib/meals/recipeIdeas';
 import { mealAiAvailable, rankWithMealAi, type RecipePriority } from '@/lib/meals/localMealAi';
@@ -27,6 +27,7 @@ export default function MealIdeasScreen() {
   const user = useMealsStore(activeMealsUser);
   const recordFeedback = useMealsStore((state) => state.recordSuggestionFeedback);
   const owner = useAuthStore((state) => state.authResolving ? null : state.user?.id ?? null);
+  const [onlyVariations, setOnlyVariations] = useState(false);
   const [meal, setMeal] = useState<string>('Any meal');
   const [method, setMethod] = useState<string>('Any method');
   const [pantry, setPantry] = useState('');
@@ -43,7 +44,7 @@ export default function MealIdeasScreen() {
     const match = record.providerId?.match(/^luminary:(.+):\d+$/);
     return match ? [match[1]] : [];
   }).slice(-14), [user?.meals]);
-  const candidates = useMemo(() => rankRecipeIdeas(recipeCatalog, {
+  const candidates = useMemo(() => rankRecipeIdeas(onlyVariations ? recipeVariations : planningRecipes, {
     profile: user?.profile,
     mealType: meal === 'Any meal' ? undefined : meal as MealType,
     method: method === 'Any method' ? undefined : method as PreparationMethod,
@@ -51,7 +52,7 @@ export default function MealIdeasScreen() {
     priority,
     pantry,
     recentIds,
-  }).filter(({ recipe }) => !hidden.includes(recipe.id)), [user?.profile, meal, method, minutes, pantry, priority, recentIds, hidden]);
+  }).filter(({ recipe }) => !hidden.includes(recipe.id)), [user?.profile, meal, method, minutes, pantry, priority, recentIds, hidden, onlyVariations]);
 
   useEffect(() => {
     setCursor(0);
@@ -118,6 +119,10 @@ export default function MealIdeasScreen() {
           style={[type.bodyMd, styles.input]}
         />
       </View>
+      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: onlyVariations }}
+        style={styles.secondary} onPress={() => setOnlyVariations((value) => !value)}>
+        <Text style={[type.labelMd, styles.link]}>{onlyVariations ? 'Show all recipe ideas' : 'Build a new bowl'}</Text>
+      </Pressable>
       {choice ? (
         <>
           <Text style={[type.titleMd, styles.title]}>{ordered.length} recipe matches</Text>

@@ -12,9 +12,23 @@ Base `origin/develop` at `dd0013b` · branch `codex/luminary-production`
 
 ## Implementation status
 
-The first Meals slice is in the existing planner. A signed-in account can build and save a catalogue plan with nutrition totals. An account with confirmed targets can use them or turn them off for that plan. Each plan keeps its target snapshot. The pending queue retries on foreground and when the web connection returns. A failed fetch keeps the cached diary and plans available. The optional-target migration must be applied before testing against a hosted backend.
+The production branch has a runnable web pilot. It includes Today, Plan, Trackers and Growth, with Profile accessible from Today. The test build uses a local fixture account and does not require a paid service.
 
-Verified on the isolated web build with a local test API and in a local PostgreSQL migration rehearsal. The approved navigation, registration preferences and shared lunch occurrence remain part of the first milestone.
+| Milestone | Current state |
+| --- | --- |
+| Preserve the base | Isolated worktree, pinned design references, additive migrations and local PostgreSQL rehearsals. Hosted upgrade and restore rehearsal pending. |
+| One real lunch | A single dated meal log powers Today, Plan, Meals, History and Growth. Verified double-tap, failed backend writes, reload, catch-up, a second browser session and undo. |
+| Food capture | Shared whole-word generic matching, ZA aliases, GTIN validation, exact-code barcode lookup and label discrepancy review. Larger ZA coverage and on-device label OCR remain open. |
+| Recipes and groceries | Grounded bowl variations, week and month planning, manual pack prices, per-week shopping lists and a shared local grocery allowance. Broader recipe families, pantry carryover, full budget allocation and cross-device Budget persistence remain open. |
+| Personal workouts | Mixed workout types, duration and day choices, preview before save, equipment-free home alternatives and manual/guided completion deduplication on one device. Cross-device sessions, performance-based progression and training review remain open. |
+| Rest of the day | Quick log, dated tasks and notes, shared Plan and Activity entry points. Setup redesign, richer History and Growth, usual work hours, reminders and full visual QA remain open. |
+| Pilot rollout | Browser and embedded PostgreSQL checks passed. Hosted migration, iOS and Android verification and rollout remain open. |
+
+### Run the test build
+
+The browser fixture has synthetic data only. To recreate it, export the web app with `EXPO_PUBLIC_SUPABASE_URL` set to `http://127.0.0.1:18124` and a dummy `EXPO_PUBLIC_SUPABASE_ANON_KEY`. Run `mobile/scripts/test-planned-lunch-web.cjs` with `LUMINARY_TEST_PORT=18124` and `LUMINARY_WEB_ROOT` pointing at the export. Use `--serve` to open `/demo`. Use `--pilot` for the browser tests, with `PLAYWRIGHT_MODULE` and `CHROME_EXECUTABLE` pointing to the local installation if necessary.
+
+For the isolated database check, run `node supabase/tests/planned-meals-postgres.cjs` with the `@electric-sql/pglite` package available. Set `PGLITE_MODULE` to its path if it lives outside the repository. Before hosted testing, apply the three production-branch migrations to staging and rehearse synthetic account data with the deployed policies.
 
 ## What the pilot should do
 

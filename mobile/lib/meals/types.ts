@@ -42,6 +42,7 @@ export type NutritionValues = {
 
 export type MealLogRecord = {
   id: string;
+  planEntryId?: string;
   name: string;
   localDate: string;
   consumedAt: string;
@@ -100,7 +101,7 @@ export type MealMutation = {
 export type SuggestionFeedbackAction = 'accepted' | 'dismissed' | 'saved' | 'substituted';
 
 export type MealUndo = {
-  kind: 'meal';
+  kind: 'meal' | 'planned-meal-added';
   record: MealLogRecord;
   createdAt: string;
 };
@@ -134,6 +135,7 @@ export type FoodServing = {
 };
 
 export type FoodSearchResult = {
+  requiresLabelReview?: boolean;
   id: string;
   name: string;
   source: MealSource;
@@ -255,6 +257,7 @@ export type MealPlanEntry = {
 export type MealPlan = {
   id: string;
   weekOf: string;
+  periodDays?: number;
   title: string;
   /** Undefined for older local plans. Null means the plan has no nutrition targets. */
   targets?: MealPlanTargets | null;

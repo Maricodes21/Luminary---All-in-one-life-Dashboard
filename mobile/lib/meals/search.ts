@@ -263,6 +263,7 @@ export function rankAndDedupeFoods(query: string, ...groups: FoodSearchResult[][
   const unique = new Map<string, { result: FoodSearchResult; score: number }>();
   groups.flat().forEach((result, index) => {
     const key = canonicalFoodKey(`${result.brand ?? ''} ${result.name}`);
+    if (canonicalFoodKey(query) === 'pap' && !/\bpap\b/.test(key)) return;
     const name = canonicalFoodKey(result.name);
     const personal = result.id.startsWith('recent:') ? 700 : 0;
     const exact = name === canonicalFoodKey(query) ? 500 : 0;

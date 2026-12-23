@@ -133,7 +133,7 @@ export function buildCatalogPlan({
     ? Math.min(1.5, Math.max(1, completeTarget.calories / 2300))
     : 1;
 
-  for (let dayIndex = 0; dayIndex < Math.max(1, Math.min(7, options.days)); dayIndex += 1) {
+  for (let dayIndex = 0; dayIndex < Math.max(1, Math.min(31, options.days)); dayIndex += 1) {
     const localDate = addDays(weekOf, dayIndex);
     let caloriesUsed = 0;
     let proteinUsed = 0;
@@ -253,6 +253,7 @@ export function buildCatalogPlan({
   return {
     id: makeUuid(),
     weekOf,
+    periodDays: Math.max(1, Math.min(31, options.days)),
     title: planTitle(options.highProtein, preferredMethods),
     targets: target ? {
       calories: target.calories,

@@ -3,6 +3,8 @@ import test from 'node:test';
 
 import {
   addMealToUser,
+  logPlannedMealForUser,
+  reconcilePlannedMeal,
   createEmptyMealsUser,
   deleteMealFromUser,
   dismissMealDeletion,
@@ -13,6 +15,7 @@ import {
   mergeHydratedPlans,
   importLegacyMealsForUser,
   replacePlansForUser,
+  undoLastMealDeletion,
   updateMealForUser,
   updateNutritionProfile,
 } from './state';
@@ -180,4 +183,40 @@ test('day editing adds and deletes addressable plan entries without replacing th
   assert.equal(added.syncQueue[0]?.entity, 'plan_entry');
   assert.equal(deleted.plans[0]?.entries.length, 0);
   assert.deepEqual(deleted.syncQueue.at(-1)?.payload, { planId: plan.id, entryId: entry.id });
+});
+
+
+test('planned lunch confirmation uses the chosen date, deduplicates taps and can be undone offline', () => {
+  const at = new Date('2026-07-14T14:30:00+02:00');
+  const nutrition = { calories: 481, proteinG: 23, carbsG: 58, fatG: 12 };
+  const entry = {
+    id: 'lunch-occurrence',
+    localDate: '2026-07-13',
+    mealType: 'lunch' as const,
+    source: 'curated' as const,
+    servingQuantity: 1,
+    servingUnit: 'serving',
+    name: 'Bean bowl',
+    nutrition,
+  };
+  const plan = {
+    id: 'week', weekOf: entry.localDate, title: 'Week', entries: [entry], createdAt: at.toISOString(),
+  };
+  const start = { ...createEmptyMealsUser(), plans: [plan] };
+  const details = { servingQuantity: 1.25, nutrition, timezone: 'Africa/Johannesburg' };
+  const saved = logPlannedMealForUser(start, entry, details, at);
+  assert.equal(saved.meals[0].localDate, entry.localDate);
+  assert.equal(saved.meals[0].planEntryId, entry.id);
+  assert.equal(saved.meals[0].servingQuantity, 1.25);
+  assert.equal(logPlannedMealForUser(saved, entry, details, at), saved);
+  const removed = undoLastMealDeletion(saved, at);
+  assert.equal(removed.meals.length, 0);
+  assert.deepEqual(removed.syncQueue.map((item) => item.action), ['create', 'delete']);
+  assert.equal(mergeHydratedMeals(saved.meals, removed.meals, removed.syncQueue).length, 0);
+  const relogged = logPlannedMealForUser(removed, entry, details, at);
+  assert.notEqual(relogged.meals[0].id, saved.meals[0].id);
+  assert.deepEqual(mergeHydratedMeals(saved.meals, relogged.meals, relogged.syncQueue), relogged.meals);
+  const remote = { ...relogged.meals[0], id: 'other-device-id' };
+  assert.deepEqual(mergeHydratedMeals([remote], relogged.meals, relogged.syncQueue), relogged.meals);
+  assert.deepEqual(reconcilePlannedMeal(relogged, relogged.meals[0], remote).meals, [remote]);
 });

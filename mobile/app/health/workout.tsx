@@ -83,6 +83,7 @@ export default function GuidedWorkoutScreen() {
     completeWorkout({
       title: active.session.title,
       workoutType: active.category,
+      plannedSessionId: active.planId ? active.session.id : undefined,
       durationMinutes,
       guidedWorkoutId: active.id,
       notes: active.session.exercises.map((exercise) => exercise.name).join(', '),

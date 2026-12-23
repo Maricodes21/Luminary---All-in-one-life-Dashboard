@@ -24,7 +24,7 @@ export default function GrowthScreen() {
   const router = useRouter();
   const { edit } = useLocalSearchParams<{ edit?: string }>();
   const [weeksBack, setWeeksBack] = useState(0);
-  const { date, today, week, progress, habitProgress, goals, habits, pending } = useGrowth(edit ? 0 : weeksBack);
+  const { date, today, week, progress, habitProgress, goals, habits, pending, records } = useGrowth(edit ? 0 : weeksBack);
   const [editing, setEditing] = useState<Goal | 'new' | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const nextWeek = localDateKey(shiftDay(weekStart(date), 7));
@@ -33,7 +33,8 @@ export default function GrowthScreen() {
   const currentWeek = edit ? true : weeksBack === 0;
   const weekEnd = shiftDay(week, 6);
   const weekKey = localDateKey(week);
-  const olderAvailable = goals.some((goal) => goal.plans.some((plan) => plan.action.trim() && plan.from < weekKey)) ||
+  const mealDays = [...records.meals].filter((day) => day >= weekKey && day <= localDateKey(weekEnd) && day <= today).sort();
+  const olderAvailable = [...records.meals].some((day) => day < weekKey) || goals.some((goal) => goal.plans.some((plan) => plan.action.trim() && plan.from < weekKey)) ||
     habits.some((habit) => (habit.activeFrom && habit.activeFrom < weekKey) || habit.completedOn.some((day) => day < weekKey));
   const activeGoals = progress.filter(({ plan }) => plan.action.trim());
   const tracked = new Map(activeGoals.filter(({ target }) => target > 0)
@@ -64,6 +65,15 @@ export default function GrowthScreen() {
         <Text accessibilityLiveRegion="polite" style={[type.bodyMd, styles.muted]}>
           {targetCount ? `${reached} of ${targetCount} weekly targets reached${currentWeek ? ' so far' : ''}.` : 'Add a habit to start tracking your week.'}
         </Text>
+      </Card>
+      <Card style={styles.stack}>
+        <Text accessibilityRole="header" style={[type.titleMd, styles.title]}>Meal logging</Text>
+        <Text accessibilityLiveRegion="polite" style={[type.bodyMd, styles.muted]}>
+          {daysLabel(mealDays.length)} with meals logged
+        </Text>
+        {mealDays.length ? <GoalButton label="Meal records" onPress={() => router.push({
+          pathname: '/history', params: { date: mealDays.at(-1) },
+        })} /> : null}
       </Card>
       <View style={styles.stack}>
         {activeGoals.map(({ goal, plan, habit, completed, target, partial }) => (

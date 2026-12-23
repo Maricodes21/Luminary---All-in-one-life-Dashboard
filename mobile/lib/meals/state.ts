@@ -1,9 +1,11 @@
+import { localDateKey } from './dates';
 import { calculateNutritionTargets } from '../nutrition';
 import type {
   DailyNutritionTarget,
   MealLogRecord,
   MealMutation,
   MealPlan,
+  MealPlanEntry,
   MealsUserData,
   NutritionProfile,
   SuggestionFeedbackAction,
@@ -80,12 +82,40 @@ export function ensureDailyTarget(current: MealsUserData, localDate: string, at 
 }
 
 export function addMealToUser(current: MealsUserData, meal: MealLogRecord, at = new Date()): MealsUserData {
+  if (meal.planEntryId && current.meals.some((item) => item.planEntryId === meal.planEntryId)) {
+    return current;
+  }
   return {
     ...current,
     meals: [meal, ...current.meals.filter((item) => item.id !== meal.id)],
-    undo: null,
+    undo: meal.planEntryId ? { kind: 'planned-meal-added', record: meal, createdAt: at.toISOString() } : null,
     syncQueue: [...current.syncQueue, mutation('meal', 'create', meal, at)],
   };
+}
+
+export function logPlannedMealForUser(
+  current: MealsUserData,
+  entry: MealPlanEntry,
+  details: Pick<MealLogRecord, 'servingQuantity' | 'nutrition' | 'timezone' | 'imageUri'>,
+  at = new Date(),
+): MealsUserData {
+  const liveEntry = current.plans.flatMap((plan) => plan.entries).find((item) => item.id === entry.id);
+  // A stale recipe screen must not log an occurrence that was swapped or removed.
+  if (liveEntry !== entry) return current;
+  return addMealToUser(current, {
+    ...details,
+    id: makeUuid(),
+    planEntryId: entry.id,
+    name: entry.name,
+    localDate: entry.localDate,
+    consumedAt: entry.localDate === localDateKey(at)
+      ? at.toISOString()
+      : new Date(entry.localDate + 'T12:00:00').toISOString(),
+    mealType: entry.mealType,
+    servingUnit: entry.servingUnit,
+    source: entry.source,
+    providerId: entry.providerId ?? entry.recipeSnapshot?.providerId,
+  }, at);
 }
 
 export function updateMealForUser(
@@ -112,13 +142,20 @@ export function deleteMealFromUser(current: MealsUserData, mealId: string, at = 
     ...current,
     meals: current.meals.filter((meal) => meal.id !== mealId),
     undo: { kind: 'meal', record, createdAt: at.toISOString() },
-    syncQueue: [...current.syncQueue, mutation('meal', 'delete', { id: mealId }, at)],
+    syncQueue: [...current.syncQueue, mutation('meal', 'delete', { id: mealId, planEntryId: record.planEntryId }, at)],
   };
 }
 
 export function undoLastMealDeletion(current: MealsUserData, at = new Date()): MealsUserData {
-  if (!current.undo || current.undo.kind !== 'meal') return current;
-  const restored = current.undo.record;
+  if (!current.undo) return current;
+  if (current.undo.kind === 'planned-meal-added') {
+    return { ...deleteMealFromUser(current, current.undo.record.id, at), undo: null };
+  }
+  const record = current.undo.record;
+  if (record.planEntryId) {
+    return { ...addMealToUser(current, { ...record, id: makeUuid() }, at), undo: null };
+  }
+  const restored = record;
   return {
     ...current,
     meals: [restored, ...current.meals.filter((meal) => meal.id !== restored.id)],
@@ -128,8 +165,27 @@ export function undoLastMealDeletion(current: MealsUserData, at = new Date()): M
 }
 
 export function dismissMealDeletion(current: MealsUserData): MealsUserData {
-  if (!current.undo || current.undo.kind !== 'meal') return current;
+  if (!current.undo) return current;
   return { ...current, undo: null };
+}
+
+export function reconcilePlannedMeal(
+  current: MealsUserData,
+  attempted: MealLogRecord,
+  confirmed: MealLogRecord | null,
+): MealsUserData {
+  if (confirmed?.id === attempted.id && confirmed.planEntryId === attempted.planEntryId) return current;
+  const stillVisible = current.meals.some((item) => item.id === attempted.id);
+  const anotherLocalLog = current.meals.some(
+    (item) => item.id !== attempted.id && item.planEntryId === attempted.planEntryId,
+  );
+  if (!stillVisible && !confirmed) return current;
+  const remaining = current.meals.filter((item) => item.id !== attempted.id);
+  return {
+    ...current,
+    meals: confirmed && !anotherLocalLog ? [confirmed, ...remaining] : remaining,
+    undo: current.undo?.record.id === attempted.id ? null : current.undo,
+  };
 }
 
 export function mergeHydratedMeals(
@@ -167,7 +223,12 @@ export function mergeHydratedMeals(
     }
   });
 
-  return [...merged.values()].sort((left, right) => right.consumedAt.localeCompare(left.consumedAt));
+  const localOccurrences = new Map(localMeals
+    .filter((meal) => meal.planEntryId && pendingActions.has(meal.id))
+    .map((meal) => [meal.planEntryId, meal.id]));
+  return [...merged.values()]
+    .filter((meal) => !localOccurrences.has(meal.planEntryId) || localOccurrences.get(meal.planEntryId) === meal.id)
+    .sort((left, right) => right.consumedAt.localeCompare(left.consumedAt));
 }
 
 export function mergeHydratedPlans(

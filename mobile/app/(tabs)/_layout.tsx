@@ -37,10 +37,14 @@ export default function TabsLayout() {
             tabBarIcon: ({ color }) => <Icon name="home" color={color} />,
           }}
         />
+        <Tabs.Screen name="plan" options={{
+          title: 'Plan',
+          tabBarIcon: ({ color }) => <Icon name="calendar" color={color} />,
+        }} />
         <Tabs.Screen
           name="log"
           options={{
-            title: 'Log',
+            title: 'Trackers',
             tabBarIcon: ({ color }) => <Icon name="journal" color={color} />,
           }}
         />
@@ -51,13 +55,7 @@ export default function TabsLayout() {
             tabBarIcon: ({ color }) => <Icon name="trend" color={color} />,
           }}
         />
-        <Tabs.Screen
-          name="profile"
-          options={{
-            title: 'Profile',
-            tabBarIcon: ({ color }) => <Icon name="profile" color={color} />,
-          }}
-        />
+        <Tabs.Screen name="profile" options={{ href: null }} />
         <Tabs.Screen name="journal" options={{ href: null }} />
         <Tabs.Screen name="meals" options={{ href: null }} />
         <Tabs.Screen name="health" options={{ href: null }} />

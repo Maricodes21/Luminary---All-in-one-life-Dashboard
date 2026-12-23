@@ -44,7 +44,7 @@ export function routeForAuthState(input: {
   }
 
   const allowed = input.firstSegment !== undefined &&
-    ['(tabs)', 'ritual', 'settings', 'meals', 'habits', 'health', 'personalization', 'music'].includes(input.firstSegment);
+    ['(tabs)', 'ritual', 'settings', 'meals', 'history', 'grocery-budget', 'tasks-notes', 'habits', 'health', 'personalization', 'music'].includes(input.firstSegment);
   return allowed ? null : '/(tabs)';
 }
 

@@ -193,13 +193,11 @@ async function loadMealsUser(userId: string): Promise<Partial<MealsUserData> | n
 
 async function syncMutation(userId: string, mutation: MealMutation): Promise<void> {
   if (mutation.entity === 'meal') {
-    const payload = mutation.payload as MealLogRecord | { id: string };
+    const payload = mutation.payload as Pick<MealLogRecord, 'id' | 'planEntryId'>;
     if (mutation.action === 'delete') {
-      const result = await supabase
-        .from('meals')
-        .delete()
-        .eq('id', payload.id)
-        .eq('user_id', userId);
+      const result = payload.planEntryId
+        ? await supabase.rpc('remove_planned_meal', { meal_id: payload.id })
+        : await supabase.from('meals').delete().eq('id', payload.id).eq('user_id', userId);
       if (result.error) throw result.error;
       return;
     }
@@ -214,7 +212,7 @@ async function syncMutation(userId: string, mutation: MealMutation): Promise<voi
       serving_quantity: meal.servingQuantity,
       serving_unit: meal.servingUnit,
       name: meal.name,
-      calories: meal.nutrition.calories,
+      calories: Math.round(meal.nutrition.calories),
       protein_g: meal.nutrition.proteinG,
       carbs_g: meal.nutrition.carbsG,
       fat_g: meal.nutrition.fatG,
@@ -224,6 +222,22 @@ async function syncMutation(userId: string, mutation: MealMutation): Promise<voi
       notes: meal.notes ?? null,
       image_path: meal.imageUri ?? null,
     };
+    if (meal.planEntryId && mutation.action === 'create') {
+      const result = await supabase.rpc('confirm_planned_meal', {
+        details: { ...summary, plan_entry_id: meal.planEntryId, components: meal.components ?? [] },
+      });
+      if (result.error) throw result.error;
+      const row = Array.isArray(result.data) ? result.data[0] : null;
+      useMealsStore.getState().reconcilePlannedMeal(userId, meal, row ? mapMeal(row) : null);
+      return;
+    }
+    if (meal.planEntryId) {
+      const result = await supabase.from('meals')
+        .update({ ...summary, components: meal.components ?? [] })
+        .eq('id', meal.id).eq('user_id', userId);
+      if (result.error) throw result.error;
+      return;
+    }
     if (!meal.components?.length) {
       const result = await supabase.from('meals').upsert(summary);
       if (result.error) throw result.error;
@@ -388,6 +402,7 @@ async function syncPlanMutation(userId: string, mutation: MealMutation) {
       id: plan.id,
       user_id: userId,
       week_of: plan.weekOf,
+      ...(plan.periodDays && plan.periodDays > 7 ? { period_days: plan.periodDays } : {}),
       ...(target !== undefined ? {
         calorie_target: target?.calories ?? null,
         protein_target_g: target?.proteinG ?? null,
@@ -463,6 +478,7 @@ function mapTarget(row: Record<string, unknown>): DailyNutritionTarget {
 function mapMeal(row: Record<string, unknown>): MealLogRecord {
   return {
     id: String(row.id),
+    planEntryId: typeof row.plan_entry_id === 'string' ? row.plan_entry_id : undefined,
     name: String(row.name),
     localDate: String(row.meal_date),
     consumedAt: String(row.consumed_at ?? row.created_at),
@@ -499,6 +515,7 @@ function mapPlan(row: Record<string, unknown>): MealPlan {
   return {
     id: String(row.id),
     weekOf: String(row.week_of),
+    periodDays: typeof row.period_days === 'number' ? row.period_days : undefined,
     title: 'Weekly plan',
     targets: Object.keys(targets).length ? targets : null,
     entries,

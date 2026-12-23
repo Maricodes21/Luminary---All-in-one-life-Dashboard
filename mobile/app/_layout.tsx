@@ -288,6 +288,9 @@ export default function RootLayout() {
             <Stack.Screen name="music" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="habits" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="meals" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="history" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="tasks-notes" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="grocery-budget" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="health/workout" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="health/library" options={{ animation: 'slide_from_right' }} />
             </Stack.Protected>

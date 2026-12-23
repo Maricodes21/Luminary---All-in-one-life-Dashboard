@@ -22,13 +22,13 @@ import type { MealLogRecord, MealPlan, MealPlanEntry, MealPlanTargets } from '@/
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { buildDailyDecisionContext } from '@/lib/dailyDecisionSystem';
 import { confirmDestructiveAction } from '@/lib/forms/confirmDestructiveAction';
-import { currentMealPlan, recipeTotalMinutes } from '@/lib/meals/planPresentation';
+import { currentMealPlan, loggedMealForEntry, mealPlanDates, nextPlannedMeal, recipeTotalMinutes } from '@/lib/meals/planPresentation';
 import { useDecisionStore } from '@/stores/useDecisionStore';
 
 export default function MealsScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const params = useLocalSearchParams<{ mode?: string; selectedDate?: string }>();
+  const params = useLocalSearchParams<{ mode?: string; selectedDate?: string; date?: string; capture?: string }>();
   const [mode, setMode] = useState<MealsMode>(params.mode === 'plan' ? 'plan' : 'today');
   const [selectedDate, setSelectedDate] = useState(() => localDateKey(new Date()));
   const [staleDismissed, setStaleDismissed] = useState(false);
@@ -47,26 +47,42 @@ export default function MealsScreen() {
   }, [ensureTarget, user?.profile]);
 
   useEffect(() => {
-    if (params.mode === 'plan') setMode('plan');
+    if (params.mode === 'plan' || params.mode === 'today') setMode(params.mode);
   }, [params.mode]);
 
   useEffect(() => {
-    if (user?.undo?.kind !== 'meal') return;
-    const elapsed = Date.now() - new Date(user.undo.createdAt).getTime();
-    const timeout = setTimeout(dismissMealDeletion, Math.max(0, 6000 - elapsed));
+    if (params.capture === '1') {
+      setCaptureOpen(true);
+      router.setParams({ capture: undefined });
+    }
+  }, [params.capture, router]);
+
+  const undo = user?.undo;
+  useEffect(() => {
+    if (!undo) return;
+    const elapsed = Date.now() - new Date(undo.createdAt).getTime();
+    const timeout = setTimeout(dismissMealDeletion, Math.max(0, (undo.kind === 'planned-meal-added' ? 15000 : 6000) - elapsed));
     return () => clearTimeout(timeout);
-  }, [dismissMealDeletion, user?.undo?.createdAt, user?.undo?.kind]);
+  }, [dismissMealDeletion, undo]);
 
   const today = localDateKey(new Date());
+  const diaryDate = params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : today;
   const todayMeals = useMemo(
-    () => user?.meals.filter((meal) => meal.localDate === today) ?? [],
-    [today, user?.meals],
+    () => user?.meals.filter((meal) => meal.localDate === diaryDate) ?? [],
+    [diaryDate, user?.meals],
   );
+  const upcomingEntry = diaryDate === today
+    ? nextPlannedMeal(user?.plans ?? [], user?.meals ?? [], today, new Date())
+    : undefined;
+  const openPlannedRecipe = (entry: MealPlanEntry) => router.push({
+    pathname: '/meals/recipe',
+    params: { id: entry.recipeId ?? 'missing', entryId: entry.id },
+  });
   const totals = useMemo(() => calculateMealTotals(todayMeals), [todayMeals]);
-  const target = user?.targets[today] ?? null;
+  const target = user?.targets[diaryDate] ?? null;
   const remaining = target ? calculateRemaining(target, totals) : null;
-  const plan = currentMealPlan(user?.plans ?? [], today);
-  const planDates = useMemo(() => (plan ? weekDates(plan.weekOf) : []), [plan]);
+  const plan = currentMealPlan(user?.plans ?? [], params.selectedDate ?? today);
+  const planDates = useMemo(() => (plan ? mealPlanDates(plan) : []), [plan]);
   const dates = planDates;
   const profileStale = user?.profile
     ? Date.now() - new Date(user.profile.updatedAt).getTime() > 30 * 24 * 60 * 60 * 1000
@@ -79,7 +95,7 @@ export default function MealsScreen() {
   }, [dates, mode, params.selectedDate, today]);
 
   const confirmMealDelete = (meal: MealLogRecord) => {
-    confirmDestructiveAction('Delete meal?', `${meal.name} will be removed from today.`, 'Delete meal', () => deleteMeal(meal.id));
+    confirmDestructiveAction('Delete meal?', `${meal.name} will be removed from your diary.`, 'Delete meal', () => deleteMeal(meal.id));
   };
   const closeCapture = () => {
     setCaptureOpen(false);
@@ -129,6 +145,12 @@ export default function MealsScreen() {
 
         <MealsSegmentedControl value={mode} onChange={setMode} />
 
+        {mode === 'today' && diaryDate !== today ? (
+          <QuickActionTile icon="calendar" label={diaryDate} detail="Return to today" onPress={() => router.setParams({ date: today })} />
+        ) : null}
+        {mode === 'today' && upcomingEntry ? (
+          <QuickActionTile icon="meals" label={upcomingEntry.name} detail="Next planned meal · Review portion" onPress={() => openPlannedRecipe(upcomingEntry)} />
+        ) : null}
         {mode === 'today' ? (
           <TodayMode
             user={user}
@@ -158,13 +180,10 @@ export default function MealsScreen() {
             selectedDate={selectedDate}
             dates={dates}
             onSelectDate={setSelectedDate}
-            onOpenRecipe={(entry) =>
-              router.push({
-                pathname: '/meals/recipe',
-                params: { id: entry.recipeId ?? 'missing', entryId: entry.id },
-              })
-            }
-            onCreatePlan={() => router.push('/meals/plan-builder')}
+            onOpenRecipe={openPlannedRecipe}
+            meals={user?.meals ?? []}
+            onOpenLog={(meal) => router.push({ pathname: '/history', params: { date: meal.localDate } })}
+            onCreatePlan={() => router.push({ pathname: '/meals/plan-builder', params: { date: params.selectedDate ?? today } })}
             onEditEntry={(entry) =>
               router.push({ pathname: '/meals/substitute', params: { id: entry.id } })
             }
@@ -211,10 +230,10 @@ export default function MealsScreen() {
         </View>
       </ActionSheet>
 
-      {user?.undo?.kind === 'meal' ? (
+      {user?.undo ? (
         <View style={[styles.undo, { bottom: insets.bottom + 82 }]}>
           <Text style={[type.bodySm, styles.undoText]} numberOfLines={1}>
-            {user.undo.record.name} deleted
+            {user.undo.record.name} {user.undo.kind === 'planned-meal-added' ? 'logged' : 'deleted'}
           </Text>
           <Pressable
             onPress={undoMealDeletion}
@@ -508,6 +527,8 @@ function SmartSuggestion({
 
 function PlanMode({
   plan,
+  meals,
+  onOpenLog,
   target,
   hasExpiredPlan,
   selectedDate,
@@ -522,6 +543,8 @@ function PlanMode({
   onDeletePlan,
 }: {
   plan: MealPlan | null;
+  meals: readonly MealLogRecord[];
+  onOpenLog: (meal: MealLogRecord) => void;
   target: MealPlanTargets | null;
   hasExpiredPlan: boolean;
   selectedDate: string;
@@ -622,6 +645,12 @@ function PlanMode({
           ) : null}
           <View style={styles.timeline}>
             {entries.map((entry) => {
+              const log = loggedMealForEntry(entry, meals);
+              if (log) return (
+                <QuickActionTile key={entry.id} icon="check" label={log.name}
+                  detail={titleCase(entry.mealType) + ' logged · ' + Math.round(log.nutrition.calories) + ' kcal'}
+                  onPress={() => onOpenLog(log)} />
+              );
               const recipe = getRecipeById(entry.recipeId ?? '') ?? entry.recipeSnapshot;
               const minutes = recipeTotalMinutes(recipe);
               const timeLabel = [minutes ? `${minutes} min total` : '', recipe?.prepMinutes ? `${recipe.prepMinutes} min prep` : ''].filter(Boolean).join(' · ');
@@ -685,15 +714,6 @@ function confirmDeletePlan(plan: MealPlan, remove: (planId: string) => void) {
   );
 }
 
-function weekDates(weekOf: string) {
-  const start = new Date(`${weekOf}T12:00:00`);
-  return Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(start);
-    date.setDate(start.getDate() + index);
-    return localDateKey(date);
-  });
-}
-
 export function shouldIncludeSnack(
   now: Date,
   mealType: MealPlanEntry['mealType'],
@@ -705,6 +725,7 @@ export function shouldIncludeSnack(
   const mealAlreadyLogged = meals.some((meal) => meal.mealType === mealType);
   return betweenMeals && (mealAlreadyLogged || (remainingCalories != null && remainingCalories < 500));
 }
+
 
 function formatShortDate(value: string) {
   return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });

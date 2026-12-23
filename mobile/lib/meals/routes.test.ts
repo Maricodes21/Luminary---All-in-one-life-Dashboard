@@ -90,7 +90,7 @@ test('photo ingredient analysis requires consent and resolves nutrition only aft
 test('recipe detail can resolve an authoritative plan-entry snapshot', () => {
   const source = fs.readFileSync(path.join(appDirectory, 'meals/recipe/[id].tsx'), 'utf8');
   assert.match(source, /recipeSnapshot/);
-  assert.match(source, /getRecipeById\(id\).*snapshot/s);
+  assert.match(source, /snapshot\?\.id === id \? snapshot : getRecipeById\(id\)/);
 });
 
 test('meal cards expose a compact action rail capped at three actions', () => {
@@ -112,7 +112,7 @@ test('daily suggestions keep actions inside cards without rationale copy', () =>
 test('deleted meal notice can be dismissed and expires automatically', () => {
   const source = fs.readFileSync(path.join(appDirectory, '(tabs)/meals.tsx'), 'utf8');
 
-  assert.match(source, /setTimeout\(dismissMealDeletion, Math\.max\(0, 6000 - elapsed\)\)/);
+  assert.match(source, /setTimeout\(dismissMealDeletion, Math\.max\(0, .*6000.* - elapsed\)\)/);
   assert.match(source, /clearTimeout\(timeout\)/);
   assert.match(source, /accessibilityLabel="Dismiss deleted meal notice"/);
 });

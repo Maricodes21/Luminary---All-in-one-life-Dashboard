@@ -985,3 +985,43 @@ test('persists only hashed query interpretations in the service-only cache', asy
   assert.equal('query' in stored, false);
   assert.match(requests[1].url, /food_query_cache/);
 });
+
+
+test('barcode lookup checks product identity and flags inconsistent label energy', async () => {
+  const [, , , { OpenFoodFactsProvider }] = await modules;
+  const code = '6001275000003';
+  let returned = code;
+  const provider = new OpenFoodFactsProvider({
+    fetch: async (_url, options) => {
+      assert.match(options.headers['user-agent'], /^Luminary\//);
+      return Response.json({
+        product: {
+          code: returned,
+          product_name: 'Oats',
+          serving_size: '40 g',
+          nutriments: {
+            'energy-kcal_serving': 140,
+            'energy-kj_serving': 700,
+            proteins_serving: 6,
+            carbohydrates_serving: 25,
+            fat_serving: 3,
+          },
+        },
+      });
+    },
+  });
+  const [match] = await provider.lookupBarcode(code);
+  assert.equal(match.requiresLabelReview, true);
+  assert.equal(match.serving.quantity, 40);
+  assert.equal(match.serving.unit, 'g');
+  returned = '6009522300586';
+  assert.deepEqual(await provider.lookupBarcode(code), []);
+});
+
+test('CoFID keeps South African aliases and whole-word food matching', async () => {
+  const { CofidFoodProvider } = await cofidModule;
+  const provider = new CofidFoodProvider();
+  assert.deepEqual(await provider.search({ query: 'pap', locale: 'en-ZA' }), []);
+  assert.match((await provider.search({ query: 'boiled egg', locale: 'en-ZA' }))[0].name, /^Eggs, chicken, whole, boiled/i);
+  assert.match((await provider.search({ query: 'brinjal', locale: 'en-ZA' }))[0].name, /aubergine/i);
+});

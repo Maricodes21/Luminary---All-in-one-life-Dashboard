@@ -13,7 +13,9 @@ import {
   deletePlanEntryFromUser,
   ensureDailyTarget,
   importLegacyMealsForUser,
+  logPlannedMealForUser,
   makeUuid,
+  reconcilePlannedMeal,
   mergeHydratedMeals,
   mergeHydratedPlans,
   replacePlansForUser,
@@ -25,6 +27,7 @@ import type {
   DailyNutritionTarget,
   MealLogRecord,
   MealPlan,
+  MealPlanEntry,
   MealsUserData,
   NutritionProfile,
   SuggestionFeedbackAction,
@@ -40,6 +43,11 @@ type MealsState = {
   updateProfile: (profile: NutritionProfile, at?: Date) => void;
   ensureTarget: (at?: Date) => void;
   addMeal: (meal: MealLogRecord) => void;
+  logPlannedMeal: (
+    entry: MealPlanEntry,
+    details: Pick<MealLogRecord, 'servingQuantity' | 'nutrition' | 'timezone' | 'imageUri'>,
+  ) => void;
+  reconcilePlannedMeal: (owner: string, attempted: MealLogRecord, confirmed: MealLogRecord | null) => void;
   updateMeal: (mealId: string, updates: Partial<Omit<MealLogRecord, 'id'>>) => void;
   deleteMeal: (mealId: string) => void;
   undoMealDeletion: () => void;
@@ -96,6 +104,13 @@ export const useMealsStore = create<MealsState>()(
       ensureTarget: (at = new Date()) =>
         updateActive(set, (user) => ensureDailyTarget(user, localDateKey(at), at)),
       addMeal: (meal) => updateActive(set, (user) => addMealToUser(user, meal)),
+      logPlannedMeal: (entry, details) => updateActive(set, (user) => logPlannedMealForUser(user, entry, details)),
+      reconcilePlannedMeal: (owner, attempted, confirmed) =>
+        set((state) => {
+          const user = state.users[owner];
+          if (!user || state.activeUserId !== owner) return state;
+          return { users: { ...state.users, [owner]: reconcilePlannedMeal(user, attempted, confirmed) } };
+        }),
       updateMeal: (mealId, updates) => updateActive(set, (user) => updateMealForUser(user, mealId, updates)),
       deleteMeal: (mealId) => updateActive(set, (user) => deleteMealFromUser(user, mealId)),
       undoMealDeletion: () => updateActive(set, (user) => undoLastMealDeletion(user)),
