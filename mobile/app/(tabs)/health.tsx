@@ -36,6 +36,7 @@ import {
 import { useGuidedWorkoutStore } from '@/stores/useGuidedWorkoutStore';
 import { formatClock, warmupExercisesForSession } from '@/lib/guidedWorkout';
 import { localDateKey } from '@/lib/meals/dates';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { useDecisionStore } from '@/stores/useDecisionStore';
 
 type HealthView = 'today' | 'setup' | 'plan';
@@ -167,7 +168,14 @@ export default function HealthScreen() {
     })),
   ];
 
+  const workoutDefaults = useTrackerPreferences((state) => state.values.workouts);
   const openSetup = () => {
+    if (!latestPlan && workoutDefaults) {
+      setCategories(workoutDefaults.categories);
+      setSelectedWeekdays(workoutDefaults.weekdays);
+      setDurationMinutes(workoutDefaults.minutes);
+      setWeeklyFocus(workoutDefaults.goal);
+    }
     if (latestPlan) {
       setCategories(latestPlan.categories ?? [...new Set(planSessions.map((session) => session.category ?? latestPlan.category))]);
       setLevel(latestPlan.level);

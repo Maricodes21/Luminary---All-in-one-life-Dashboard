@@ -87,7 +87,7 @@ test('account sign-in lets the resolved auth guard choose the destination', () =
     source.indexOf('return ('),
   );
   assert.doesNotMatch(signIn, /router\.replace\('\/\(tabs\)'\)/);
-  assert.match(signIn, /router\.replace\('\/onboarding\/profile'\)/);
+  assert.match(signIn, /router\.replace\('\/onboarding\/setup'\)/);
 });
 
 test('existing-account signup errors direct the user to sign in', () => {

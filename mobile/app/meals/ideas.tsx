@@ -11,6 +11,8 @@ import { recipeImageUri } from '@/lib/meals/recipeImages';
 import { rankRecipeIdeas } from '@/lib/meals/recipeIdeas';
 import { mealAiAvailable, rankWithMealAi, type RecipePriority } from '@/lib/meals/localMealAi';
 import type { MealType } from '@/lib/meals/types';
+import { mealSettingsFor, unresolvedFoodExclusion } from '@/lib/trackerPreferences';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
@@ -25,6 +27,8 @@ const priorities = [
 export default function MealIdeasScreen() {
   const router = useRouter();
   const user = useMealsStore(activeMealsUser);
+  const foodDefaults = useTrackerPreferences((state) => state.values.meals);
+  const unresolved = unresolvedFoodExclusion(foodDefaults);
   const recordFeedback = useMealsStore((state) => state.recordSuggestionFeedback);
   const owner = useAuthStore((state) => state.authResolving ? null : state.user?.id ?? null);
   const [onlyVariations, setOnlyVariations] = useState(false);
@@ -44,15 +48,15 @@ export default function MealIdeasScreen() {
     const match = record.providerId?.match(/^luminary:(.+):\d+$/);
     return match ? [match[1]] : [];
   }).slice(-14), [user?.meals]);
-  const candidates = useMemo(() => rankRecipeIdeas(onlyVariations ? recipeVariations : planningRecipes, {
-    profile: user?.profile,
+  const candidates = useMemo(() => unresolved ? [] : rankRecipeIdeas(onlyVariations ? recipeVariations : planningRecipes, {
+    profile: mealSettingsFor(foodDefaults, user?.profile),
     mealType: meal === 'Any meal' ? undefined : meal as MealType,
     method: method === 'Any method' ? undefined : method as PreparationMethod,
     maxMinutes: minutes,
     priority,
     pantry,
     recentIds,
-  }).filter(({ recipe }) => !hidden.includes(recipe.id)), [user?.profile, meal, method, minutes, pantry, priority, recentIds, hidden, onlyVariations]);
+  }).filter(({ recipe }) => !hidden.includes(recipe.id)), [unresolved, foodDefaults, user?.profile, meal, method, minutes, pantry, priority, recentIds, hidden, onlyVariations]);
 
   useEffect(() => {
     setCursor(0);
@@ -147,7 +151,7 @@ export default function MealIdeasScreen() {
           />
         </>
       ) : (
-        <Text accessibilityRole="alert" style={[type.bodyMd, styles.muted]}>No recipes fit these choices. Try a different meal type, cooking method or time.</Text>
+        <Text accessibilityRole="alert" style={[type.bodyMd, styles.muted]}>{unresolved ?? 'No recipes fit these choices. Try a different meal type, cooking method or time.'}</Text>
       )}
       {mealAiAvailable() && candidates.length > 1 ? (
         <View style={styles.pantry}>

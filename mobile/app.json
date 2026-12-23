@@ -6,12 +6,12 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "luminary",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0c0e10"
+      "backgroundColor": "#fbf9f4"
     },
     "ios": {
       "supportsTablet": false,
@@ -29,7 +29,7 @@
       "package": "app.luminary.mobile",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0c0e10"
+        "backgroundColor": "#fbf9f4"
       },
       "permissions": ["ACTIVITY_RECOGNITION", "RECORD_AUDIO", "CAMERA"]
     },
@@ -51,7 +51,7 @@
       [
         "expo-notifications",
         {
-          "color": "#8cacff"
+          "color": "#0c3026"
         }
       ]
     ],

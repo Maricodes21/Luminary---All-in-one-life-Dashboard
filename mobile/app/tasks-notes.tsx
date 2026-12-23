@@ -8,10 +8,11 @@ import { ActionSheet } from '@/components/ui/ActionSheet';
 import { DateField } from '@/components/ui/DateField';
 import { Card } from '@/components/ui/Card';
 import { QuickActionTile } from '@/components/ui/QuickActionTile';
+import { clockFormat } from '@/lib/trackerReminders';
 import { localDateKey } from '@/lib/meals/dates';
 import { useProductionStore } from '@/stores/useProductionStore';
 
-type Draft = { kind: 'task' | 'note'; id?: string; title: string; detail: string };
+type Draft = { kind: 'task' | 'note'; id?: string; title: string; detail: string; reminder?: string };
 const blank = (kind: Draft['kind']): Draft => ({ kind, title: '', detail: '' });
 
 export default function TasksNotesScreen() {
@@ -28,7 +29,7 @@ export default function TasksNotesScreen() {
   const selectedTask = tasks.find((task) => task.id === taskId);
   const selectedNote = notes.find((note) => note.id === noteId);
   useEffect(() => {
-    if (selectedTask) setDraft({ kind: 'task', id: selectedTask.id, title: selectedTask.title, detail: selectedTask.dueDate ?? '' });
+    if (selectedTask) setDraft({ kind: 'task', id: selectedTask.id, title: selectedTask.title, detail: selectedTask.dueDate ?? '', reminder: selectedTask.reminderTime ?? '' });
     else if (selectedNote) setDraft({ kind: 'note', id: selectedNote.id, title: selectedNote.title, detail: selectedNote.body });
   }, [selectedTask, selectedNote]);
 
@@ -39,7 +40,8 @@ export default function TasksNotesScreen() {
   const save = () => {
     if (!draft) return;
     if (draft.kind === 'task' && draft.title.trim()) {
-      saveTask({ title: draft.title.trim(), dueDate: draft.detail || null }, draft.id);
+      if (draft.reminder && (!draft.detail || !clockFormat.test(draft.reminder))) return;
+      saveTask({ title: draft.title.trim(), dueDate: draft.detail || null, reminderTime: draft.reminder || null }, draft.id);
     } else if (draft.kind === 'note' && draft.detail.trim()) {
       saveNote({ title: draft.title.trim(), body: draft.detail.trim() }, draft.id);
     } else return;
@@ -65,7 +67,7 @@ export default function TasksNotesScreen() {
           {taskRows.map((task) => <View key={task.id} style={styles.actions}>
             <QuickActionTile icon={task.completedOn ? 'check' : 'calendar'} label={task.title}
               detail={task.completedOn ? 'Completed' : task.dueDate ?? 'No due date'}
-              onPress={() => setDraft({ kind: 'task', id: task.id, title: task.title, detail: task.dueDate ?? '' })} />
+              onPress={() => setDraft({ kind: 'task', id: task.id, title: task.title, detail: task.dueDate ?? '', reminder: task.reminderTime ?? '' })} />
             <GoalButton label={task.completedOn ? 'Reopen' : 'Mark done'} onPress={() => toggle(task.id, today)} />
           </View>)}
         </Card>
@@ -88,7 +90,11 @@ export default function TasksNotesScreen() {
             maxLength={100} style={[type.bodyMd, styles.input]} />
           {draft.kind === 'task' ? <>
             <DateField label="Due date" value={draft.detail} onChange={(detail) => setDraft({ ...draft, detail })} />
-            {draft.detail ? <GoalButton label="Clear due date" onPress={() => setDraft({ ...draft, detail: '' })} /> : null}
+            {draft.detail ? <TextInput accessibilityLabel="Reminder time" value={draft.reminder ?? ''}
+                onChangeText={(reminder) => setDraft({ ...draft, reminder })} placeholder="Reminder time (optional, 09:00)"
+                placeholderTextColor={palette.onSurfaceVariant} style={[type.bodyMd, styles.input]} /> : null}
+            {draft.reminder && !clockFormat.test(draft.reminder) ? <Text style={[type.bodySm, styles.muted]}>Enter a 24-hour time, for example 09:00.</Text> : null}
+            {draft.detail ? <GoalButton label="Clear due date" onPress={() => setDraft({ ...draft, detail: '', reminder: '' })} /> : null}
           </> : (
             <TextInput accessibilityLabel="Note body" value={draft.detail}
               onChangeText={(detail) => setDraft({ ...draft, detail })} placeholder="Write a note"
@@ -96,7 +102,7 @@ export default function TasksNotesScreen() {
               style={[type.bodyMd, styles.input, styles.note]} />
           )}
           <GoalButton label={draft.kind === 'task' ? 'Save task' : 'Save note'} onPress={save}
-            disabled={!(draft.kind === 'task' ? draft.title : draft.detail).trim()} primary />
+            disabled={!(draft.kind === 'task' ? draft.title : draft.detail).trim() || (!!draft.reminder && !clockFormat.test(draft.reminder))} primary />
         </ActionSheet>
       ) : null}
     </MealScreen>

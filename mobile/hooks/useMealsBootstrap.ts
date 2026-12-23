@@ -537,6 +537,7 @@ function mapPlanEntry(row: Record<string, unknown>): MealPlanEntry {
     id: String(row.id),
     localDate: String(row.local_date),
     mealType: row.meal_type as MealPlanEntry['mealType'],
+    cookServings: typeof snapshot.cookServings === 'number' ? snapshot.cookServings : undefined,
     name: String(snapshot.name ?? 'Planned meal'),
     source: (snapshot.source ?? 'curated') as MealPlanEntry['source'],
     servingQuantity: Number(row.servings ?? snapshot.servingQuantity ?? 1),

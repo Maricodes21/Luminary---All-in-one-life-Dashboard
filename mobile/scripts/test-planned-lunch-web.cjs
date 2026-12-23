@@ -23,6 +23,8 @@ const contentTypes = {
   '.ttf': 'font/ttf', '.css': 'text/css', '.webmanifest': 'application/manifest+json',
 };
 let disconnected = false;
+let onboardingComplete = true;
+const trackerPrefs = new Map();
 let failedRequests = 0;
 
 function bodyAsJson(request) {
@@ -84,7 +86,20 @@ const server = http.createServer(async (request, response) => {
         ...plan, meal_plan_entries: [...entries.values()].filter((entry) => entry.plan_id === plan.id),
       })));
     }
-    if (table === 'profiles') return json({ onboarding_complete: true, display_name: 'Test Account', goals: [] });
+    if (table === 'profiles') {
+      if (request.method === 'POST') {
+        const profile = await bodyAsJson(request);
+        onboardingComplete = Boolean(profile.onboarding_complete);
+        return json([], 201);
+      }
+      return json({ onboarding_complete: onboardingComplete, display_name: 'Test Account', goals: [] });
+    }
+    if (table === 'tracker_preferences') return json([...trackerPrefs.values()]);
+    if (table === 'save_tracker_preference') {
+      const pref = await bodyAsJson(request);
+      trackerPrefs.set(pref.pref_section, { section: pref.pref_section, settings: pref.pref_settings });
+      return json(null);
+    }
     return json([]);
   }
   // Do not serve files outside the exported app.
@@ -170,7 +185,7 @@ async function run() {
     await page.getByText('kcal logged', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Log planned meal' }).count(), 0);
     await page.getByRole('tab', { name: 'Growth', exact: true }).click();
-    await page.getByText('1 day with meals logged', { exact: true }).waitFor();
+    await page.getByText('1 day with meals logged', { exact: true }).filter({ visible: true }).first().waitFor();
     await page.getByRole('button', { name: 'Meal records' }).click();
     try {
       await page.getByRole('heading', { name: 'History', exact: true }).waitFor({ timeout: 5000 });
@@ -256,6 +271,56 @@ async function run() {
       await page.getByRole('button', { name: 'Book idea Note' }).waitFor();
       assert.equal(await page.getByText('Private test note content', { exact: true }).count(), 0);
       console.log('Passed pilot UI: monthly meal preview, mixed workout save, shared grocery spending, dated task and private note.');
+    }
+    if (process.argv.includes('--setup')) {
+      onboardingComplete = false;
+      const setup = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Africa/Johannesburg', serviceWorkers: 'block' });
+      const setupPage = await setup.newPage();
+      setupPage.setDefaultTimeout(14000);
+      await setupPage.clock.setFixedTime(new Date(today + 'T12:30:00+02:00'));
+      await setupPage.goto(origin + '/demo');
+      await setupPage.getByRole('heading', { name: 'Your usual week', exact: true }).waitFor();
+      await setupPage.getByRole('checkbox', { name: new Date(today + 'T12:30:00+02:00').toLocaleDateString('en-ZA', { weekday: 'short', timeZone: 'Africa/Johannesburg' }), exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Continue', exact: true }).click();
+      await setupPage.getByRole('checkbox', { name: 'vegetarian', exact: true }).click();
+      await setupPage.getByRole('checkbox', { name: 'None', exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Continue', exact: true }).click();
+      await setupPage.getByText('Improve endurance', { exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Continue', exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Read', exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Continue', exact: true }).click();
+      await setupPage.getByRole('textbox', { name: 'Monthly income' }).fill('6000');
+      await setupPage.getByRole('textbox', { name: 'Bill name' }).fill('Internet');
+      await setupPage.getByRole('textbox', { name: 'Bill amount' }).fill('650');
+      await setupPage.getByRole('textbox', { name: 'Goal name' }).fill('Emergency fund');
+      await setupPage.getByRole('textbox', { name: 'Target amount' }).fill('3000');
+      await setupPage.getByRole('button', { name: 'Review setup', exact: true }).click();
+      await setupPage.getByRole('heading', { name: 'Review your setup' }).waitFor();
+      await setupPage.getByRole('button', { name: 'Open Today', exact: true }).click();
+      await setupPage.getByRole('heading', { name: /Good afternoon/ }).waitFor();
+      assert.ok(onboardingComplete);
+      await waitUntil(() => trackerPrefs.size === 3, 'Confirmed setup preferences did not sync');
+      await setupPage.goto(origin + '/plan');
+      await setupPage.getByRole('button', { name: /Work hours.*09:00/ }).waitFor();
+      await setupPage.goto(origin + '/money');
+      await setupPage.getByRole('button', { name: /Internet.*Unpaid/ }).waitFor();
+      await setupPage.getByText('Record income', { exact: true }).click();
+      await setupPage.getByRole('textbox', { name: 'Name' }).fill('Salary');
+      await setupPage.getByRole('textbox', { name: 'Amount' }).fill('6000');
+      await setupPage.getByRole('button', { name: 'Save income' }).click();
+      await setupPage.getByText(/5.?350.00 after upcoming bills/).waitFor();
+      await setupPage.getByRole('button', { name: /Internet.*Unpaid/ }).click();
+      await setupPage.getByRole('button', { name: 'Record payment' }).click();
+      await setupPage.getByRole('button', { name: /Internet.*Paid/ }).waitFor();
+      await setupPage.getByText(/5.?350.00 after upcoming bills/).waitFor();
+      await setupPage.goto(origin + '/savings');
+      await setupPage.getByRole('button', { name: /Emergency fund/ }).click();
+      await setupPage.getByRole('button', { name: 'Log savings' }).click();
+      await setupPage.getByRole('textbox', { name: 'Contribution', exact: true }).fill('200');
+      await setupPage.getByRole('button', { name: 'Save contribution' }).click();
+      await setupPage.getByText(/R.?200.00/, { exact: false }).filter({ visible: true }).first().waitFor();
+      await setup.close();
+      console.log('Passed setup UI: confirmation, work hours, meal and workout preferences, habit, optional budget and savings transfer.');
     }
     assert.deepEqual(errors, []);
     console.log('Passed app flow: double-tap, offline reload, all five surfaces, second session, offline undo and unrelated snack preserved.');

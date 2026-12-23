@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
+import { GrowthOverview } from '@/components/growth/GrowthOverview';
 import { GoalButton } from '@/components/growth/GoalButton';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Card } from '@/components/ui/Card';
@@ -52,6 +53,7 @@ export default function GrowthScreen() {
 
   return (
     <WorkspaceScreen title="Growth">
+      <GrowthOverview today={today} />
       <View style={styles.weekNav}>
         <GoalButton label="Earlier" onPress={() => setWeeksBack((back) => back + 1)} disabled={!olderAvailable} />
         <View style={styles.range}>

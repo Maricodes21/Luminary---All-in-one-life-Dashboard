@@ -12,6 +12,8 @@ import { habitDayLog } from '@/lib/habits';
 import { localDateKey } from '@/lib/meals/dates';
 import { loggedMealForEntry } from '@/lib/meals/planPresentation';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
+import { workHoursOn } from '@/lib/trackerPreferences';
 import { useProductionStore } from '@/stores/useProductionStore';
 
 const mealWindows = [
@@ -36,6 +38,10 @@ export default function PlanScreen() {
   const workoutPlans = useProductionStore((state) => state.workoutPlans);
   const workoutLogs = useProductionStore((state) => state.workoutLogs);
   const parsedDate = new Date(date + 'T12:00:00');
+  const workSchedule = useTrackerPreferences((state) => state.values.work);
+  const work = workHoursOn(workSchedule, date);
+  const previousShift = workHoursOn(workSchedule, localDateKey(shiftDay(parsedDate, -1)));
+  const carryover = previousShift && previousShift.end < previousShift.start ? previousShift.end : null;
   const monday = weekStart(parsedDate);
   const habitSummary = habitDayLog(habits, date);
   const workout = date === today ? workoutPlans[0] : undefined;
@@ -62,6 +68,13 @@ export default function PlanScreen() {
           onPress={() => { selectDate(key); setWeekView(false); }} />;
       }) : (
         <>
+          {workSchedule ? (
+            <QuickActionTile icon="clock" label="Work hours"
+              detail={[carryover ? 'Previous shift until ' + carryover : null,
+                work ? work.start + '–' + work.end + (work.end < work.start ? ' next day' : '') : work === null ? 'Off' : 'Hours unassigned']
+                .filter(Boolean).join(' · ')}
+              onPress={() => router.push({ pathname: '/tracker-preferences', params: { section: 'work', date } })} />
+          ) : null}
           {mealWindows.map(({ label, slots }) => {
             const items = scheduled.filter((entry) => slots.includes(entry.mealType));
             if (!items.length) return null;
@@ -91,7 +104,7 @@ export default function PlanScreen() {
             <Card style={styles.stack}>
               <Text accessibilityRole="header" style={[type.titleMd, styles.title]}>To-dos</Text>
               {tasks.map((task) => <QuickActionTile key={task.id} icon={task.completedOn ? 'check' : 'calendar'}
-                label={task.title} detail={task.completedOn ? 'Done' : 'Mark done'}
+                label={task.title} detail={task.completedOn ? 'Done' : ['Mark done', task.reminderTime].filter(Boolean).join(' · ')}
                 onPress={() => toggleTask(task.id, today)} />)}
             </Card>
           ) : null}

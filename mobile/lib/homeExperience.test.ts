@@ -22,11 +22,11 @@ test('home Spotify recap matches the Luminary editorial card and keeps four trac
   assert.doesNotMatch(source, /compactTrackGrid|compactArtistRow|compactCenteredText/);
 });
 
-test('Today leads with dashboard tiles and keeps the full habits list and evening check-in', () => {
+test('Today leads with its clock and quick actions and keeps the full habits list and evening check-in', () => {
   const source = fs.readFileSync(path.join(mobileRoot, 'app/(tabs)/index.tsx'), 'utf8');
   assert.match(source, /isRitualCompletedForDate\(ritualSession, today\)/);
-  assert.match(source, /<WorkspaceScreen title="Today"/);
-  const sections = ['label="Meals"', 'label="Health"', 'label="Money"', 'label="Journal"', '>Habits<', 'label="Listening today"', '>Evening check-in<'];
+  assert.match(source, /<WorkspaceScreen title={greeting/);
+  const sections = ['<DayArc', '>Quick log<', '>My trackers<', 'label="Meals"', 'label="Workouts"', 'label="Budget"', 'label="Journal"', '>Habits<', 'label="Listening today"', '>Evening check-in<'];
   let previous = -1;
   for (const section of sections) {
     const position = source.indexOf(section);

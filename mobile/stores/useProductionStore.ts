@@ -4,6 +4,8 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import type { BodyProfile } from '@/lib/nutrition';
 import { parseExpenseNotification } from '@/lib/expenseNotifications';
 import { buildMealPlanWeek } from '@/lib/planning';
+import { defaultReminders, type ReminderSettings } from '@/lib/trackerReminders';
+import { billKey, type BillPayment, type BudgetSetup, type IncomeReceipt, type MonthlyBill, type StarterHabit } from '@/lib/budgetLedger';
 import type { GroceryAllowance, GroceryPrice } from '@/lib/groceryBudget';
 import { buildMixedWorkoutPlan, type WorkoutFocus, type WorkoutSession } from '@/lib/workoutPlanning';
 import { moveWorkoutToWeekday, replaceWorkoutSession } from '@/lib/workoutPlanEditing';
@@ -175,7 +177,7 @@ export type Expense = {
   source: 'manual' | 'notification';
 };
 
-export type DailyTask = { id: string; title: string; dueDate: string | null; completedOn: string | null };
+export type DailyTask = { id: string; title: string; dueDate: string | null; completedOn: string | null; reminderTime?: string | null };
 export type QuickNote = { id: string; title: string; body: string; createdOn: string; updatedAt: string };
 
 export type Budget = {
@@ -189,6 +191,12 @@ export type SavingGoal = {
   name: string;
   targetAmount: number;
   currentAmount: number;
+  monthlyAmount?: number;
+  accountType?: 'cash' | 'tax-free' | 'investments';
+};
+
+export type SavingContribution = {
+  id: string; goalId: string; date: string; amountCents: number; asset: 'cash' | 'stocks' | 'etfs';
 };
 
 export type ExpensePrompt = {
@@ -218,10 +226,16 @@ type ProductionState = {
   groceryAllowance: GroceryAllowance | null;
   groceryPrices: Record<string, GroceryPrice>;
   dailyTasks: DailyTask[];
+  reminders: ReminderSettings;
+  moodCheckins: { id: string; date: string; at: string; mood: string; detail: string }[];
   quickNotes: QuickNote[];
   monthlyIncome: number;
+  incomeReceipts: IncomeReceipt[];
+  monthlyBills: MonthlyBill[];
+  billPayments: BillPayment[];
   monthlyBudget: number;
   savingGoals: SavingGoal[];
+  savingContributions: SavingContribution[];
   expensePrompts: ExpensePrompt[];
   syncQueue: SyncQueueItem[];
   updateProfileSettings: (settings: Partial<ProfileSettings>) => void;
@@ -263,11 +277,18 @@ type ProductionState = {
   setGroceryPrice: (id: string, price: GroceryPrice) => void;
   saveDailyTask: (task: Omit<DailyTask, 'id' | 'completedOn'>, taskId?: string) => void;
   toggleDailyTask: (taskId: string, day: string) => void;
+  setReminders: (reminders: ReminderSettings) => void;
+  saveMoodCheckin: (mood: string, detail: string, recordId?: string) => void;
   saveQuickNote: (note: Pick<QuickNote, 'title' | 'body'>, noteId?: string) => void;
   updateBudget: (category: ExpenseCategory, limit: number) => void;
   updateMonthlyPlan: (income: number, monthlyBudget: number) => void;
+  applyStarterSetup: (habits: StarterHabit[], budget: BudgetSetup | undefined) => void;
+  recordIncome: (descriptor: string, amountCents: number, date: string) => void;
+  saveMonthlyBill: (bill: MonthlyBill) => void;
+  toggleBillPayment: (bill: MonthlyBill, date: string, existingExpenseId?: string) => void;
+  reviseSavingGoal: (goalId: string, changes: Pick<SavingGoal, 'name' | 'targetAmount' | 'monthlyAmount' | 'accountType'>) => void;
   addSavingGoal: (name: string, targetAmount: number) => void;
-  contributeToSavingGoal: (id: string, amount: number) => void;
+  contributeToSavingGoal: (id: string, amount: number, options?: { operationId?: string; asset?: SavingContribution['asset'] }) => void;
   addExpensePromptFromNotification: (sourceApp: string, rawText: string) => void;
   dismissExpensePrompt: (id: string) => void;
   logExpensePrompt: (id: string, category: ExpenseCategory) => void;
@@ -328,13 +349,19 @@ export const useProductionStore = create<ProductionState>()(
       workoutAdjustments: {},
       expenses: [],
       monthlyIncome: 0,
+      incomeReceipts: [],
+      monthlyBills: [],
+      billPayments: [],
       monthlyBudget: 0,
       budgets: [],
       groceryAllowance: null,
       groceryPrices: {},
       dailyTasks: [],
+      reminders: defaultReminders,
+      moodCheckins: [],
       quickNotes: [],
       savingGoals: [],
+      savingContributions: [],
       expensePrompts: [],
       syncQueue: [],
       updateProfileSettings: (settings) =>
@@ -687,10 +714,54 @@ export const useProductionStore = create<ProductionState>()(
           ? { ...task, completedOn: task.completedOn ? null : day }
           : task),
       })),
+      setReminders: (reminders) => set({ reminders }),
+      saveMoodCheckin: (mood, detail, recordId) => set((state) => ({
+        moodCheckins: recordId
+          ? state.moodCheckins.map((item) => item.id === recordId ? { ...item, mood, detail } : item)
+          : [{ id: id('mood'), date: today(), at: now(), mood, detail }, ...state.moodCheckins],
+      })),
       saveQuickNote: (details, noteId) => set((state) => ({
         quickNotes: noteId
           ? state.quickNotes.map((note) => note.id === noteId ? { ...note, ...details, updatedAt: now() } : note)
           : [{ ...details, id: id('note'), createdOn: today(), updatedAt: now() }, ...state.quickNotes],
+      })),
+      applyStarterSetup: (habits, budget) => set((state) => ({
+        habits: [...state.habits.filter((habit) => !['habit_water', 'habit_read', 'habit_reset'].includes(habit.id)), ...habits.filter((habit) => !state.habits.some((existing) => existing.id === habit.id))
+          .map((habit, index): Habit => ({
+            id: habit.id, name: habit.name, position: state.habits.length + index, completedOn: [],
+            activeFrom: today(), pausedOn: [], schedule: { days: habit.days, timeWindow: habit.window === 'afternoon' ? 'day' : habit.window, weeklyTarget: habit.days.length },
+          }))],
+        monthlyIncome: budget?.incomeCents == null ? state.monthlyIncome : budget.incomeCents / 100,
+        monthlyBills: budget?.bill && !state.monthlyBills.some((bill) => bill.id === budget.bill?.id)
+          ? [...state.monthlyBills, budget.bill] : state.monthlyBills,
+        savingGoals: budget?.goal && !state.savingGoals.some((goal) => goal.id === budget.goal?.id)
+          ? [...state.savingGoals, { id: budget.goal.id, name: budget.goal.name, currentAmount: 0,
+            targetAmount: budget.goal.targetCents / 100, monthlyAmount: (budget.goal.monthlyCents ?? 0) / 100 }]
+          : state.savingGoals,
+      })),
+      recordIncome: (name, amountCents, date) => set((state) => ({
+        incomeReceipts: [...state.incomeReceipts, { id: id('income'), name, amountCents, date }],
+      })),
+      saveMonthlyBill: (bill) => set((state) => ({ monthlyBills: [...state.monthlyBills.filter((item) => item.id !== bill.id), bill] })),
+      toggleBillPayment: (bill, date, existingExpenseId) => set((state) => {
+        const key = billKey(bill.id, date.slice(0, 7));
+        const found = state.billPayments.find((item) => item.key === key);
+        if (found) return {
+          billPayments: state.billPayments.filter((item) => item.key !== key),
+          expenses: found.linkedExisting ? state.expenses : state.expenses.filter((expense) => expense.id !== found.expenseId),
+        };
+        const linked = existingExpenseId ? state.expenses.find((item) => item.id === existingExpenseId &&
+          item.transactionDate.slice(0, 7) === date.slice(0, 7) &&
+          !state.billPayments.some((payment) => payment.expenseId === item.id)) : undefined;
+        const payment: Expense = { id: 'bill:' + key, merchant: bill.name, amount: bill.amountCents / 100,
+          transactionDate: date, category: 'Needs', source: 'manual' };
+        return {
+          billPayments: [...state.billPayments, { key, expenseId: linked?.id ?? payment.id, linkedExisting: !!linked }],
+          expenses: linked ? state.expenses : [payment, ...state.expenses],
+        };
+      }),
+      reviseSavingGoal: (goalId, changes) => set((state) => ({
+        savingGoals: state.savingGoals.map((goal) => goal.id === goalId ? { ...goal, ...changes } : goal),
       })),
       addBudget: (category, limit) =>
         set((state) => {
@@ -719,13 +790,26 @@ export const useProductionStore = create<ProductionState>()(
             syncQueue: [...state.syncQueue, enqueue('saving_goal', 'create', item)],
           };
         }),
-      contributeToSavingGoal: (goalId, amount) =>
-        set((state) => ({
-          savingGoals: state.savingGoals.map((goal) =>
-            goal.id === goalId ? { ...goal, currentAmount: Math.min(goal.targetAmount, goal.currentAmount + amount) } : goal,
-          ),
-          syncQueue: [...state.syncQueue, enqueue('saving_goal', 'update', { id: goalId, contribution: amount })],
-        })),
+      contributeToSavingGoal: (goalId, amount, options) =>
+        set((state) => {
+          const goal = state.savingGoals.find((item) => item.id === goalId);
+          const contributionId = options?.operationId ?? id('contribution');
+          const amountCents = Math.round(amount * 100);
+          if (!goal || !Number.isFinite(amountCents) || amountCents <= 0 ||
+            state.savingContributions.some((item) => item.id === contributionId)) return state;
+          const date = today();
+          const contribution: SavingContribution = { id: contributionId, goalId, date, amountCents, asset: options?.asset ?? 'cash' };
+          const transfer: Expense = { id: contributionId, merchant: goal.name, amount: amountCents / 100,
+            category: 'Savings', transactionDate: date, source: 'manual', note: 'Savings transfer' };
+          return {
+            savingGoals: state.savingGoals.map((item) => item.id === goalId
+              ? { ...item, currentAmount: (Math.round(item.currentAmount * 100) + amountCents) / 100 } : item),
+            savingContributions: [contribution, ...state.savingContributions],
+            expenses: [transfer, ...state.expenses],
+            syncQueue: [...state.syncQueue, enqueue('expense', 'create', transfer),
+              enqueue('saving_goal', 'update', { id: goalId, contribution: amountCents / 100 })],
+          };
+        }),
       addExpensePromptFromNotification: (sourceApp, rawText) =>
         set((state) => {
           const parsed = parseExpenseNotification(rawText);
@@ -789,10 +873,16 @@ export const useProductionStore = create<ProductionState>()(
         groceryAllowance: state.groceryAllowance,
         groceryPrices: state.groceryPrices,
         dailyTasks: state.dailyTasks,
+        reminders: state.reminders,
+        moodCheckins: state.moodCheckins,
         quickNotes: state.quickNotes,
         monthlyIncome: state.monthlyIncome,
+        incomeReceipts: state.incomeReceipts,
+        monthlyBills: state.monthlyBills,
+        billPayments: state.billPayments,
         monthlyBudget: state.monthlyBudget,
         savingGoals: state.savingGoals,
+        savingContributions: state.savingContributions,
         expensePrompts: state.expensePrompts,
         syncQueue: state.syncQueue,
       }),

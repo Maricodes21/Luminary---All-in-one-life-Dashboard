@@ -6,6 +6,8 @@ import { palette, radii, spacing, type } from '@luminary/design-system';
 import { estimateGroceries, formatRand, groceryRemaining } from '@/lib/groceryBudget';
 import { useProductionStore } from '@/stores/useProductionStore';
 import { buildShoppingList } from '@/lib/meals/shoppingList';
+import { dailyGoalsFor, mealSettingsFor, unresolvedFoodExclusion } from '@/lib/trackerPreferences';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Icon } from '@/components/ui/Icon';
@@ -66,7 +68,9 @@ export default function PlanBuilderScreen() {
     ? new Date(requestedDay.getFullYear(), requestedDay.getMonth() + 1, 0).getDate()
     : 7;
   const savedProfile = user?.profile;
-  const savedTarget = user?.targets[today];
+  const foodDefaults = useTrackerPreferences((state) => state.values.meals);
+  const unresolved = unresolvedFoodExclusion(foodDefaults);
+  const savedTarget = dailyGoalsFor(foodDefaults, user?.targets[today] ?? null);
   const target = totalsOnly ? null : savedTarget ?? null;
   const preview = draft?.owner === owner ? draft : null;
   const estimate = preview ? estimateGroceries(buildShoppingList(preview.plan), prices) : null;
@@ -102,7 +106,11 @@ export default function PlanBuilderScreen() {
       setPlanError('Choose at least one meal.');
       return;
     }
-    const profile = user.profile ?? {};
+    if (unresolved) {
+      setPlanError(unresolved);
+      return;
+    }
+    const profile = mealSettingsFor(foodDefaults, user.profile);
     const controller = new AbortController();
     request.current = controller;
     setPlanError('');
@@ -161,6 +169,9 @@ export default function PlanBuilderScreen() {
       }
       if (plan.entries.length === 0) { setPlanError('No recipes fit these choices. Try changing the meals or preferences.'); return; }
       setPreviewDay(0);
+      if (foodDefaults?.servings && foodDefaults.servings !== 1) {
+        plan = { ...plan, entries: plan.entries.map((entry) => ({ ...entry, cookServings: foodDefaults.servings })) };
+      }
       setPreview({ owner, plan, days, gaps, note });
     } catch {
       if (!controller.signal.aborted) setPlanError('Couldn’t build a plan. Try again.');
@@ -215,7 +226,7 @@ export default function PlanBuilderScreen() {
       </> : null}
       <View style={styles.profileSummary}>
         <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Your settings</Text>
-        <Text style={[type.bodyMd, { color: palette.onSurface, marginTop: spacing.xs }]}>{target ? `${target.calories} calories a day` : 'Show nutrition totals'}</Text>
+        <Text style={[type.bodyMd, { color: palette.onSurface, marginTop: spacing.xs }]}>{target?.calories ? `${target.calories} calories a day` : target ? 'Use your selected nutrient goals' : 'Show nutrition totals'}</Text>
         {savedTarget ? (
           <Setting label="Plan without targets" selected={totalsOnly} onPress={() => setTotalsOnly(!totalsOnly)} />
         ) : null}
@@ -224,7 +235,7 @@ export default function PlanBuilderScreen() {
             ? `Up to ${user.profile.maxPrepMinutes ?? 60} min per recipe`
             : 'Browse catalogue recipes. Check the ingredients before cooking.'}
         </Text>
-        <Pressable accessibilityRole="button" onPress={() => router.push('/meals/profile')} style={styles.editProfile}><Text style={[type.titleMd, { color: palette.primary }]}>Edit preferences</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/tracker-preferences', params: { section: 'meals' } })} style={styles.editProfile}><Text style={[type.titleMd, { color: palette.primary }]}>Edit preferences</Text></Pressable>
       </View>
       <View style={styles.profileSummary}>
         <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Groceries</Text>

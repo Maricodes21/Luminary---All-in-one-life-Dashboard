@@ -1,3 +1,4 @@
+import { BudgetLedgerCard } from '@/components/ui/BudgetLedgerCard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { formatRand, groceryRemaining } from '@/lib/groceryBudget';
 import { localDateKey } from '@/lib/meals/dates';
@@ -113,7 +114,6 @@ export default function MoneyScreen() {
     })),
   );
   const currentMonth = transactionsForMonth(history, new Date());
-  const totalSpent = currentMonth.reduce((sum, transaction) => sum + transaction.amount, 0);
   const spentByCategory = categories.reduce<Partial<Record<ExpenseCategory, number>>>(
     (acc, item) => {
       acc[item] = currentMonth
@@ -124,7 +124,6 @@ export default function MoneyScreen() {
     {},
   );
   const budgetPlan = buildBudgetPlan({ monthlyIncome, budgets, spentByCategory });
-  const totalBudget = monthlyBudget || budgetPlan.totalBudget;
   const unallocated = Math.max(0, monthlyBudget - budgetPlan.totalBudget);
 
   const onAddExpense = () => {
@@ -199,7 +198,7 @@ export default function MoneyScreen() {
         <View style={styles.headerRow}>
           <View style={styles.headerCopy}>
             <Text accessibilityRole="header" style={[type.displaySm, { color: palette.onSurface, marginTop: spacing.xs }]}>
-              Money
+              Budget
             </Text>
           </View>
           <Pressable
@@ -216,37 +215,7 @@ export default function MoneyScreen() {
           <ActivityIndicator color={palette.primary} style={{ marginTop: spacing.xl }} />
         ) : (
           <>
-            <Card style={{ marginTop: spacing.lg }}>
-              <View style={styles.monthSummary}>
-                <View style={styles.headerCopy}>
-                  <SectionLabel>This month</SectionLabel>
-                  <Text
-                    style={[type.displayMd, { color: palette.onSurface, marginTop: spacing.xs }]}
-                  >
-                    R{totalSpent.toFixed(2)}
-                  </Text>
-                  <Text style={[type.labelSm, { color: palette.onSurfaceVariant }]}>
-                    {totalBudget || monthlyIncome
-                      ? `of R${totalBudget.toFixed(0)} planned / R${monthlyIncome.toFixed(0)} income`
-                      : 'Set up your income and budget'}
-                  </Text>
-                </View>
-                {totalBudget > 0 ? <View style={styles.budgetRing}>
-                  <Text style={[type.titleMd, { color: palette.onSurface }]}>
-                    {Math.round((totalSpent / totalBudget) * 100)}%
-                  </Text>
-                  <Text style={[type.labelSm, { color: palette.onSurfaceVariant }]}>used</Text>
-                </View> : null}
-              </View>
-              <Pressable style={styles.moneyPlanRow} onPress={() => setBudgetOpen(true)} accessibilityRole="button">
-                <Text style={[type.bodySm, { color: palette.onSurfaceVariant, flex: 1 }]}>
-                  {monthlyIncome ? `R${budgetPlan.monthlySurplus.toFixed(0)} unassigned income` : 'Set up your plan'}
-                </Text>
-                <Text style={[type.labelSm, { color: palette.primary }]}>
-                  Edit budget
-                </Text>
-              </Pressable>
-            </Card>
+            <BudgetLedgerCard transactions={history} />
 
             <View style={styles.spaced}>
               <View style={styles.actionGrid}>

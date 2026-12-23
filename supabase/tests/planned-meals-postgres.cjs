@@ -31,6 +31,7 @@ async function run() {
     await db.exec(sql('20261223112000_optional_meal_plan_targets.sql'));
     await db.exec(sql('20261223124500_planned_meal_logs.sql'));
     await db.exec(sql('20261223130000_meal_plan_period.sql'));
+    await db.exec(sql('20261223140000_tracker_preferences.sql'));
     await db.query("insert into meal_plans(id, user_id, week_of) values ($1, $2, '2026-12-21')", [plan, owner]);
     await db.query("insert into meal_plan_entries(id, plan_id, user_id, local_date, meal_type) values ($1, $2, $3, '2026-12-23', 'lunch')", [occurrence,plan,owner]);
     await db.exec('set role authenticated');
@@ -63,6 +64,13 @@ async function run() {
     assert.deepEqual((await log(third)).rows.map((m) => m.id), [third]);
     assert.equal(await remove(first), false);
     assert.deepEqual(await visible(), [third]);
+    await db.query("select save_tracker_preference('meals', $1, '2026-12-23T15:00:00Z')", [{ servings: 2 }]);
+    await db.query("select save_tracker_preference('meals', $1, '2026-12-23T14:00:00Z')", [{ servings: 1 }]);
+    const pref = await db.query("select settings from tracker_preferences where section = 'meals'");
+    assert.equal(pref.rows[0].settings.servings, 2);
+    await signIn(other);
+    assert.deepEqual((await db.query("select settings from tracker_preferences")).rows, []);
+    await assert.rejects(db.query("insert into tracker_preferences (user_id, section, settings, revision) values ($1,'work','{}',now())",[owner]), /row-level security/);
     console.log('Passed PostgreSQL checks for confirmation, retry, competing confirmation, owner isolation, undo and relog.');
   } finally {
     await db.close();

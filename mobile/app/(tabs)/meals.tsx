@@ -17,12 +17,14 @@ import { localDateKey, mealWindowFor } from '@/lib/meals/dates';
 import { getRecipeById, recipeCatalog } from '@/lib/meals/catalog';
 import { planDayMeetsTarget, planDayTotals, recommendForNow } from '@/lib/meals/recommendations';
 import { recipeImageUri } from '@/lib/meals/recipeImages';
-import { calculateMealTotals, calculateRemaining } from '@/lib/meals/totals';
-import type { MealLogRecord, MealPlan, MealPlanEntry, MealPlanTargets } from '@/lib/meals/types';
+import { calculateMealTotals } from '@/lib/meals/totals';
+import type { DailyNutritionTarget, MealLogRecord, MealPlan, MealPlanEntry, MealPlanTargets } from '@/lib/meals/types';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { buildDailyDecisionContext } from '@/lib/dailyDecisionSystem';
 import { confirmDestructiveAction } from '@/lib/forms/confirmDestructiveAction';
 import { currentMealPlan, loggedMealForEntry, mealPlanDates, nextPlannedMeal, recipeTotalMinutes } from '@/lib/meals/planPresentation';
+import { dailyGoalsFor, mealSettingsFor, unresolvedFoodExclusion } from '@/lib/trackerPreferences';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { useDecisionStore } from '@/stores/useDecisionStore';
 
 export default function MealsScreen() {
@@ -79,8 +81,9 @@ export default function MealsScreen() {
     params: { id: entry.recipeId ?? 'missing', entryId: entry.id },
   });
   const totals = useMemo(() => calculateMealTotals(todayMeals), [todayMeals]);
-  const target = user?.targets[diaryDate] ?? null;
-  const remaining = target ? calculateRemaining(target, totals) : null;
+  const foodPreferences = useTrackerPreferences((state) => state.values.meals);
+  const target = dailyGoalsFor(foodPreferences, user?.targets[diaryDate] ?? null);
+  const remainingCalories = target?.calories == null ? null : target.calories - totals.calories;
   const plan = currentMealPlan(user?.plans ?? [], params.selectedDate ?? today);
   const planDates = useMemo(() => (plan ? mealPlanDates(plan) : []), [plan]);
   const dates = planDates;
@@ -157,14 +160,14 @@ export default function MealsScreen() {
             meals={todayMeals}
             target={target}
             totals={totals}
-            remainingCalories={remaining?.calories ?? null}
+            remainingCalories={remainingCalories}
             profileStale={profileStale && !staleDismissed}
             onDismissStale={() => setStaleDismissed(true)}
             onEditMeal={(meal) =>
               router.push({ pathname: meal.components?.length ? '/meals/manual-parts' : '/meals/manual', params: { id: meal.id } })
             }
             onDeleteMeal={confirmMealDelete}
-            onOpenProfile={() => router.push('/meals/profile')}
+            onOpenProfile={() => router.push({ pathname: '/tracker-preferences', params: { section: 'meals' } })}
             onOpenRecipe={(recipeId) =>
               router.push({ pathname: '/meals/recipe', params: { id: recipeId } })
             }
@@ -273,7 +276,7 @@ function TodayMode({
 }: {
   user: ReturnType<typeof activeMealsUser>;
   meals: MealLogRecord[];
-  target: ReturnType<typeof useMealsStore.getState>['users'][string]['targets'][string] | null;
+  target: MealPlanTargets | null;
   totals: ReturnType<typeof calculateMealTotals>;
   remainingCalories: number | null;
   profileStale: boolean;
@@ -384,7 +387,7 @@ function SmartSuggestion({
   onReviewRecipe,
 }: {
   user: ReturnType<typeof activeMealsUser>;
-  target: NonNullable<ReturnType<typeof activeMealsUser>>['targets'][string] | null;
+  target: MealPlanTargets | null;
   remainingCalories: number | null;
   meals: MealLogRecord[];
   onOpenRecipe: (recipeId: string) => void;
@@ -394,11 +397,20 @@ function SmartSuggestion({
   const recordDecision = useDecisionStore((state) => state.record);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [suggestionCursor, setSuggestionCursor] = useState(0);
-  const profile = user?.profile ?? null;
+  const food = useTrackerPreferences((state) => state.values.meals);
+  const profile = useMemo(() => user?.profile ? { ...user.profile, ...mealSettingsFor(food, user.profile) } : null,
+    [food, user?.profile]);
+  const unresolved = unresolvedFoodExclusion(food);
   const now = new Date();
   const decisionContext = buildDailyDecisionContext(now);
   const today = decisionContext.localDate;
   const currentMealType = mealWindowFor(now);
+  const fullTarget = useMemo<DailyNutritionTarget | null>(() =>
+    target?.calories != null && target.proteinG != null && target.carbsG != null && target.fatG != null
+      ? { localDate: today, calculatedAt: new Date().toISOString(), calories: target.calories,
+          proteinG: target.proteinG, carbsG: target.carbsG, fatG: target.fatG }
+      : null,
+    [target, today]);
   const currentWindowAlreadyLogged = meals.some((meal) => meal.mealType === currentMealType);
   const plannedNow = user?.plans
     .flatMap((plan) => plan.entries)
@@ -422,17 +434,17 @@ function SmartSuggestion({
   );
   const recommendation = useMemo(
     () =>
-      profile && target && remainingCalories != null && remainingCalories >= 100
+      profile && fullTarget && !unresolved && remainingCalories != null && remainingCalories >= 100
         ? recommendForNow({
             recipes: recipeCatalog,
             profile,
-            target,
+            target: fullTarget,
             meals,
             now: new Date(),
             recentRecipeIds,
           })
         : null,
-    [meals, profile, recentRecipeIds, remainingCalories, target],
+    [meals, profile, recentRecipeIds, remainingCalories, fullTarget, unresolved],
   );
   const candidateKey = recommendation?.candidates.map((recipe) => recipe.id).join('|') ?? '';
   useEffect(() => {

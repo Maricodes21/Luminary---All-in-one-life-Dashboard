@@ -239,6 +239,7 @@ export type Recipe = {
 };
 
 export type MealPlanEntry = {
+  cookServings?: number;
   id: string;
   localDate: string;
   mealType: MealType;

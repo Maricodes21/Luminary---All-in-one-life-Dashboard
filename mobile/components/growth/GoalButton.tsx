@@ -14,13 +14,13 @@ export function GoalButton({ label, onPress, primary = false, disabled = false }
       accessibilityRole="button"
       style={({ pressed }) => [styles.button, primary && styles.primary, (disabled || pressed) && styles.dim]}
     >
-      <Text style={[type.titleMd, { color: primary ? palette.onPrimary : palette.primary }]}>{label}</Text>
+      <Text style={[type.titleMd, { color: primary ? palette.onAction : palette.primary }]}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: spacing['2xl'], justifyContent: 'center', alignItems: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radii.md },
-  primary: { backgroundColor: palette.primary },
+  button: { minHeight: spacing['2xl'], justifyContent: 'center', alignItems: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radii.pill },
+  primary: { backgroundColor: palette.action },
   dim: { opacity: 0.55 },
 });

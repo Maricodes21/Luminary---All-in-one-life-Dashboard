@@ -2,7 +2,7 @@ import { Tabs } from 'expo-router';
 import { View, StyleSheet } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { palette, glass, spacing, type } from '@luminary/design-system';
+import { palette, glass, radii, spacing, type } from '@luminary/design-system';
 import { Icon } from '@/components/ui/Icon';
 
 export default function TabsLayout() {
@@ -16,9 +16,11 @@ export default function TabsLayout() {
           tabBarLabelStyle: type.bodySm,
           tabBarActiveTintColor: palette.primary,
           tabBarInactiveTintColor: palette.onSurfaceVariant,
+          tabBarActiveBackgroundColor: palette.surfaceContainer,
+          tabBarItemStyle: { borderRadius: radii.lg, marginHorizontal: spacing.xs },
           tabBarStyle: {
             borderTopWidth: 0,
-            backgroundColor: palette.surfaceContainerLow,
+            backgroundColor: palette.surface,
             height: spacing['3xl'] + bottom,
             paddingBottom: spacing.xs + bottom,
             paddingTop: spacing.xs,
