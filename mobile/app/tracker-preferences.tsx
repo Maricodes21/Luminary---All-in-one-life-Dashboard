@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { WindowEditor } from '@/components/onboarding/WindowEditor';
 import { useProductionStore } from '@/stores/useProductionStore';
@@ -20,6 +21,21 @@ export default function TrackerPreferencesScreen() {
   const apply = useTrackerPreferences((s) => s.apply);
   const [draft, setDraft] = useState(current);
   const [error, setError] = useState('');
+  const profile = useMealsStore((s) => activeMealsUser(s)?.profile);
+  const previousProfile = useRef(profile?.updatedAt);
+  // The nested profile saves independently. Keep unsaved servings and exclusions
+  // while adopting the new estimate before this form can save an older one.
+  useEffect(() => {
+    if (section !== 'meals' || !profile || previousProfile.current === profile.updatedAt) return;
+    previousProfile.current = profile.updatedAt;
+    const saved = useTrackerPreferences.getState().values.meals;
+    setDraft((prior) => ({ ...prior, meals: {
+      ...(prior.meals ?? saved ?? emptyFood),
+      minutes: saved?.minutes ?? profile.maxPrepMinutes ?? emptyFood.minutes,
+      targetGoal: saved?.targetGoal ?? profile.goal,
+      targets: saved?.targets,
+    } }));
+  }, [section, profile]);
   if (section !== 'work' && section !== 'meals' && section !== 'workouts') {
     return <MealScreen title="Tracker preferences">
       {(['work', 'meals', 'workouts'] as const).map((item) => <QuickActionTile key={item}
@@ -32,16 +48,21 @@ export default function TrackerPreferencesScreen() {
   const key: PreferenceKey = section;
   const onSave = () => {
     const parsed = preferenceSchemas[key].safeParse(draft[key] ?? fallback[key]);
-    if (!parsed.success) { setError('Check your selections and enter work times in 24-hour format.'); return; }
+    if (!parsed.success) {
+      setError(key === 'work' ? 'Check the start and end times in each window.' :
+        key === 'workouts' ? 'Choose a workout type and review your session length.' : 'Review your daily targets and foods to avoid.');
+      return;
+    }
     if (key === 'work') apply({ work: preferenceSchemas.work.parse(draft.work ?? fallback.work) });
     else if (key === 'meals') apply({ meals: preferenceSchemas.meals.parse(draft.meals ?? fallback.meals) });
     else apply({ workouts: preferenceSchemas.workouts.parse(draft.workouts ?? fallback.workouts) });
-    router.back();
+    if (router.canGoBack()) router.back();
+    else router.replace(key === 'meals' ? '/(tabs)/meals' : key === 'workouts' ? '/(tabs)/health' : '/(tabs)/plan');
   };
   return <MealScreen title={editingWindows ? 'Edit windows' : date && key === 'work' ? 'Work hours' : sectionTitle[key]} subtitle={date}
     footer={<GoalButton label="Save preferences" onPress={onSave} primary />}>
     {editingWindows ? <WindowEditor values={draft} onChange={setDraft} used={habits.map((h) => h.schedule?.timeWindow ?? '')} />
-      : <TrackerEditor section={key} values={draft} onChange={setDraft} date={date} />}
+      : <TrackerEditor key={key === 'meals' ? profile?.updatedAt : key} section={key} values={draft} onChange={setDraft} date={date} />}
     {key === 'meals' ? <GoalButton label="Edit nutrition profile" onPress={() => router.push('/meals/profile')} /> : null}
     {error ? <PreferenceNote>{error}</PreferenceNote> : null}
   </MealScreen>;

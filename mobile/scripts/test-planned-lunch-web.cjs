@@ -425,6 +425,26 @@ async function run() {
       await setupPage.getByRole('button', { name: /Daily targets/ }).first().click();
       await setupPage.getByText(/Each recipe makes 2 portions/).first().waitFor();
       await setupPage.getByText(/1900 kcal.*126 g protein/).first().waitFor();
+      // Keep edits to unrelated fields when coming back from the nested profile.
+      await setupPage.getByRole('button', { name: 'Increase servings' }).click();
+      await setupPage.getByRole('button', { name: 'Edit nutrition profile' }).click();
+      await setupPage.getByLabel('Date of birth').fill((Number(today.slice(0,4)) - 30) + '-01-01');
+      for (const [label, value] of [['Height (cm)', '170'], ['Weight (kg)', '70']]) {
+        await setupPage.getByRole('button', { name: new RegExp('^' + label.split(' ')[0] + ' ') }).first().click();
+        await setupPage.getByLabel('Find ' + label, { exact: true }).fill(value);
+        await setupPage.getByRole('radio', { name: new RegExp('^' + value + ' ') }).click();
+      }
+      await setupPage.getByRole('button', { name: /Weight goal,/ }).click();
+      await setupPage.getByRole('radio', { name: /Gain muscle/ }).click();
+      await setupPage.getByRole('radio', { name: '45 min', exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Save', exact: true }).click();
+      await setupPage.getByText(/Each recipe makes 3 portions/).first().waitFor();
+      await setupPage.getByRole('button', { name: 'Save preferences', exact: true }).click();
+      await waitUntil(() => trackerPrefs.get('meals').settings.servings === 3, 'Servings did not persist');
+      assert.equal(trackerPrefs.get('meals').settings.targetGoal, 'lean');
+      assert.equal(trackerPrefs.get('meals').settings.targets.calories, 2363);
+      assert.equal(trackerPrefs.get('meals').settings.minutes, 45);
+      console.log('Passed nested profile save and preference changes.');
       await setupPage.goto(origin + '/plan');
       await setupPage.getByRole('button', { name: /Work hours.*09:00/ }).waitFor();
       await photo('planfirst');

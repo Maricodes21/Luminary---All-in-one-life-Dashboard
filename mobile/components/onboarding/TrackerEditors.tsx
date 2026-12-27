@@ -126,7 +126,7 @@ export function TrackerEditor({ section, values, onChange, date }: {
         </View>
         <View style={styles.column}>
           <SelectField stacked label="Cooking time" value={meals.minutes} onChange={(minutes) => update({ minutes })}
-            options={[15, 20, 30, 45, 60].map((value) => ({ value, label: 'Up to ' + value + ' min' }))} />
+            options={[...new Set([15, 20, 30, 45, 60, 90, meals.minutes])].sort((a,b) => a - b).map((value) => ({ value, label: 'Up to ' + value + ' min' }))} />
         </View>
       </View>
       <PreferenceNote>Each recipe makes {meals.servings} {meals.servings === 1 ? 'portion' : 'portions'}. Groceries cover the whole batch. Your diary counts only what you eat.</PreferenceNote>

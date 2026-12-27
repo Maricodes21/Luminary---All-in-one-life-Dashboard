@@ -46,7 +46,6 @@ const ingredientSuggestions = [
   'chili',
   'sesame',
 ];
-const prepTimeOptions = [15, 30, 45, 60, 90].map((value) => ({ value, label: `${value} min` }));
 const countryOptions = [
   { value: 'ZA', label: 'South Africa' },
   { value: 'GB', label: 'United Kingdom' },
@@ -73,7 +72,10 @@ export default function NutritionProfileScreen() {
   const [diet, setDiet] = useState(current?.dietaryPreferences ?? []);
   const [allergies, setAllergies] = useState(current?.foodAllergies ?? []);
   const [dislikes, setDislikes] = useState((current?.dislikedIngredients ?? []).join(', '));
-  const [maxPrep, setMaxPrep] = useState(current?.maxPrepMinutes ?? 60);
+  const savedMinutes = useTrackerPreferences((s) => s.values.meals?.minutes);
+  const [maxPrep, setMaxPrep] = useState(savedMinutes ?? current?.maxPrepMinutes ?? 60);
+  const prepTimeOptions = [...new Set([15, 20, 30, 45, 60, 90, maxPrep])].sort((a,b) => a - b)
+    .map((value) => ({ value, label: value + ' min' }));
   const [countryCode, setCountryCode] = useState(current?.countryCode ?? deviceCountry());
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -88,9 +90,9 @@ export default function NutritionProfileScreen() {
     setDiet(current.dietaryPreferences ?? []);
     setAllergies(current.foodAllergies ?? []);
     setDislikes((current.dislikedIngredients ?? []).join(', '));
-    setMaxPrep(current.maxPrepMinutes ?? 60);
+    setMaxPrep(savedMinutes ?? current.maxPrepMinutes ?? 60);
     setCountryCode(current.countryCode ?? deviceCountry());
-  }, [current, savedGoal]);
+  }, [current, savedGoal, savedMinutes]);
 
   const estimate = dateOfBirth && height && weight ? estimateDailyTargets({
     weightKg: Number(weight), heightCm: Number(height), age: ageOnDate(dateOfBirth, new Date()), sex, activityLevel: activity, goal,
@@ -119,7 +121,7 @@ export default function NutritionProfileScreen() {
     // The existing profile API accepts only lose, maintain or gain. The exact
     // lean-bulk estimate and intent live in the same preferences as onboarding.
     if (preferences.values.meals || goal === 'lean') preferences.apply({ meals: {
-      ...(preferences.values.meals ?? { ...emptyFood, exclusions: [], minutes: maxPrepMinutes }),
+      ...(preferences.values.meals ?? { ...emptyFood, exclusions: [] }), minutes: maxPrepMinutes,
       targets: goal === 'lean' ? estimate.targets : undefined, targetGoal: goal,
     } });
     updateProfile({
@@ -136,7 +138,8 @@ export default function NutritionProfileScreen() {
       maxPrepMinutes,
       countryCode,
     });
-    router.back();
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/meals');
   };
 
   return (
