@@ -41,7 +41,7 @@ export type IconName =
   | 'water'
   | 'book'
   | 'trash'
-  | 'back'
+  | 'chevron' | 'back'
   | 'edit'
   | 'undo'
   | 'heart'
@@ -57,6 +57,7 @@ export type IconProps = {
 
 // Minimal icon paths. Will graduate to a curated set in Phase 5.
 const paths: Record<IconName, () => React.ReactNode> = {
+  chevron: () => <Path d="M16 4l-8 8 8 8" stroke="currentColor" fill="none" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />,
   sunrise: () => <Path d="M2 17h20M6 21h12M6 17a6 6 0 0 1 12 0M2 12h2m16 0h2M12 3v4M4 5l3 3m13-3-3 3" stroke="currentColor" strokeWidth={1.7} fill="none" strokeLinecap="round" />,
   briefcase: () => <Path d="M3 7h18v13H3zM8 7V4h8v3M3 12h18m-10 0v2h2v-2" stroke="currentColor" strokeWidth={1.7} fill="none" strokeLinejoin="round" />,
   moon: () => <Path d="M10 2a10 10 0 1 0 12 12A10 10 0 0 1 10 2Z" stroke="currentColor" strokeWidth={1.7} fill="none" strokeLinejoin="round" />,

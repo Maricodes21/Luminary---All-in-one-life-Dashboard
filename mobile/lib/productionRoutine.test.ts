@@ -1,9 +1,11 @@
 import { estimateDailyTargets } from './targetEstimate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { contributionProjection, monthlyLedger } from './budgetLedger';
+import { dayAgenda } from './agenda';
+import { defaultWindows, usualWorkdays, windowAt, windowGroups } from './dayWindows';
+import { contributionProjection, monthlyLedger, setupBills } from './budgetLedger';
 import { daysInRange, growthRange, growthTotals } from './growthReport';
-import { dailyGoalsFor, emptyFood, emptyWork, unresolvedFoodExclusion, workHoursOn } from './trackerPreferences';
+import { dailyGoalsFor, emptyFood, emptyWork, workScheduleSchema, mealSettingsFor, unresolvedFoodExclusion, workHoursOn } from './trackerPreferences';
 import { defaultReminders, reminderTime } from './trackerReminders';
 import { localDateKey } from './meals/dates';
 
@@ -60,10 +62,10 @@ test('estimates use the chosen goal and activity, reconcile macros and reject un
   const maintenance = estimateDailyTargets({ ...body, goal: 'maintain' });
   assert.equal(maintenance.bmi?.toFixed(1), '24.2');
   assert.equal(maintenance.adjustment, 0);
-  for (const goal of ['gain', 'lose'] as const) {
+  for (const goal of ['gain', 'lean', 'lose'] as const) {
     const estimate = estimateDailyTargets({ ...body, goal });
     assert.ok(estimate.targets);
-    assert.equal(estimate.adjustment, goal === 'gain' ? 300 : -350);
+    assert.equal(estimate.adjustment, goal === 'gain' ? 300 : goal === 'lean' ? 113 : -350);
     const { calories, proteinG, carbsG, fatG } = estimate.targets;
     assert.ok(Math.abs(calories - (proteinG + carbsG) * 4 - fatG * 9) <= 2);
   }
@@ -71,4 +73,77 @@ test('estimates use the chosen goal and activity, reconcile macros and reject un
   assert.ok(estimateDailyTargets({ ...body, goal: 'lose', weightKg: 50 }).error);
   assert.ok(estimateDailyTargets({ ...body, goal: 'gain', age: 15 }).error);
   assert.ok(estimateDailyTargets({ ...body, goal: 'maintain', heightCm: 0 }).error);
+});
+
+test('window edits retain identity and a work override has priority over default windows', () => {
+  const schedule = { ...emptyWork, days: [1, 2], weekdays: { '2': null, '3': { start: '10:00', end: '14:00' } },
+    windows: [...defaultWindows, { id: 'travel', name: 'Commute', start: '17:00', end: '18:00' }] };
+  assert.deepEqual(usualWorkdays(schedule), [1, 3]);
+  const groups = windowGroups(workScheduleSchema.parse(schedule), '2026-12-21');
+  assert.equal(windowAt(groups, '08:59'), 'morning');
+  assert.equal(windowAt(groups, '12:30'), 'work');
+  assert.equal(windowAt(groups, '17:00'), 'travel');
+  assert.equal(windowAt(groups, '18:00'), 'evening');
+  assert.equal(windowAt(windowGroups(schedule, '2026-12-22'), '12:30'), 'day');
+  assert.equal(workScheduleSchema.safeParse({ ...schedule, windows: [defaultWindows[0], defaultWindows[0]] }).success, false);
+});
+
+test('mixed agenda counts a linked meal and completed session once and preserves other rows on undo', () => {
+  const today = '2026-12-21';
+  const entry = { id: 'e', localDate: today, name: 'Bean bowl', mealType: 'lunch' as const, servingQuantity: 1,
+    servingUnit: 'portion', source: 'curated' as const };
+  const data: Parameters<typeof dayAgenda>[1] = {
+    today, schedule: { ...emptyWork, days: [1] },
+    plans: [{ id: 'plan', weekOf: today, title: 'Week', createdAt: today, entries: [entry] }],
+    meals: [{ ...entry, id: 'log', planEntryId: entry.id, consumedAt: today + 'T12:30:00', timezone: 'Africa/Johannesburg',
+      nutrition: { calories: 530, proteinG: 20, carbsG: 90, fatG: 10 } }],
+    habits: [{ id: 'h', name: 'Stretch', position: 1, completedOn: [today], schedule: { days: [1], weeklyTarget: 1, timeWindow: 'work' } }],
+    tasks: [{ id: 't', dueDate: today, reminderTime: '15:00', title: 'Collect parcel', completedOn: null }],
+    workouts: [{ id: 'p', weekOf: today, createdAt: today, days: ['Push'], category: 'gym', level: 'steady', scheduledWeekdays: [1],
+      sessions: [{ id: 's', title: 'Push', focus: 'Strength', durationMinutes: 35, exercises: [], warmup: '', cooldown: '', progression: '' }] }],
+    logs: [{ id: 'log', plannedSessionId: 's', title: 'Push', durationMinutes: 35, workoutDate: today, workoutType: 'gym' }],
+    bills: [], payments: [],
+  };
+  const agenda = dayAgenda(today, data);
+  assert.equal(agenda.total, 4);
+  assert.equal(agenda.done, 3);
+  assert.deepEqual(agenda.sections.map((section) => section.entries.map((row) => row.kind)), [['habit','meal','task'], ['workout']]);
+  const undone = dayAgenda(today, { ...data, meals: [] });
+  assert.equal(undone.done, 2);
+  assert.equal(undone.total, 4);
+  assert.equal(dayAgenda('2026-12-28', data).sections.find((s) => s.id === 'evening')?.entries[0].title, 'Push');
+});
+
+test('overnight carryover uses the prior shift and does not assign tomorrow morning to tonight', () => {
+  const today = '2026-12-22';
+  const data: Parameters<typeof dayAgenda>[1] = {
+    today, schedule: { ...emptyWork, days: [1,2], shared: { start: '20:00', end: '07:00' } },
+    tasks: [{ id: 't', title: 'Handover', reminderTime: '06:00', completedOn: null, dueDate: today }],
+    habits: [], bills: [], payments: [], plans: [], meals: [], logs: [], workouts: [],
+  };
+  const agenda = dayAgenda(today, data);
+  assert.equal(agenda.sections[0].id, 'carry');
+  assert.equal(agenda.sections[0].entries[0].id, 't');
+  assert.equal(agenda.sections[1].id, 'work');
+});
+
+test('legacy bill drafts, categorized bills and short months share the same due dates', () => {
+  const old = { id: 'old', name: 'Rent', amountCents: 850000, dueDay: 31 };
+  const bills = setupBills({ bill: old, bills: [old, { ...old, id: 'new', category: 'Transport', name: 'Bus' }] });
+  assert.deepEqual(setupBills({ bill: old }), [old]);
+  const today = '2027-02-28';
+  const agenda = dayAgenda(today, { today, bills, payments: [{ key: 'new:2027-02', expenseId: 'e', linkedExisting: false }],
+    tasks: [], habits: [], plans: [], meals: [], logs: [], workouts: [] });
+  assert.equal(agenda.total, 2);
+  assert.equal(agenda.done, 1);
+});
+
+test('guided food defaults do not erase allergy or dietary restrictions on the saved profile', () => {
+  const merged = mealSettingsFor({ ...emptyFood, exclusions: ['soy'], targetGoal: 'lean' }, {
+    biologicalSex: 'female', dateOfBirth: '1990-01-01', goal: 'maintain', weightKg: 70, heightCm: 170,
+    updatedAt: '', activityLevel: 'high', foodAllergies: ['peanut'], dietaryPreferences: ['vegetarian'],
+  });
+  assert.deepEqual(merged.foodAllergies, ['peanut','soy']);
+  assert.deepEqual(merged.dietaryPreferences, ['vegetarian']);
+  assert.equal(merged.goal, 'gain');
 });

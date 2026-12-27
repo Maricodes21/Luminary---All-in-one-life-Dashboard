@@ -56,7 +56,7 @@ const styles: Record<'label' | 'input', CSSProperties> = {
     paddingInline: spacing.md,
     color: palette.onSurface,
     backgroundColor: palette.surfaceContainerLow,
-    colorScheme: 'dark',
+    colorScheme: 'light',
     border: `1px solid ${palette.outlineVariant}`,
     borderRadius: radii.sm,
   },

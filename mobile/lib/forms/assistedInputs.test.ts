@@ -52,9 +52,8 @@ test('shared assisted controls preserve their source contracts', () => {
   assert.match(selectField, /valueContainer:\s*\{ flex:\s*1, minWidth:\s*0 \}/);
   assert.match(selectField, /numberOfLines=\{1\}/);
   assert.match(selectField, /ellipsizeMode="tail"/);
-  assert.match(multiChoiceField, /ScrollView/);
-  assert.match(multiChoiceField, /horizontal/);
-  assert.match(multiChoiceField, /height:\s*44/);
+  assert.match(multiChoiceField, /flexWrap: 'wrap'/);
+  assert.match(multiChoiceField, /maxWidth: '100%'/);
   assert.match(autocompleteField, /ScrollView/);
   assert.match(autocompleteField, /maxHeight:\s*120/);
 
@@ -84,13 +83,12 @@ test('onboarding, settings, and health adopt assisted inputs without replacing c
   assert.match(profile, /accessibilityLabel="Custom pronouns, optional"/);
   assert.doesNotMatch(profile, /choices\[0\]/);
   assert.match(profile, /label:\s*\{/);
-  assert.match(body, /import\s+\{\s*NumberField\s*\}\s+from\s+['"]@\/components\/ui['"]/);
-  assert.match(body, /step=\{0\.5\}/);
-  assert.match(body, /step=\{1\}/);
+  assert.match(body, /<BodyField field="weight" value=\{weight\}/);
+  assert.match(body, /<BodyField field="height" value=\{height\}/);
   assert.match(body, /<View style=\{styles\.measurementFields\}>/);
   assert.match(body, /measurementFields:\s*\{ gap:\s*spacing\.md \}/);
   assert.doesNotMatch(body, /row:\s*\{ flexDirection:\s*'row'/);
-  assert.match(settings, /import\s+\{[^}]*ChoiceGroup[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
+  assert.match(settings, /<ClockField label="Evening reminder time"/);
   assert.match(health, /import\s+\{[^}]*ChoiceGroup[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
   assert.doesNotMatch(health, /function Choice\(/);
   assert.match(account, /<TextInput[\s\S]*?value=\{email\}/);
@@ -135,13 +133,13 @@ test('meals use assisted profile and serving controls while leaving meal details
   assert.match(profile, /import\s+\{[^}]*ChoiceGroup[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
   assert.match(profile, /import\s+\{[^}]*MultiChoiceField[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
   assert.match(profile, /import\s+\{[^}]*AutocompleteField[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
-  assert.match(profile, /import\s+\{[^}]*NumberField[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
   assert.match(profile, /<DateField[\s\S]*?label="Date of birth"/);
   assert.match(profile, /<View style=\{styles\.measurementFields\}>/);
   assert.match(profile, /measurementFields:\s*\{ gap:\s*spacing\.md \}/);
   assert.doesNotMatch(profile, /row:\s*\{ flexDirection:\s*'row'/);
-  assert.match(profile, /<NumberField[\s\S]*?label="Weight \(kg\)"[\s\S]*?min=\{20\}[\s\S]*?max=\{500\}[\s\S]*?step=\{0\.5\}/);
-  assert.match(profile, /<NumberField[\s\S]*?label="Height \(cm\)"[\s\S]*?min=\{80\}[\s\S]*?max=\{260\}[\s\S]*?step=\{1\}/);
+  assert.match(profile, /<BodyField field="weight" value=\{weight\}/);
+  assert.match(profile, /<BodyField field="height" value=\{height\}/);
+  assert.match(profile, /<SelectField label="Weight goal" value=\{goal\} options=\{weightGoals\}/);
   assert.match(profile, /<MultiChoiceField[\s\S]*?label="Dietary preferences"[\s\S]*?suggestions=\{dietChoices\}[\s\S]*?allowCustom/);
   assert.match(profile, /<MultiChoiceField[\s\S]*?label="Allergies"[\s\S]*?suggestions=\{allergyChoices\}[\s\S]*?allowCustom/);
   assert.match(profile, /<AutocompleteField[\s\S]*?label="Ingredients to avoid"[\s\S]*?suggestions=\{ingredientSuggestions\}/);

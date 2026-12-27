@@ -12,6 +12,7 @@ import { Card } from '@/components/ui/Card';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { DayArc, useLocalClock } from '@/components/ui/DayArc';
+import { billKey } from '@/lib/budgetLedger';
 import { dailyGoalsFor } from '@/lib/trackerPreferences';
 import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { formatRand, groceryRemaining } from '@/lib/groceryBudget';
@@ -28,7 +29,6 @@ import { mergeTransactions, transactionsForMonth } from '@/lib/monthlySpending';
 import { fetchRecap } from '@/lib/spotify';
 import { isSpotifyRecapEligible } from '@/lib/spotifyRecap';
 import { useAuthStore } from '@/stores/useAuthStore';
-import { useDailySignalsStore } from '@/stores/useDailySignalsStore';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { useProductionStore } from '@/stores/useProductionStore';
 import { useRitualStore } from '@/stores/useRitualStore';
@@ -41,6 +41,12 @@ export default function TodayScreen() {
   const { width, fontScale } = useWindowDimensions();
   const sideBySide = width / fontScale >= 350;
   const { date, today, progress, records, expenses, habits, wallet } = useGrowth();
+  const bills = useProductionStore((s) => s.monthlyBills);
+  const payments = useProductionStore((s) => s.billPayments);
+  const nextBill = bills.filter((bill) => !payments.some((item) => item.key === billKey(bill.id, today.slice(0, 7))))
+    .sort((a,b) => a.dueDay - b.dueDay)[0];
+  const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  const due = nextBill && Math.min(lastDay, nextBill.dueDay);
   const owner = useAuthStore((s) => s.user?.id);
   const displayName = useAuthStore((s) => s.displayName);
   const workoutPlan = useProductionStore((s) => s.workoutPlans[0]);
@@ -53,7 +59,9 @@ export default function TodayScreen() {
   const ritualHydrated = useRitualStore((s) => s.hasHydrated);
   const ensureRitual = useRitualStore((s) => s.ensureSession);
   const beginRitual = useRitualStore((s) => s.beginSession);
-  const listeningTag = useDailySignalsStore((s) => s.musicTagCorrections[today]);
+  const mood = useProductionStore((s) => s.moodCheckins.find((item) => item.date === today));
+  const moodLabel = mood ? mood.mood[0].toUpperCase() + mood.mood.slice(1) : 'Check in';
+  const editMood = () => router.push({ pathname: '/mood', params: { id: mood?.id ?? '', from: 'music' } });
   const spotify = useSpotifyAuth();
   const recap = useQuery({
     queryKey: ['spotify-recap', today, owner],
@@ -126,8 +134,8 @@ export default function TodayScreen() {
         <View style={styles.captureRow}>
           <Capture icon="meals" label="Meal" featured onPress={() => router.navigate({ pathname: '/(tabs)/meals', params: { capture: '1', mode: 'today' } })} />
           <Capture icon="money" label="Expense" onPress={() => router.navigate({ pathname: '/(tabs)/money', params: { capture: '1' } })} />
-          <Capture icon="edit" label="Note" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'note' } })} />
-          <Capture icon="check" label="To-do" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'task' } })} />
+          <Capture icon="edit" label="Node" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'note' } })} />
+          <Capture icon="check" label="Task" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'task' } })} />
         </View>
         <Text accessibilityRole="header" style={[type.headlineSm, styles.sectionTitle]}>My trackers</Text>
         <DashboardCard icon="meals" label="Meals" featured onPress={() => router.navigate('/(tabs)/meals')}
@@ -168,7 +176,10 @@ export default function TodayScreen() {
           </DashboardCard>
           <DashboardCard icon="money" label="Budget" style={sideBySide ? styles.pairedTile : undefined}
             onPress={() => router.navigate('/(tabs)/money')}>
-            {groceryAllowance ? <Text style={[type.bodyMd, styles.muted]}>{formatRand(groceryRemaining(groceryAllowance, expenses, today))} left for groceries</Text> : spendingLoading ? <Text style={[type.bodyMd, styles.muted]}>Loading spending…</Text> : <>
+            {nextBill && due ? <>
+              <Text style={[type.titleLg, styles.title]}>{nextBill.name}</Text>
+              <Text style={[type.bodySm, styles.muted]}>{formatRand(nextBill.amountCents)} · {due === date.getDate() ? 'Due today' : (due < date.getDate() ? 'Overdue · ' : 'Due ') + due + ' ' + date.toLocaleDateString(undefined, { month: 'short' })}</Text>
+            </> : groceryAllowance ? <Text style={[type.bodyMd, styles.muted]}>{formatRand(groceryRemaining(groceryAllowance, expenses, today))} left for groceries</Text> : spendingLoading ? <Text style={[type.bodyMd, styles.muted]}>Loading spending…</Text> : <>
               <Text style={[type.headlineSm, styles.metric]}>
                 {monthLogged.toLocaleString('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 })}
               </Text>
@@ -177,28 +188,23 @@ export default function TodayScreen() {
           </DashboardCard>
         </View>
 
-        <DashboardCard icon="journal" label="Tasks & notes" onPress={() => router.push('/tasks-notes')}>
-          <Text style={[type.bodyMd, styles.muted]}>{nextTask?.title ?? 'Open your to-dos and quick notes'}</Text>
+        <DashboardCard icon="journal" label="Tasks and Nodes" onPress={() => router.push('/tasks-notes')}>
+          <Text style={[type.bodyMd, styles.muted]}>{nextTask?.title ?? 'Open your tasks and nodes'}</Text>
         </DashboardCard>
 
-        <DashboardCard icon="heart" label="Mood & music" onPress={() => router.push('/mood')}>
-          <Text style={[type.bodyMd, styles.muted]}>Check in or see today’s listening</Text>
-        </DashboardCard>
-
-        <DashboardCard icon="journal" label="Journal" onPress={() => router.navigate('/(tabs)/journal')}>
-          <Text style={[type.bodyMd, styles.muted]}>{records.journal.has(today) ? 'Note saved today' : 'No note yet today'}</Text>
-        </DashboardCard>
       </View>
 
       {spotify.isConnected && isSpotifyRecapEligible(recap.data) ? (
         <SpotifyDailyRecap recap={recap.data} compact
-          correctedListeningTag={listeningTag}
+          moodLabel={moodLabel} onEditMood={editMood}
           onOpenSummary={() => router.push('/music')}
         />
       ) : (
-        <DashboardCard icon="headphones" label="Listening today" onPress={() => router.push('/music')}>
+        <DashboardCard icon="headphones" label="Mood & music" onPress={() => router.push('/music')}
+          footer={<GoalButton label={mood ? 'Edit mood · ' + moodLabel : 'Check in with your mood'} onPress={editMood} />}>
+          <Text style={[type.titleMd, styles.title]}>Listening today</Text>
           <Text style={[type.bodyMd, styles.muted]}>
-            {!spotify.isConnected ? 'Connect Spotify for your recap'
+            {spotify.restoring ? 'Checking your connection…' : !spotify.isConnected ? 'Connect Spotify for your recap'
               : recap.isError ? 'Couldn’t load your listening'
               : recap.isFetching ? 'Checking today’s listening…'
               : listeningTotals ?? 'No plays recorded today'}

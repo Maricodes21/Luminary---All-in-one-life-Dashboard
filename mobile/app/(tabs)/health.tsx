@@ -1,5 +1,5 @@
 import { SelectField } from '@/components/onboarding/SelectField';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { ActionSheet } from '@/components/ui/ActionSheet';
@@ -135,6 +135,15 @@ export default function HealthScreen() {
   const schedule = latestPlan?.scheduledWeekdays?.length
     ? latestPlan.scheduledWeekdays
     : distributeWeekdays(planSessions.length);
+  const { session: requestedSession } = useLocalSearchParams<{ session?: string }>();
+  useEffect(() => {
+    if (!requestedSession) return;
+    const index = planSessions.findIndex((session) => session.id === requestedSession);
+    if (index < 0) return;
+    setSelectedSessionIndex(index);
+    setWorkoutOpen(true);
+    router.setParams({ session: undefined });
+  }, [requestedSession, planSessions, router]);
   const currentSessionIndex = findCurrentOrNextSession(schedule, new Date().getDay());
   const todaySessionIndex = schedule.indexOf(new Date().getDay());
   const featuredSession = planSessions[currentSessionIndex] ?? planSessions[0];
@@ -671,7 +680,7 @@ function TodayBrief({
 
       <View style={styles.sectionTop}>
         <Pressable onPress={onOpenLibrary} style={styles.libraryButton} accessibilityRole="button">
-          <View><Text style={[type.titleMd, styles.primaryText]}>Browse movement library</Text><Text style={[type.bodySm, styles.secondaryText]}>Workouts · warm-ups and stretches · yoga</Text></View>
+          <View style={{ flex: 1, minWidth: 0 }}><Text style={[type.titleMd, styles.primaryText]}>Browse movement library</Text><Text style={[type.bodySm, styles.secondaryText]}>Workouts · warm-ups and stretches · yoga</Text></View>
           <ForwardIcon color={palette.primary} />
         </Pressable>
       </View>

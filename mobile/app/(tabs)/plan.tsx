@@ -1,146 +1,204 @@
 import { useState } from 'react';
+import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { palette, spacing, type } from '@luminary/design-system';
+import { palette, type } from '@luminary/design-system';
 import { WeekDateStrip } from '@/components/meals/WeekDateStrip';
-import { Icon } from '@/components/ui/Icon';
-import { Card } from '@/components/ui/Card';
+import { ActionSheet, DateField, Icon } from '@/components/ui';
+import { useLocalClock } from '@/components/ui/DayArc';
 import { QuickActionTile } from '@/components/ui/QuickActionTile';
 import { WorkspaceScreen } from '@/components/ui/WorkspaceScreen';
+import { useGrowth } from '@/hooks/useGrowth';
+import { dayAgenda, type AgendaRow } from '@/lib/agenda';
+import { windowAt, windowTime } from '@/lib/dayWindows';
 import { shiftDay, weekStart } from '@/lib/growth';
-import { habitDayLog } from '@/lib/habits';
 import { localDateKey } from '@/lib/meals/dates';
-import { loggedMealForEntry } from '@/lib/meals/planPresentation';
+import { getRecipeVisualSource } from '@/lib/meals/recipeVisuals';
+import { workHoursOn } from '@/lib/trackerPreferences';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { useGrowthStore } from '@/stores/useGrowthStore';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
-import { workHoursOn } from '@/lib/trackerPreferences';
 import { useProductionStore } from '@/stores/useProductionStore';
-
-const mealWindows = [
-  { label: 'Morning', slots: ['breakfast'] },
-  { label: 'Afternoon', slots: ['lunch'] },
-  { label: 'Evening', slots: ['dinner', 'snack'] },
-];
 
 export default function PlanScreen() {
   const router = useRouter();
-  const today = localDateKey(new Date());
-  const [date, selectDate] = useState(today);
+  const now = useLocalClock();
+  const today = localDateKey(now);
+  const [selection, selectDate] = useState('');
+  const date = selection || today;
   const [weekView, setWeekView] = useState(false);
-  const [closed, setClosed] = useState<string[]>([]);
+  const [sheet, setSheet] = useState<'add' | 'date' | null>(null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const user = useMealsStore(activeMealsUser);
-  const meals = user?.meals ?? [];
-  const entries = user?.plans.flatMap((plan) => plan.entries) ?? [];
-  const scheduled = entries.filter((entry) => entry.localDate === date);
-  const habits = useProductionStore((state) => state.habits);
-  const tasks = useProductionStore((state) => state.dailyTasks).filter((task) => task.dueDate === date);
-  const toggleTask = useProductionStore((state) => state.toggleDailyTask);
-  const workoutPlans = useProductionStore((state) => state.workoutPlans);
-  const workoutLogs = useProductionStore((state) => state.workoutLogs);
-  const parsedDate = new Date(date + 'T12:00:00');
-  const workSchedule = useTrackerPreferences((state) => state.values.work);
-  const work = workHoursOn(workSchedule, date);
-  const previousShift = workHoursOn(workSchedule, localDateKey(shiftDay(parsedDate, -1)));
-  const carryover = previousShift && previousShift.end < previousShift.start ? previousShift.end : null;
-  const monday = weekStart(parsedDate);
-  const habitSummary = habitDayLog(habits, date);
-  const workout = date === today ? workoutPlans[0] : undefined;
-  const workoutIndex = workout?.scheduledWeekdays?.indexOf(parsedDate.getDay()) ?? -1;
-  const session = workout?.sessions?.[workoutIndex];
-  const hasWorkout = workoutLogs.some((entry) => entry.workoutDate === date);
-
-  return (
-    <WorkspaceScreen title="Plan" description={parsedDate.toLocaleDateString(undefined, { dateStyle: 'full' })}
-      action={<Pressable accessibilityRole="button" accessibilityLabel="Return to today" onPress={() => { selectDate(today); setWeekView(false); }}
-        style={styles.today}><Text style={[type.titleMd, styles.title]}>Today</Text></Pressable>}>
-      <View style={styles.actions}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Previous week" style={styles.arrow} onPress={() => selectDate(localDateKey(shiftDay(parsedDate, -7)))}>
-          <Icon name="back" size={20} />
-        </Pressable>
-        <View style={styles.switcher}>{[false, true].map((week) =>
-          <Pressable key={String(week)} accessibilityRole="button" accessibilityState={{ selected: week === weekView }}
-            onPress={() => setWeekView(week)} style={[styles.option, weekView === week && styles.selected]}>
-            <Text style={[type.titleMd, { color: weekView === week ? palette.onPrimary : palette.primary }]}>{week ? 'Week' : 'Day'}</Text>
-          </Pressable>)}</View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Next week" style={[styles.arrow, { transform: [{ rotate: '180deg' }] }]}
-          onPress={() => selectDate(localDateKey(shiftDay(parsedDate, 7)))}>
-          <Icon name="back" size={20} />
-        </Pressable>
+  const name = useAuthStore((s) => s.displayName);
+  const habits = useProductionStore((s) => s.habits);
+  const tasks = useProductionStore((s) => s.dailyTasks);
+  const toggleTask = useProductionStore((s) => s.toggleDailyTask);
+  const toggleHabit = useProductionStore((s) => s.toggleHabitCompletion);
+  const workouts = useProductionStore((s) => s.workoutPlans);
+  const adjustments = useProductionStore((s) => s.workoutAdjustments);
+  const localLogs = useProductionStore((s) => s.workoutLogs);
+  const bills = useProductionStore((s) => s.monthlyBills);
+  const payments = useProductionStore((s) => s.billPayments);
+  const schedule = useTrackerPreferences((s) => s.values.work);
+  const { progress, remoteWorkouts } = useGrowth();
+  const localIds = new Set(localLogs.map((item) => item.id));
+  const logs = [...localLogs, ...remoteWorkouts.filter((item) => !localIds.has(item.id)).map((item) => ({
+    id: item.id, workoutDate: item.workout_date, workoutType: item.workout_type,
+    title: item.workout_type, durationMinutes: item.duration_minutes ?? 0,
+  }))];
+  const checkToday = useGrowthStore((s) => s.checkToday);
+  const goals = progress.filter(({ plan }) => plan.source === 'manual' && !plan.habitId && !plan.paused && plan.action)
+    .map(({ goal, plan, completed }): AgendaRow => ({ id: goal.id, kind: 'goal', title: plan.action, done: completed.includes(today) }));
+  const data = { today, schedule, habits, tasks, workouts, logs, adjustments, bills, payments, goals,
+    meals: user?.meals ?? [], plans: user?.plans ?? [] };
+  const parsed = new Date(date + 'T12:00:00');
+  const monday = weekStart(parsed);
+  const agenda = dayAgenda(date, data);
+  const active = date === today ? windowAt(agenda.sections, now.toTimeString().slice(0, 5)) : null;
+  const work = workHoursOn(schedule, date);
+  const go = (key: string) => {
+    if (!key) return;
+    selectDate(key === today ? '' : key);
+    setWeekView(false);
+    setSheet(null);
+    setExpanded({});
+  };
+  const hours = () => { setSheet(null); router.push({ pathname: '/tracker-preferences', params: { section: 'work', date } }); };
+  const mealPlan = () => { setSheet(null); router.navigate({ pathname: '/(tabs)/meals', params: { mode: 'plan', selectedDate: date } }); };
+  function open(row: AgendaRow) {
+    if (row.kind === 'task') router.push({ pathname: '/tasks-notes', params: { taskId: row.id } });
+    else if (row.kind === 'habit') router.push({ pathname: '/habits/[id]', params: { id: row.id } });
+    else if (row.kind === 'goal') router.push('/habits');
+    else if (row.kind === 'bill') router.navigate('/(tabs)/money');
+    else if (row.done) router.push({ pathname: '/history', params: { date, filter: row.kind === 'meal' ? 'meals' : 'workouts' } });
+    else if (row.kind === 'workout') router.navigate({ pathname: '/(tabs)/health', params: { session: row.id } });
+    else router.push({ pathname: '/meals/recipe', params: { id: row.recipeId ?? 'missing', entryId: row.id } });
+  }
+  return <WorkspaceScreen title="Plan" masthead={<View style={styles.row}>
+    <Icon name="sun" size={24} /><Text style={[type.headlineLg, styles.ink]}>Luminary</Text>
+  </View>} action={<Pressable accessibilityRole="button" accessibilityLabel="Profile" style={styles.avatar}
+      onPress={() => router.push('/(tabs)/profile')}>
+    <Text style={[type.headlineSm, styles.ink]}>{name?.trim()[0]?.toUpperCase() ?? '•'}</Text>
+  </Pressable>}>
+    <View style={[styles.row, { marginTop: -12 }]}>
+      <Pressable style={[styles.row, styles.fill]} accessibilityRole="button" accessibilityLabel="Change date" onPress={() => setSheet('date')}>
+        <Text style={[type.titleLg, styles.ink]}>{parsed.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: parsed.getFullYear() !== now.getFullYear() ? 'numeric' : undefined })}</Text>
+        <View style={styles.down}><Icon name="chevron" size={15} /></View>
+      </Pressable>
+      <Pressable style={styles.row} accessibilityRole="button" onPress={() => setWeekView(!weekView)}>
+        <Icon name="calendar" size={22} /><Text style={[type.titleMd, styles.ink]}>{weekView ? 'Day view' : 'Week view'}</Text>
+      </Pressable>
+    </View>
+    {weekView ? <>
+      <View style={styles.row}>
+        <Pressable style={styles.hit} accessibilityRole="button" accessibilityLabel="Previous week" onPress={() => selectDate(localDateKey(shiftDay(parsed,-7)))}><Icon name="back" /></Pressable>
+        <Pressable style={[styles.hit, styles.fill]} accessibilityRole="button" onPress={() => go(today)}><Text style={[type.titleMd, styles.ink]}>Today</Text></Pressable>
+        <Pressable style={[styles.hit, styles.right]} accessibilityRole="button" accessibilityLabel="Next week" onPress={() => selectDate(localDateKey(shiftDay(parsed,7)))}><Icon name="back" /></Pressable>
       </View>
-      {!weekView && <WeekDateStrip date={date} onChange={(key) => { selectDate(key); setWeekView(false); }} />}
-      {weekView ? Array.from({ length: 7 }, (_, index) => {
+      {Array.from({ length: 7 }, (_, index) => {
         const day = shiftDay(monday, index);
         const key = localDateKey(day);
-        const planned = entries.filter((entry) => entry.localDate === key);
-        const done = planned.filter((entry) => loggedMealForEntry(entry, meals)).length;
+        const summary = dayAgenda(key, data);
+        const shift = workHoursOn(schedule, key);
         return <QuickActionTile key={key} icon="calendar"
-          label={day.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric' })}
-          detail={planned.length ? done + ' of ' + planned.length + ' planned meals logged' : 'No meals planned'}
-          onPress={() => { selectDate(key); setWeekView(false); }} />;
-      }) : (
-        <>
-          {workSchedule ? (
-            <QuickActionTile icon="clock" label="Work hours"
-              detail={[carryover ? 'Previous shift until ' + carryover : null,
-                work ? work.start + '–' + work.end + (work.end < work.start ? ' next day' : '') : work === null ? 'Off' : 'Hours unassigned']
-                .filter(Boolean).join(' · ')}
-              onPress={() => router.push({ pathname: '/tracker-preferences', params: { section: 'work', date } })} />
-          ) : null}
-          {mealWindows.map(({ label, slots }) => {
-            const items = scheduled.filter((entry) => slots.includes(entry.mealType));
-            if (!items.length) return null;
-            const expanded = !closed.includes(label);
-            return (
-              <Card key={label} style={styles.stack}>
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded }} style={styles.window}
-                  onPress={() => setClosed(expanded ? [...closed, label] : closed.filter((name) => name !== label))}>
-                  <Icon name="clock" size={24} />
-                  <Text style={[type.headlineMd, styles.title, { flex: 1 }]}>{label}</Text>
-                  <View style={{ transform: [{ rotate: expanded ? '-90deg' : '180deg' }] }}><Icon name="back" size={16} /></View>
-                </Pressable>
-                {expanded ? items.map((entry) => {
-                  const logged = loggedMealForEntry(entry, meals);
-                  return <QuickActionTile key={entry.id} icon={logged ? 'check' : 'meals'} label={logged?.name ?? entry.name}
-                    detail={logged ? 'Logged · ' + Math.round(logged.nutrition.calories) + ' kcal' : entry.mealType + ' · Review portion'}
-                    onPress={() => logged
-                      ? router.push({ pathname: '/history', params: { date: logged.localDate } })
-                      : router.push({ pathname: '/meals/recipe', params: { id: entry.recipeId ?? 'missing', entryId: entry.id } })} />;
-                }) : null}
-              </Card>
-            );
+          label={day.toLocaleDateString(undefined, { weekday: 'long' }) + ', ' + day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+          detail={[summary.total ? summary.done + ' of ' + summary.total + ' done' : 'No activities',
+            shift ? 'Work ' + shift.start + '–' + shift.end : shift === null ? 'Off' : ''].filter(Boolean).join(' · ')}
+          onPress={() => go(key)} />;
+      })}
+    </> : <>
+      <WeekDateStrip date={date} onChange={go} />
+      {date !== today && <Pressable style={styles.row} accessibilityRole="button" onPress={() => go(today)}>
+        <Text style={[type.titleMd, styles.ink]}>Return to today</Text></Pressable>}
+      {agenda.sections.map((group) => {
+        const key = date + group.id;
+        const isOpen = expanded[key] ?? (!group.total || group.total !== group.done);
+        const isWork = group.id === 'work';
+        const summary = group.total ? group.done + ' of ' + group.total + ' done' : '';
+        return <View key={key} style={[styles.group, group.id === active && active !== 'anytime' && styles.current]}>
+          <Pressable style={styles.row} accessibilityRole="button" accessibilityState={{ expanded: isOpen }}
+            onPress={() => setExpanded({ ...expanded, [key]: !isOpen })}>
+            <View style={styles.hit}><Icon name={group.icon} size={29} /></View>
+            <View style={styles.fill}>
+              <Text style={[type.headlineLg, styles.ink]}>{group.name}</Text>
+              <Text style={[type.bodyMd, styles.muted]}>{!isOpen && summary ? summary : windowTime(group) || summary || 'Unscheduled'}</Text>
+            </View>
+            <View style={isOpen ? styles.up : styles.down}><Icon name="chevron" size={19} /></View>
+          </Pressable>
+          {isOpen && group.entries.map((item) => {
+            const canCheck = ['task','habit','goal'].includes(item.kind);
+            const disabled = item.kind === 'habit' && (date > today || !!item.skipped);
+            const meal = item.kind === 'meal';
+            const source = meal && (getRecipeVisualSource(item.recipeId) ?? (item.imageUri ? { uri: item.imageUri } : null));
+            return <View key={item.kind + item.id} style={styles.row}>
+              {canCheck ? <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: item.done, disabled }} disabled={disabled}
+                accessibilityLabel={'Mark ' + item.title + (item.done ? ' incomplete' : ' done')} style={styles.hit}
+                onPress={() => {
+                  setExpanded({ ...expanded, [key]: true });
+                  if (item.kind === 'task') toggleTask(item.id, today);
+                  else if (item.kind === 'goal') checkToday(item.id, !item.done);
+                  else toggleHabit(item.id, date);
+                }}>
+                <View style={[styles.circle, item.done && styles.checked, disabled && { opacity: 0.4 }]}>
+                  {item.done && <Icon name="check" color={palette.onPrimary} size={16} />}
+                </View>
+              </Pressable> : source ? <Image source={source} style={styles.photo} /> :
+                <View style={styles.hit}><Icon name={item.done ? 'check' : meal ? 'meals' : item.kind === 'bill' ? 'receipt' : 'gym'} /></View>}
+              <Pressable style={styles.body} accessibilityRole="button" onPress={() => open(item)}>
+                <Text style={[type.titleLg, styles.ink, item.done && canCheck && styles.strike]}>{item.title}</Text>
+                {item.detail && <Text style={[type.bodyMd, styles.muted]}>{meal && !item.done ? item.time + ' · ' : ''}{item.detail}</Text>}
+              </Pressable>
+              {meal && !item.done ? <Pressable style={styles.log} accessibilityRole="button" accessibilityLabel={(date > today ? 'View ' : 'Log ') + item.title} onPress={() => open(item)}>
+                <Text style={[type.titleLg, styles.ink]}>{date > today ? 'View' : 'Log'}</Text></Pressable>
+                : !meal && item.time ? <Text style={[type.bodyMd, styles.muted]}>{item.time}</Text> : null}
+            </View>;
           })}
-          {!scheduled.length ? <QuickActionTile icon="meals" label="Meal plan" detail="No meals scheduled for this day"
-            onPress={() => router.navigate({ pathname: '/(tabs)/meals', params: { mode: 'plan', selectedDate: date } })} /> : null}
-          {session || hasWorkout ? <QuickActionTile icon="health" label={session?.title ?? 'Workout'} detail={hasWorkout ? 'Workout logged' : 'View workout'}
-            onPress={() => router.navigate('/(tabs)/health')} /> : null}
-          {habitSummary.total ? <QuickActionTile icon="check" label="Habits"
-            detail={habitSummary.completed + ' of ' + habitSummary.total + ' done'}
-            onPress={() => router.push('/habits')} /> : null}
-          {tasks.length ? (
-            <Card style={styles.stack}>
-              <Text accessibilityRole="header" style={[type.titleMd, styles.title]}>To-dos</Text>
-              {tasks.map((task) => <QuickActionTile key={task.id} icon={task.completedOn ? 'check' : 'calendar'}
-                label={task.title} detail={task.completedOn ? 'Done' : ['Mark done', task.reminderTime].filter(Boolean).join(' · ')}
-                onPress={() => toggleTask(task.id, today)} />)}
-            </Card>
-          ) : null}
-          {!scheduled.length && !session && !hasWorkout && !habitSummary.total && !tasks.length
-            ? <Text style={[type.bodySm, styles.muted]}>Your schedule is clear.</Text> : null}
-        </>
-      )}
-    </WorkspaceScreen>
-  );
+          {isWork && isOpen && <Pressable accessibilityRole="button" accessibilityLabel={'Work hours ' + group.start + ' ' + group.end} style={styles.row} onPress={hours}>
+            <Icon name="edit" size={16} /><Text style={[type.titleMd, styles.ink]}>Edit work hours</Text>
+          </Pressable>}
+        </View>;
+      })}
+      {!work && (work === null || schedule?.mode === 'shifts') && <QuickActionTile icon="briefcase" label={work === null ? 'Day off' : 'Shift unassigned'} onPress={hours} />}
+      {!agenda.sections.length && <Text style={[type.bodyMd, styles.muted]}>Nothing planned for this day.</Text>}
+      <Pressable style={[styles.row, styles.add]} accessibilityRole="button" onPress={() => setSheet('add')}>
+        <Icon name="plus" size={22} /><Text style={[type.titleLg, styles.ink]}>Add to plan</Text>
+      </Pressable>
+    </>}
+    {sheet && <ActionSheet visible title={sheet === 'date' ? 'Change date' : 'Add to plan'} onClose={() => setSheet(null)}>
+      {sheet === 'date' ? <>
+        <DateField label="Plan date" value={date} onChange={go} />
+        <QuickActionTile icon="calendar" label="Today" onPress={() => go(today)} />
+      </> : <>
+        <QuickActionTile icon="tasks" label="Add task" detail={date} onPress={() => { setSheet(null); router.push({ pathname: '/tasks-notes', params: { capture: 'task', date } }); }} />
+        <QuickActionTile icon="meals" label="Meal plan" onPress={mealPlan} />
+        <QuickActionTile icon="gym" label="Workout plan" onPress={() => { setSheet(null); router.navigate('/(tabs)/health'); }} />
+        {date >= today && <QuickActionTile icon="check" label="Add habit" onPress={() => { setSheet(null); router.push({ pathname: '/habits/new', params: { effectiveDate: date, from: 'plan' } }); }} />}
+        <QuickActionTile icon="briefcase" label="Work hours" detail={date} onPress={hours} />
+        <QuickActionTile icon="clock" label="Edit windows" onPress={() => { setSheet(null); router.push('/tracker-preferences?section=work&windows=1'); }} />
+      </>}
+    </ActionSheet>}
+  </WorkspaceScreen>;
 }
 
 const styles = StyleSheet.create({
-  today: { backgroundColor: palette.surfaceContainer, borderRadius: 22, minHeight: 44, paddingHorizontal: 14, justifyContent: 'center' },
-  window: { flexDirection: 'row', gap: 10, minHeight: 44, alignItems: 'center' },
-  arrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  switcher: { flex: 1, flexDirection: 'row', backgroundColor: palette.surfaceContainer, borderRadius: 12 },
-  option: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, borderRadius: 12 },
-  selected: { backgroundColor: palette.primary },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
-  stack: { gap: spacing.sm },
-  title: { color: palette.onSurface },
+  row: { flexDirection: 'row', gap: 10, minHeight: 44, alignItems: 'center' },
+  ink: { color: palette.primary, flexShrink: 1 },
   muted: { color: palette.onSurfaceVariant },
+  fill: { flex: 1 },
+  avatar: { width: 44, height: 44, backgroundColor: palette.surfaceContainer, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  group: { gap: 6, paddingHorizontal: 10, paddingVertical: 12, marginHorizontal: -10, borderRadius: 18 },
+  current: { backgroundColor: palette.surfaceContainer },
+  body: { flex: 1, justifyContent: 'center', minHeight: 44 },
+  hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  circle: { width: 23, height: 23, borderRadius: 12, borderWidth: 1.5, borderColor: palette.primary, alignItems: 'center', justifyContent: 'center' },
+  checked: { backgroundColor: palette.primary },
+  strike: { textDecorationLine: 'line-through' },
+  photo: { width: 55, height: 55, borderRadius: 13 },
+  log: { backgroundColor: palette.action, minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', borderRadius: 24 },
+  add: { backgroundColor: palette.surfaceContainer, minHeight: 54, borderRadius: 16, justifyContent: 'center' },
+  right: { transform: [{ rotate: '180deg' }] },
+  up: { transform: [{ rotate: '90deg' }] },
+  down: { transform: [{ rotate: '-90deg' }] },
 });

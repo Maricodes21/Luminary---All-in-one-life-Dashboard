@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { WindowEditor } from '@/components/onboarding/WindowEditor';
+import { useProductionStore } from '@/stores/useProductionStore';
 import { GoalButton } from '@/components/growth/GoalButton';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { TrackerEditor, PreferenceNote, sectionTitle } from '@/components/onboarding/TrackerEditors';
@@ -11,7 +13,9 @@ const fallback = { work: emptyWork, meals: emptyFood, workouts: emptyWorkout };
 
 export default function TrackerPreferencesScreen() {
   const router = useRouter();
-  const { section, date } = useLocalSearchParams<{ section?: string; date?: string }>();
+  const { section, date, windows } = useLocalSearchParams<{ section?: string; date?: string; windows?: string }>();
+  const habits = useProductionStore((state) => state.habits);
+  const editingWindows = section === 'work' && windows === '1';
   const current = useTrackerPreferences((s) => s.values);
   const apply = useTrackerPreferences((s) => s.apply);
   const [draft, setDraft] = useState(current);
@@ -34,9 +38,10 @@ export default function TrackerPreferencesScreen() {
     else apply({ workouts: preferenceSchemas.workouts.parse(draft.workouts ?? fallback.workouts) });
     router.back();
   };
-  return <MealScreen title={date && key === 'work' ? 'Work hours' : sectionTitle[key]} subtitle={date}
+  return <MealScreen title={editingWindows ? 'Edit windows' : date && key === 'work' ? 'Work hours' : sectionTitle[key]} subtitle={date}
     footer={<GoalButton label="Save preferences" onPress={onSave} primary />}>
-    <TrackerEditor section={key} values={draft} onChange={setDraft} date={date} />
+    {editingWindows ? <WindowEditor values={draft} onChange={setDraft} used={habits.map((h) => h.schedule?.timeWindow ?? '')} />
+      : <TrackerEditor section={key} values={draft} onChange={setDraft} date={date} />}
     {key === 'meals' ? <GoalButton label="Edit nutrition profile" onPress={() => router.push('/meals/profile')} /> : null}
     {error ? <PreferenceNote>{error}</PreferenceNote> : null}
   </MealScreen>;

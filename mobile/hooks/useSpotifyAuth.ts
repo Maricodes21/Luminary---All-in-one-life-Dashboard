@@ -17,14 +17,17 @@
  *   const { connect, disconnect, isConnected, isLoading, error } = useSpotifyAuth();
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { useRitualStore } from '@/stores/useRitualStore';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isRunningInExpoGo } from 'expo';
 import * as AuthSession from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import { useFocusEffect } from 'expo-router';
 import { Platform } from 'react-native';
 import { z } from 'zod';
-import { saveTokens, loadTokens, clearTokens } from '@/lib/spotify';
+import { saveTokens, loadTokens, clearTokens, onSpotifyConnection } from '@/lib/spotify';
 import {
   createSpotifyPreviewConfig,
   startSpotifyPreviewSession,
@@ -57,6 +60,10 @@ export type SpotifyAuthState =
   | { status: 'error'; message: string };
 
 export function useSpotifyAuth() {
+  const owner = useAuthStore((state) => state.user?.id);
+  const connecting = useRef<string | undefined>(undefined);
+  const queryClient = useQueryClient();
+  const [restoredOwner, setRestoredOwner] = useState<string | undefined>(undefined);
   const [authState, setAuthState] = useState<SpotifyAuthState>({ status: 'idle' });
   const isExpoGoPreview = isRunningInExpoGo();
 
@@ -82,20 +89,33 @@ export function useSpotifyAuth() {
     discovery,
   );
 
+  useEffect(() => onSpotifyConnection((userId, connected) => {
+    if (owner !== userId) return;
+    setAuthState(connected ? { status: 'connected' } : { status: 'idle' });
+    if (!connected) {
+      queryClient.removeQueries({ queryKey: ['spotify-recap'] });
+      useRitualStore.getState().clearRecap();
+    }
+  }), [owner, queryClient]);
+
   // Refresh when returning from another screen that can change the connection.
   useFocusEffect(useCallback(() => {
     let active = true;
-    loadTokens().then((tokens) => {
+    loadTokens(owner).then((tokens) => {
       if (active) setAuthState((previous) => previous.status === 'loading'
         ? previous
         : tokens ? { status: 'connected' } : previous.status === 'connected' ? { status: 'idle' } : previous);
-    }).catch(() => {});
+    }).catch(() => {
+      if (active) setAuthState({ status: 'error', message: 'Could not restore Spotify on this device. Please reconnect.' });
+    }).finally(() => { if (active) setRestoredOwner(owner); });
     return () => { active = false; };
-  }, []));
+  }, [owner]));
 
   // Handle the redirect response from Spotify.
   useEffect(() => {
-    if (!response) return;
+    const requestedBy = connecting.current;
+    if (!response || !requestedBy || requestedBy !== owner) return;
+    connecting.current = undefined;
 
     if (response.type === 'cancel' || response.type === 'dismiss') {
       setAuthState({ status: 'idle' });
@@ -122,7 +142,7 @@ export function useSpotifyAuth() {
       setAuthState({ status: 'loading' });
       exchangeCodeForTokens({ code, codeVerifier, clientId, redirectUri: nativeRedirectUri })
         .then(async (tokens) => {
-          await saveTokens(tokens);
+          await saveTokens(tokens, requestedBy);
           setAuthState({ status: 'connected' });
         })
         .catch((err: unknown) => {
@@ -130,9 +150,10 @@ export function useSpotifyAuth() {
           setAuthState({ status: 'error', message });
         });
     }
-  }, [response, request, clientId, nativeRedirectUri]);
+  }, [response, request, clientId, nativeRedirectUri, owner]);
 
   const connect = useCallback(async () => {
+    if (!owner) return;
     if (!clientId) {
       setAuthState({
         status: 'error',
@@ -188,27 +209,30 @@ export function useSpotifyAuth() {
           clientId,
           redirectUri: previewConfig.redirectUri,
         });
-        await saveTokens(tokens);
+        await saveTokens(tokens, owner);
         setAuthState({ status: 'connected' });
         return;
       }
 
+      connecting.current = owner;
       await promptAsync();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Spotify could not connect just now.';
       setAuthState({ status: 'error', message });
     }
-  }, [promptAsync, clientId, isExpoGoPreview, previewConfig]);
+  }, [promptAsync, clientId, isExpoGoPreview, previewConfig, owner]);
 
   const disconnect = useCallback(async () => {
-    await clearTokens();
+    try { await clearTokens(); }
+    catch { setAuthState({ status: 'error', message: 'Could not clear Spotify on this device.' }); return; }
     setAuthState({ status: 'idle' });
   }, []);
 
   return {
     connect,
     disconnect,
-    isConnected: authState.status === 'connected',
+    restoring: !!owner && restoredOwner !== owner,
+    isConnected: !!owner && restoredOwner === owner && authState.status === 'connected',
     isLoading: authState.status === 'loading',
     error: authState.status === 'error' ? authState.message : null,
     /** True once the active preview path has enough configuration to begin. */
@@ -239,8 +263,7 @@ async function exchangeCodeForTokens(params: {
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => res.status.toString());
-    throw new Error(`Token exchange failed (${res.status}): ${text}`);
+    throw new Error('Spotify could not complete sign-in. Please try again.');
   }
 
   const json = await res.json();

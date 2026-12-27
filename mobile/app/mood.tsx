@@ -12,14 +12,15 @@ const label = (value: string) => value.slice(0, 1).toUpperCase() + value.slice(1
 
 export default function MoodScreen() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, from } = useLocalSearchParams<{ id?: string; from?: string }>();
   const records = useProductionStore((state) => state.moodCheckins);
   const save = useProductionStore((state) => state.saveMoodCheckin);
   const existing = records.find((item) => item.id === id);
-  const [mood, setMood] = useState(existing?.mood ?? '');
+  const customLabel = existing && !ALL_MOOD_LABELS.some((name) => name === existing.mood) ? existing.mood : '';
+  const [mood, setMood] = useState(customLabel ? '' : existing?.mood ?? '');
   const [detail, setDetail] = useState(existing?.detail ?? '');
-  const [expanded, setExpanded] = useState(false);
-  const [custom, setCustom] = useState('');
+  const [expanded, setExpanded] = useState(!!existing && !first.includes(existing.mood));
+  const [custom, setCustom] = useState(customLabel);
   return <MealScreen title="Mood & music">
     <PreferenceField title="How do you feel?">
       <ChoiceRow>{(expanded ? ALL_MOOD_LABELS : first).map((item) => <ToggleChoice key={item}
@@ -33,6 +34,6 @@ export default function MoodScreen() {
       }} />
     </PreferenceField>
     {!existing && records[0] ? <PreferenceNote>Last check-in · {label(records[0].mood)}</PreferenceNote> : null}
-    <QuickActionTile icon="headphones" label="Listening today" detail="Open your Spotify recap" onPress={() => router.push('/music')} />
+    {from !== 'music' && <QuickActionTile icon="headphones" label="Listening today" detail="Open your Spotify recap" onPress={() => router.push('/music')} />}
   </MealScreen>;
 }

@@ -7,6 +7,9 @@ import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Icon } from '@/components/ui/Icon';
 
 import { habitDayLog, habitWeekDates, localDateFromKey, localDateKey, shiftLocalDate } from '@/lib/habits';
+import { assignedWindow, windowGroups, windowTime, windowAt } from '@/lib/dayWindows';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
+import { useLocalClock } from '@/components/ui/DayArc';
 import { useGrowth } from '@/hooks/useGrowth';
 import { useGrowthStore } from '@/stores/useGrowthStore';
 import { useProductionStore } from '@/stores/useProductionStore';
@@ -29,7 +32,7 @@ export default function HabitsHub() {
 
   useFocusEffect(useCallback(() => {
     const localToday = localDateKey(new Date());
-    setCalendar({ today: localToday, selectedDate: localToday });
+    setCalendar((prev) => prev.today === localToday ? prev : { today: localToday, selectedDate: localToday });
   }, []));
 
   const dates = habitWeekDates(selectedDate);
@@ -40,12 +43,10 @@ export default function HabitsHub() {
   const manual = selectedDate === today ? progress.filter(({ plan }) => plan.source === 'manual' && !plan.habitId && !plan.paused && plan.action) : [];
   const checkedManual = manual.filter(({ completed }) => completed.includes(today)).length;
   const active = entries.find(({ habit }) => habit.id === menu);
-  const groups = [
-    { key: 'morning', name: 'Morning', icon: 'sunrise' },
-    { key: 'day', name: 'Work', icon: 'briefcase' },
-    { key: 'evening', name: 'Evening', icon: 'moon' },
-    { key: 'anytime', name: 'Any time', icon: 'clock' },
-  ] as const;
+  const schedule = useTrackerPreferences((state) => state.values.work);
+  const groups = windowGroups(schedule, selectedDate);
+  const now = useLocalClock();
+  const current = selectedDate === today ? windowAt(groups, now.toTimeString().slice(0, 5)) : null;
   const selectedDay = localDateFromKey(selectedDate);
 
   function selectDate(date: string) {
@@ -79,8 +80,8 @@ export default function HabitsHub() {
           <Text style={[type.bodyLg, styles.title, styles.weekLabel, { textAlign: 'left' }]}>
             {weekday.format(selectedDay)}, {selectedDay.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}
           </Text>
-          <Pressable onPress={() => router.push('/tracker-preferences?section=work')} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
-            <Text style={[type.bodyMd, styles.muted, { textDecorationLine: 'underline' }]}>Work hours</Text>
+          <Pressable onPress={() => router.push('/tracker-preferences?section=work&windows=1')} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Text style={[type.bodyMd, styles.muted, { textDecorationLine: 'underline' }]}>Edit windows</Text>
           </Pressable>
         </View>
         <View style={styles.weekHeader}>
@@ -127,12 +128,14 @@ export default function HabitsHub() {
       </Text>
       {entries.length || manual.length ? (
         <View style={styles.list}>
-          {groups.map(({ key, name, icon }) => {
-            const group = entries.filter(({ habit }) => (habit.schedule?.timeWindow ?? 'anytime') === key);
+          {groups.map((item) => {
+            const { id: key, name, icon } = item;
+            const group = entries.filter(({ habit }) => assignedWindow(groups, habit.schedule?.timeWindow) === key);
             if (!group.length) return null;
-            return <View key={key} style={[styles.group, key === 'day' && styles.work]}>
+            return <View key={key} style={[styles.group, key === current && key !== 'anytime' && styles.work]}>
               <View style={styles.groupHeading}><Icon name={icon} size={26} />
-                <Text accessibilityRole="header" style={[type.headlineLg, styles.title]}>{name}</Text></View>
+                <View style={{ flex: 1 }}><Text accessibilityRole="header" style={[type.headlineLg, styles.title]}>{name}</Text>
+                {item.start ? <Text style={[type.bodySm, styles.muted]}>{windowTime(item)}</Text> : null}</View></View>
               {group.map(({ habit, done, skipped }) => (
                 <View key={habit.id} style={styles.habitRow}>
                   <Pressable onPress={() => toggleCompletion(habit.id, selectedDate)} disabled={skipped}

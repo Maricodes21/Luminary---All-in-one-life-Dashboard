@@ -7,13 +7,13 @@
  *   - hooks/useSpotifyAuth.ts: the PKCE auth flow as a React hook
  *     (wraps expo-auth-session; must live in a component tree).
  *
- * Token storage: native builds use expo-secure-store. Web keeps tokens only for
- * the current browser session because browsers do not expose equivalent secure storage.
+ * Native uses SecureStore. Web stores account-bound encrypted sessions in IndexedDB.
  *
  * Scopes required:
  *   user-read-recently-played   → /v1/me/player/recently-played
  */
 
+import { useAuthStore } from '@/stores/useAuthStore';
 import { z } from 'zod';
 import {
   deleteSpotifyTokenValue,
@@ -52,44 +52,76 @@ export type SpotifyTokens = {
 
 // ─── Token storage ────────────────────────────────────────────────────────────
 
-export async function saveTokens(tokens: SpotifyTokens): Promise<void> {
-  await setSpotifyTokenValue(TOKEN_KEY, JSON.stringify(tokens));
+const activeOwner = () => useAuthStore.getState().user?.id;
+const scopedKey = (owner: string) => TOKEN_KEY + '.' + owner;
+const listeners = new Set<(owner: string, connected: boolean) => void>();
+const refreshes = new Map<string, Promise<string | null>>();
+const revisions = new Map<string, number>();
+let writing = Promise.resolve();
+function enqueue(change: () => Promise<void>) {
+  const task = writing.then(change);
+  writing = task.catch(() => {});
+  return task;
+}
+export function onSpotifyConnection(listener: (owner: string, connected: boolean) => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }
 
-export async function loadTokens(): Promise<SpotifyTokens | null> {
-  const raw = await getSpotifyTokenValue(TOKEN_KEY);
-  if (!raw) return null;
+export async function saveTokens(tokens: SpotifyTokens, owner: string) {
+  if (owner !== activeOwner()) throw new Error('Your Luminary account changed. Please reconnect.');
+  revisions.set(owner, (revisions.get(owner) ?? 0) + 1);
+  await enqueue(async () => {
+    await setSpotifyTokenValue(scopedKey(owner), JSON.stringify(tokens));
+    listeners.forEach((listener) => listener(owner, true));
+  });
+}
+
+export async function loadTokens(owner = activeOwner()): Promise<SpotifyTokens | null> {
+  if (!owner) return null;
+  await writing;
+  const raw = await getSpotifyTokenValue(scopedKey(owner));
+  if (!raw || owner !== activeOwner()) return null;
   try {
-    return JSON.parse(raw) as SpotifyTokens;
-  } catch {
-    return null;
-  }
+    return z.object({ accessToken: z.string().min(1), refreshToken: z.string().min(1),
+      expiresAt: z.number().finite() }).parse(JSON.parse(raw));
+  } catch { return null; }
 }
 
-export async function clearTokens(): Promise<void> {
-  await deleteSpotifyTokenValue(TOKEN_KEY);
+export async function clearTokens(owner = activeOwner()) {
+  if (!owner) return;
+  revisions.set(owner, (revisions.get(owner) ?? 0) + 1);
+  refreshes.delete(owner);
+  await enqueue(async () => {
+    await deleteSpotifyTokenValue(scopedKey(owner));
+    listeners.forEach((listener) => listener(owner, false));
+  });
 }
 
-// ─── Token refresh ────────────────────────────────────────────────────────────
-
-/**
- * Returns a valid access token, refreshing if within the buffer window.
- * Returns null if no tokens are stored (user hasn't connected Spotify).
- * Throws on network failure so callers can surface the reconnect prompt.
- */
 export async function getValidAccessToken(clientId: string): Promise<string | null> {
-  const tokens = await loadTokens();
-  if (!tokens) return null;
-
-  const needsRefresh = Date.now() >= tokens.expiresAt - REFRESH_BUFFER_MS;
-  if (!needsRefresh) return tokens.accessToken;
-
-  const refreshed = await refreshTokens(tokens.refreshToken, clientId);
-  await saveTokens(refreshed);
-  return refreshed.accessToken;
+  const owner = activeOwner();
+  if (!owner) return null;
+  const revision = revisions.get(owner);
+  const tokens = await loadTokens(owner);
+  if (!tokens || revision !== revisions.get(owner)) return null;
+  if (Date.now() < tokens.expiresAt - REFRESH_BUFFER_MS) return tokens.accessToken;
+  const existing = refreshes.get(owner);
+  if (existing) return existing;
+  const pending = refreshTokens(tokens.refreshToken, clientId).then(async (refreshed) => {
+    if (activeOwner() !== owner || revision !== revisions.get(owner)) return null;
+    if (!refreshed) {
+      await clearTokens(owner);
+      return null;
+    }
+    await saveTokens(refreshed, owner);
+    return refreshed.accessToken;
+  });
+  refreshes.set(owner, pending);
+  try { return await pending; }
+  finally { if (refreshes.get(owner) === pending) refreshes.delete(owner); }
 }
 
-async function refreshTokens(refreshToken: string, clientId: string): Promise<SpotifyTokens> {
+async function refreshTokens(refreshToken: string, clientId: string): Promise<SpotifyTokens | null> {
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
@@ -103,8 +135,9 @@ async function refreshTokens(refreshToken: string, clientId: string): Promise<Sp
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => res.status.toString());
-    throw new Error(`Spotify token refresh failed (${res.status}): ${text}`);
+    const body = await res.json().catch(() => null);
+    if (res.status === 400 && body?.error === 'invalid_grant') return null;
+    throw new Error('Spotify could not refresh the session. Try again when online.');
   }
 
   const json = await res.json();

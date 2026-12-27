@@ -19,6 +19,8 @@ import { getSpotifyListeningDescription, type ListeningTag, type SpotifyRecap } 
 type SpotifyDailyRecapProps = {
   recap: SpotifyRecap;
   compact?: boolean;
+  moodLabel?: string;
+  onEditMood?: () => void;
   correctedListeningTag?: ListeningTag | null;
   listeningTagActions?: ReactNode;
   showTopTracks?: boolean;
@@ -28,6 +30,8 @@ type SpotifyDailyRecapProps = {
 export function SpotifyDailyRecap({
   recap,
   compact = false,
+  moodLabel,
+  onEditMood,
   correctedListeningTag,
   listeningTagActions,
   showTopTracks = true,
@@ -39,7 +43,7 @@ export function SpotifyDailyRecap({
     return (
       <LuminaryHomeRecap
         recap={recap}
-        description={description}
+        description={moodLabel ?? description} onEditMood={onEditMood}
         onOpenSummary={onOpenSummary}
       />
     );
@@ -73,21 +77,24 @@ function SpotifyAttribution() {
 function LuminaryHomeRecap({
   recap,
   description,
+  onEditMood,
   onOpenSummary,
 }: {
   recap: SpotifyRecap;
   description: string;
+  onEditMood?: () => void;
   onOpenSummary?: () => void;
 }) {
   const tracks = recap.topTracks.slice(0, 4);
   const artists = recap.topArtists.slice(0, 4);
   const trackNames = tracks.map((track) => track.name).join(' · ');
   const artistNames = artists.map((artist) => artist.name).join(' · ');
-  const card = (
+  return (
     <Card variant="featured" padding="md" style={styles.homeCard}>
+      <Pressable accessibilityRole="button" onPress={onOpenSummary} disabled={!onOpenSummary}>
       <View style={styles.ambientGlow} pointerEvents="none" />
       <View style={styles.recapHeader}>
-        <Text accessibilityRole="header" style={[type.headlineMd, styles.title, styles.homeTitle]}>Listening today</Text>
+        <Text accessibilityRole="header" style={[type.headlineMd, styles.title, styles.homeTitle]}>{onEditMood ? 'Mood & music' : 'Listening today'}</Text>
         <SpotifyAttribution />
       </View>
 
@@ -116,7 +123,7 @@ function LuminaryHomeRecap({
         </View>
 
         <View style={styles.listeningPanel}>
-          <SectionLabel>Listening tag</SectionLabel>
+          <SectionLabel>{onEditMood ? 'Your mood' : 'Listening tag'}</SectionLabel>
           <Text style={[type.headlineSm, styles.listeningDescription]}>{description}</Text>
         </View>
       </View>
@@ -149,17 +156,12 @@ function LuminaryHomeRecap({
           </View>
         ) : null}
       </View>
+      </Pressable>
+      {onEditMood && <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }} onPress={onEditMood}>
+        <Text style={[type.titleMd, styles.title]}>{description === 'Check in' ? 'Check in with your mood' : 'Edit mood'}</Text>
+      </Pressable>}
     </Card>
   );
-  return onOpenSummary ? (
-    <Pressable
-      onPress={onOpenSummary}
-      accessibilityRole="button"
-      style={({ pressed }) => pressed && styles.pressed}
-    >
-      {card}
-    </Pressable>
-  ) : card;
 }
 
 function Metric({ value, label }: { value: number; label: string }) {

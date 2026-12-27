@@ -10,16 +10,19 @@ import {
   ChoiceGroup,
   DateField,
   MultiChoiceField,
-  NumberField,
 } from '@/components/ui';
+import { BodyField, weightGoals } from '@/components/onboarding/BodyFields';
+import { SelectField } from '@/components/onboarding/SelectField';
+import { ageOnDate } from '@/lib/meals/state';
+import type { EstimateGoal } from '@/lib/nutrition';
+import { estimateDailyTargets } from '@/lib/targetEstimate';
+import { emptyFood } from '@/lib/trackerPreferences';
 import { parseRequiredNumber } from '@/lib/meals/formNumbers';
 import type { NutritionProfile } from '@/lib/meals/types';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
-const goals: NutritionProfile['goal'][] = ['lose', 'maintain', 'gain'];
 const activities: NutritionProfile['activityLevel'][] = ['low', 'moderate', 'high'];
 const sexes: NutritionProfile['biologicalSex'][] = ['female', 'male'];
-const goalOptions = goals.map((value) => ({ value, label: value }));
 const activityOptions = activities.map((value) => ({ value, label: value }));
 const sexOptions = sexes.map((value) => ({ value, label: value }));
 const dietChoices = ['vegetarian', 'vegan', 'pescatarian', 'gluten-free', 'dairy-free', 'halal'];
@@ -65,7 +68,8 @@ export default function NutritionProfileScreen() {
   const [activity, setActivity] = useState<NutritionProfile['activityLevel']>(
     current?.activityLevel ?? 'moderate',
   );
-  const [goal, setGoal] = useState<NutritionProfile['goal']>(current?.goal ?? 'maintain');
+  const savedGoal = useTrackerPreferences((s) => s.values.meals?.targetGoal);
+  const [goal, setGoal] = useState<EstimateGoal>(savedGoal ?? current?.goal ?? 'maintain');
   const [diet, setDiet] = useState(current?.dietaryPreferences ?? []);
   const [allergies, setAllergies] = useState(current?.foodAllergies ?? []);
   const [dislikes, setDislikes] = useState((current?.dislikedIngredients ?? []).join(', '));
@@ -80,14 +84,17 @@ export default function NutritionProfileScreen() {
     setHeight(String(current.heightCm));
     setSex(current.biologicalSex);
     setActivity(current.activityLevel);
-    setGoal(current.goal);
+    setGoal(savedGoal ?? current.goal);
     setDiet(current.dietaryPreferences ?? []);
     setAllergies(current.foodAllergies ?? []);
     setDislikes((current.dislikedIngredients ?? []).join(', '));
     setMaxPrep(current.maxPrepMinutes ?? 60);
     setCountryCode(current.countryCode ?? deviceCountry());
-  }, [current]);
+  }, [current, savedGoal]);
 
+  const estimate = dateOfBirth && height && weight ? estimateDailyTargets({
+    weightKg: Number(weight), heightCm: Number(height), age: ageOnDate(dateOfBirth, new Date()), sex, activityLevel: activity, goal,
+  }) : null;
   const save = () => {
     const weightKg = parseRequiredNumber(weight, 20, 500);
     const heightCm = parseRequiredNumber(height, 80, 260);
@@ -108,12 +115,18 @@ export default function NutritionProfileScreen() {
       return;
     }
     const preferences = useTrackerPreferences.getState();
-    if (preferences.values.meals) preferences.apply({ meals: { ...preferences.values.meals, targets: undefined } });
+    if (!estimate?.targets) { setSaveError(estimate?.error ?? 'Check the measurements and goal.'); return; }
+    // The existing profile API accepts only lose, maintain or gain. The exact
+    // lean-bulk estimate and intent live in the same preferences as onboarding.
+    if (preferences.values.meals || goal === 'lean') preferences.apply({ meals: {
+      ...(preferences.values.meals ?? { ...emptyFood, exclusions: [], minutes: maxPrepMinutes }),
+      targets: goal === 'lean' ? estimate.targets : undefined, targetGoal: goal,
+    } });
     updateProfile({
       dateOfBirth,
       biologicalSex: sex,
       activityLevel: activity,
-      goal,
+      goal: goal === 'lean' ? 'gain' : goal,
       heightCm: heightCm.value,
       weightKg: weightKg.value,
       updatedAt: new Date().toISOString(),
@@ -131,7 +144,7 @@ export default function NutritionProfileScreen() {
       title="Nutrition profile"
       subtitle="Your targets change when you do"
       action={
-        <Pressable onPress={save} style={styles.save}>
+        <Pressable onPress={save} accessibilityRole="button" style={styles.save}>
           <Text style={[type.labelSm, { color: palette.onPrimary }]}>Save</Text>
         </Pressable>
       }
@@ -144,7 +157,7 @@ export default function NutritionProfileScreen() {
       <View style={styles.intro}>
         <Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>
           Your current weight updates future targets and is added to your private measurement
-          history. Previous daily targets stay unchanged.
+          history. Saving replaces your current daily targets. Estimates are for adults aged 20+ outside pregnancy and breastfeeding.
         </Text>
       </View>
 
@@ -155,24 +168,8 @@ export default function NutritionProfileScreen() {
         maximumDate={new Date()}
       />
       <View style={styles.measurementFields}>
-        <NumberField
-          label="Weight (kg)"
-          value={weight}
-          onChangeText={setWeight}
-          min={20}
-          max={500}
-          step={0.5}
-          placeholder="66"
-        />
-        <NumberField
-          label="Height (cm)"
-          value={height}
-          onChangeText={setHeight}
-          min={80}
-          max={260}
-          step={1}
-          placeholder="168"
-        />
+        <BodyField field="weight" value={weight} onChange={setWeight} />
+        <BodyField field="height" value={height} onChange={setHeight} />
       </View>
       <ChoiceGroup label="Biological sex" value={sex} options={sexOptions} onChange={setSex} />
       <ChoiceGroup
@@ -181,7 +178,11 @@ export default function NutritionProfileScreen() {
         options={activityOptions}
         onChange={setActivity}
       />
-      <ChoiceGroup label="Goal" value={goal} options={goalOptions} onChange={setGoal} />
+      <SelectField label="Weight goal" value={goal} options={weightGoals} onChange={setGoal} />
+      {estimate && <Text accessibilityLiveRegion="polite" style={[type.bodyMd, { color: palette.primary }]}>
+        {estimate.targets ? 'BMI ' + estimate.bmi.toFixed(1) + ' · ' + estimate.targets.calories + ' kcal/day · ' +
+          (estimate.adjustment ? Math.abs(estimate.adjustment) + (estimate.adjustment > 0 ? ' kcal surplus' : ' kcal deficit') : 'Maintenance') : estimate.error}
+      </Text>}
       <ChoiceGroup
         label="Food region"
         value={countryCode}

@@ -15,8 +15,8 @@ const tiles = [
   { icon: 'gym', label: 'Workouts', detail: 'Sessions & plans', route: '/(tabs)/health' },
   { icon: 'check', label: 'Habits', detail: 'Routines & windows', route: '/habits' },
   { icon: 'money', label: 'Budget', detail: 'Bills & savings', route: '/(tabs)/money' },
-  { icon: 'tasks', label: 'To-dos', detail: 'Lists & reminders', route: { pathname: '/tasks-notes', params: { view: 'task' } } },
-  { icon: 'edit', label: 'Notes', detail: 'Quick notes', route: { pathname: '/tasks-notes', params: { view: 'note' } } },
+  { icon: 'tasks', label: 'Tasks', detail: 'Lists & reminders', route: { pathname: '/tasks-notes', params: { view: 'task' } } },
+  { icon: 'edit', label: 'Nodes', detail: 'Ideas & details', route: { pathname: '/tasks-notes', params: { view: 'note' } } },
 ] as const;
 
 function Arrow() {
@@ -50,7 +50,7 @@ export default function LogScreen() {
           <Text style={[type.bodySm, styles.detail]}>{detail}</Text>
         </Pressable>)}
     </View>
-    <Pressable style={styles.line} accessibilityRole="button" onPress={() => router.push('/mood')}>
+    <Pressable style={styles.line} accessibilityRole="button" onPress={() => router.push('/music')}>
       <Icon name="headphones" size={24} /><Text style={[type.titleLg, styles.flex, styles.ink]}>Mood & music</Text><Arrow />
     </Pressable>
     <View style={styles.line}>
@@ -65,9 +65,6 @@ export default function LogScreen() {
       <Arrow />
     </Pressable>)}
     {!recent.length && <Text style={[type.bodyMd, styles.detail]}>No meals or habits logged today.</Text>}
-    <Pressable style={styles.line} accessibilityRole="button" onPress={() => router.navigate('/(tabs)/journal')}>
-      <Icon name="journal" /><Text style={[type.titleLg, styles.flex, styles.ink]}>Journal</Text><Arrow />
-    </Pressable>
   </WorkspaceScreen>;
 }
 

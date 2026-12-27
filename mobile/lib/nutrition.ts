@@ -22,16 +22,20 @@ const goalAdjustment: Record<BodyGoal, number> = {
   gain: 300,
 };
 
-export function calculateMaintenanceCalories(profile: BodyProfile): number {
+export function calculateMaintenanceCalories(profile: Omit<BodyProfile, "goal">): number {
   const sexConstant = profile.sex === 'male' ? 5 : -161;
   const bmr = 10 * profile.weightKg + 6.25 * profile.heightCm - 5 * profile.age + sexConstant;
   return Math.round(bmr * activityMultiplier[profile.activityLevel]);
 }
 
-export function calculateNutritionTargets(profile: BodyProfile) {
+export type EstimateGoal = BodyGoal | 'lean';
+export type EstimateProfile = Omit<BodyProfile, 'goal'> & { goal: EstimateGoal };
+
+export function calculateNutritionTargets(profile: EstimateProfile) {
   const maintenanceCalories = calculateMaintenanceCalories(profile);
-  const calories = Math.max(1200, maintenanceCalories + goalAdjustment[profile.goal]);
-  const proteinG = Math.round(profile.weightKg * (profile.goal === 'gain' ? 2 : 1.8));
+  const delta = profile.goal === 'lean' ? Math.min(200, Math.round(maintenanceCalories * 0.05)) : goalAdjustment[profile.goal];
+  const calories = Math.max(1200, maintenanceCalories + delta);
+  const proteinG = Math.round(profile.weightKg * (profile.goal === 'gain' || profile.goal === 'lean' ? 2 : 1.8));
   const fatG = Math.round((calories * 0.25) / 9);
   const carbsG = Math.max(80, Math.round((calories - proteinG * 4 - fatG * 9) / 4));
 

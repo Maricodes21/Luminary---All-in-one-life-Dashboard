@@ -37,7 +37,7 @@ export default function HabitLibrary() {
 
       <Pressable onPress={() => router.push('/habits/new')} style={styles.custom} accessibilityRole="button">
         <Icon name="edit" size={spacing.md} color={palette.primary} />
-        <Text style={[type.titleMd, styles.accent]}>Create your own habit</Text>
+        <Text style={[type.titleMd, styles.accent]}>Add your own</Text>
       </Pressable>
 
       <View style={styles.categories}>

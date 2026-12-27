@@ -8,14 +8,13 @@ import {
   StyleSheet,
   Pressable,
   TextInput,
-  Switch,
   ActivityIndicator,
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { palette, spacing, radii, type } from '@luminary/design-system';
-import { ChoiceGroup } from '@/components/ui';
+import { ClockField } from '@/components/onboarding/TimeFields';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { QuickActionTile } from '@/components/ui/QuickActionTile';
@@ -27,14 +26,12 @@ import { useSpotifyAuth } from '@/hooks/useSpotifyAuth';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useProductionStore } from '@/stores/useProductionStore';
 
-const hours = [18, 19, 20, 21, 22, 23];
-const minutes = [0, 15, 30, 45];
 
 export default function SettingsScreen() {
   return <ProfileSettingsScreen />;
 }
 
-export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
+export function ProfileSettingsScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const spotify = useSpotifyAuth();
@@ -59,7 +56,7 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
   const [saving, setSaving] = useState(false);
 
   const onSave = async () => {
-    const cleanName = displayName.trim() || 'Mari';
+    const cleanName = displayName.trim();
     setSaving(true);
     setStatus(null);
     updateProfileSettings({
@@ -79,7 +76,7 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
       if (session?.user.id) {
         const { error } = await supabase.from('profiles').upsert({
           user_id: session.user.id,
-          display_name: cleanName,
+          display_name: cleanName || null,
           reminder_hour: reminderHour,
           reminder_minute: reminderMinute,
         });
@@ -127,14 +124,14 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.header}>
-        {tab ? null : <Pressable
-          onPress={() => router.back()}
+        <Pressable
+          onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}
           style={styles.iconButton}
           accessibilityRole="button"
           accessibilityLabel="Close settings"
         >
           <Icon name="close" size={18} color={palette.onSurface} />
-        </Pressable>}
+        </Pressable>
         <View style={{ flex: 1 }}>
           <Text accessibilityRole="header" style={[type.displayMd, { color: palette.primary }]}>
             Profile
@@ -155,7 +152,7 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
       </Card>
 
       <Card>
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 8, marginBottom: spacing.md }}>
           <GoalButton label="Tracker preferences" onPress={() => router.push('/tracker-preferences')} />
           <GoalButton label="Reminders & quiet hours" onPress={() => router.push('/reminders')} />
         </View>
@@ -169,21 +166,13 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
             <Text style={[type.titleMd, { color: palette.primary }]}>Change time</Text>
           </Pressable>
         {reminderOpen ? <View style={styles.reminderFields}>
-          <ChoiceGroup
-            label="Hour"
-            value={reminderHour}
-            options={hours.map((hour) => ({ value: hour, label: `${hour}:00` }))}
-            onChange={setReminderHour}
-          />
-          <ChoiceGroup
-            label="Minutes"
-            value={reminderMinute}
-            options={minutes.map((minute) => ({
-              value: minute,
-              label: `:${String(minute).padStart(2, '0')}`,
-            }))}
-            onChange={setReminderMinute}
-          />
+          <ClockField label="Evening reminder time" value={formatTime(reminderHour, reminderMinute)}
+            onChange={(value) => {
+              const [hour, minute] = value.split(':').map(Number);
+              setReminderHour(hour);
+              setReminderMinute(minute);
+              setReminderOpen(false);
+            }} />
         </View> : null}
         </>}
       </Card>
@@ -241,7 +230,8 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
               ? 'Connected for listening recaps'
               : 'Connect music for listening recaps'
           }
-          status={spotify.isConnected ? 'Tap to disconnect' : 'Tap to connect'}
+          disabled={spotify.restoring || spotify.isLoading}
+          status={spotify.restoring ? 'Checking connection…' : spotify.isLoading ? 'Connecting…' : spotify.isConnected ? 'Tap to disconnect' : 'Tap to connect'}
           onPress={spotify.isConnected ? spotify.disconnect : spotify.connect}
         />
         <QuickActionTile
@@ -258,7 +248,7 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
       {status ? <Text style={[type.bodySm, { color: palette.primary }]}>{status}</Text> : null}
 
       <Pressable
-        onPress={onSave}
+        onPress={onSave} accessibilityRole="button"
         disabled={saving}
         style={[styles.primaryButton, saving && { opacity: 0.72 }]}
       >
@@ -273,7 +263,7 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
         onPress={() => void saveRecordsCopy().then((saved) => setExportStatus(saved ? 'Records exported.' : 'Export cancelled.'))
           .catch(() => setExportStatus('Your records could not be exported. Try again.'))} />
       {exportStatus ? <Text accessibilityLiveRegion="polite" style={[type.bodySm, { color: palette.onSurfaceVariant }]}>{exportStatus}</Text> : null}
-      <Pressable onPress={onSignOut} style={styles.secondaryButton}>
+      <Pressable onPress={onSignOut} accessibilityRole="button" style={styles.secondaryButton}>
         <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Sign out</Text>
       </Pressable>
     </ScrollView>
@@ -294,22 +284,18 @@ function ToggleRow({
   disabled?: boolean;
 }) {
   return (
-    <View style={styles.toggleRow}>
+    <Pressable style={styles.toggleRow} accessibilityRole="switch" accessibilityLabel={label} accessibilityHint={detail}
+      disabled={disabled} accessibilityState={{ checked: value, disabled }} onPress={() => onValueChange(!value)}>
       <View style={{ flex: 1 }}>
         <Text style={[type.labelMd, { color: palette.onSurface }]}>{label}</Text>
         <Text style={[type.bodySm, { color: palette.onSurfaceVariant, marginTop: 2 }]}>
           {detail}
         </Text>
       </View>
-      <Switch
-        accessibilityLabel={label}
-        value={value}
-        onValueChange={onValueChange}
-        disabled={disabled}
-        trackColor={{ false: palette.surfaceContainerHighest, true: `${palette.primary}80` }}
-        thumbColor={value ? palette.primary : palette.onSurfaceVariant}
-      />
-    </View>
+      <View style={[styles.track, value && styles.trackOn]} accessible={false}>
+        <View style={styles.thumb} />
+      </View>
+    </Pressable>
   );
 }
 
@@ -338,7 +324,10 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   reminderFields: { gap: spacing.md, marginTop: spacing.md },
-  toggleRow: {
+  track: { width: 44, height: 26, borderRadius: 13, padding: 3, backgroundColor: palette.onSurfaceVariant },
+  trackOn: { alignItems: 'flex-end', backgroundColor: palette.primary },
+  thumb: { width: 20, height: 20, borderRadius: 10, backgroundColor: palette.onPrimary },
+  toggleRow: { minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,

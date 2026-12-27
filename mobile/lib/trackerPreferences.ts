@@ -8,7 +8,15 @@ const diet = z.enum(['vegetarian', 'vegan', 'dairy-free', 'gluten-free']);
 const targetValue = z.number().positive().max(10000).optional();
 const targets = z.object({ calories: targetValue, proteinG: targetValue, carbsG: targetValue, fatG: targetValue });
 
+const dayWindow = z.object({
+  id: z.string().min(1), name: z.string().trim().min(1).max(32), start: clock, end: clock,
+}).refine((w) => w.start !== w.end);
+export type DayWindow = z.infer<typeof dayWindow>;
 export const workScheduleSchema = z.object({
+  windows: z.array(dayWindow).max(20).refine((items) =>
+    new Set(items.map((w) => w.id)).size === items.length &&
+    new Set(items.map((w) => w.name.trim().toLowerCase())).size === items.length &&
+    items.every((w) => !['work', 'anytime', 'any time'].includes(w.name.trim().toLowerCase()))).optional(),
   mode: z.enum(['regular', 'shifts', 'flexible']),
   days: weekdays,
   shared: workHours.nullable(),
@@ -21,6 +29,7 @@ export const foodPreferencesSchema = z.object({
   servings: z.number().int().min(1).max(12),
   minutes: z.number().int().min(5).max(240),
   targets: targets.nullable().optional(),
+  targetGoal: z.enum(['lose', 'maintain', 'lean', 'gain']).optional(),
 });
 export const workoutPreferencesSchema = z.object({
   categories: z.array(z.enum(['calisthenics', 'gym', 'cardio', 'cycling', 'yoga'])).min(1).max(5),
@@ -59,8 +68,9 @@ export function mealSettingsFor(food: FoodPreferences | undefined, legacy: Nutri
   if (!food) return legacy ?? {};
   return {
     ...(legacy ?? {}),
-    dietaryPreferences: food.diet,
-    foodAllergies: food.exclusions ?? [],
+    ...(food.targetGoal && { goal: food.targetGoal === 'lean' ? 'gain' as const : food.targetGoal }),
+    dietaryPreferences: [...new Set([...(legacy?.dietaryPreferences ?? []), ...food.diet])],
+    foodAllergies: [...new Set([...(legacy?.foodAllergies ?? []), ...(food.exclusions ?? [])])],
     maxPrepMinutes: food.minutes,
   };
 }

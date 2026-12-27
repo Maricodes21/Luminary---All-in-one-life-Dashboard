@@ -17,7 +17,7 @@ import {
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, spacing, radii, type as t } from '@luminary/design-system';
-import { NumberField } from '@/components/ui';
+import { BodyField } from '@/components/onboarding/BodyFields';
 import { useOnboardingStore } from '@/stores/useOnboardingStore';
 import { OnboardingProgress } from './_layout';
 
@@ -53,22 +53,8 @@ export default function BodyScreen() {
           </Text>
 
           <View style={styles.measurementFields}>
-            <NumberField
-              label="Weight"
-              value={weight}
-              onChangeText={setWeightLocal}
-              unit="kg"
-              step={0.5}
-              placeholder="70"
-            />
-            <NumberField
-              label="Height"
-              value={height}
-              onChangeText={setHeightLocal}
-              unit="cm"
-              step={1}
-              placeholder="170"
-            />
+            <BodyField field="weight" value={weight} onChange={setWeightLocal} />
+            <BodyField field="height" value={height} onChange={setHeightLocal} />
           </View>
         </ScrollView>
 

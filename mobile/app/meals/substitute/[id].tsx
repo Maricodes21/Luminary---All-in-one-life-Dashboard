@@ -7,7 +7,8 @@ import { MealScreen } from '@/components/meals/MealScreen';
 import { recipeCatalog } from '@/lib/meals/catalog';
 import { catalogSubstitutions } from '@/lib/meals/recommendations';
 import { recipeImageUri } from '@/lib/meals/recipeImages';
-import type { NutritionProfile } from '@/lib/meals/types';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
+import { mealSettingsFor, unresolvedFoodExclusion } from '@/lib/trackerPreferences';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
 export default function SubstituteMealScreen() {
@@ -21,8 +22,10 @@ export default function SubstituteMealScreen() {
   const plan = plans.find((item) => (Array.isArray(item.entries) ? item.entries : []).some((entry) => entry.id === id));
   const entries = plan && Array.isArray(plan.entries) ? plan.entries : [];
   const entry = entries.find((item) => item.id === id);
-  const substitutions = entry && user?.profile
-    ? sortForAdjustment(catalogSubstitutions(recipeCatalog, entry, safeProfile(user.profile)), params.focus).slice(0, 12)
+  const food = useTrackerPreferences((s) => s.values.meals);
+  const blocked = unresolvedFoodExclusion(food);
+  const substitutions = entry && !blocked
+    ? sortForAdjustment(catalogSubstitutions(recipeCatalog, entry, mealSettingsFor(food, user?.profile)), params.focus).slice(0, 12)
     : [];
 
   const choose = (recipe: (typeof recipeCatalog)[number]) => {
@@ -33,7 +36,7 @@ export default function SubstituteMealScreen() {
     const mealType = entry.mealType;
     const updates = { name: recipe.name, recipeId: recipe.id, providerId: recipe.providerId, nutrition: recipe.nutrition, imageUri: recipeImageUri(recipe), recipeSnapshot: recipe };
 
-    router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan' } });
+    router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan', selectedDate: entry.localDate } });
     InteractionManager.runAfterInteractions(() => {
       try {
         updatePlanEntry(planId, entryId, updates);
@@ -49,7 +52,7 @@ export default function SubstituteMealScreen() {
     <MealScreen title="Substitute meal" subtitle={entry ? `Replace ${entry.name}` : 'Planner entry unavailable'}>
       {entry ? <View style={styles.note}><Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>{adjustmentCopy(params.focus)}</Text></View> : null}
       <View style={styles.list}>{substitutions.map((recipe) => <DynamicMealCard key={recipe.id} title={recipe.name} recipeId={recipe.id} imageUri={recipeImageUri(recipe)} nutrition={recipe.nutrition} detail={`${recipe.prepMinutes + recipe.cookMinutes} min / ${(recipe.dietaryTags ?? []).join(', ')}`} onPress={() => choose(recipe)} />)}</View>
-      {!entry || !substitutions.length ? <View style={styles.empty}><Text style={[type.titleMd, { color: palette.onSurface }]}>No safe substitute found</Text><Text style={[type.bodySm, { color: palette.onSurfaceVariant, textAlign: 'center' }]}>Your plan is unchanged. Adjust preferences or return to the week.</Text><Pressable onPress={() => router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan' } })} style={styles.back}><Text style={[type.labelMd, { color: palette.onPrimary }]}>Back to plan</Text></Pressable></View> : null}
+      {!entry || !substitutions.length ? <View style={styles.empty}><Text style={[type.titleMd, { color: palette.onSurface }]}>No matching substitute found</Text><Text style={[type.bodySm, { color: palette.onSurfaceVariant, textAlign: 'center' }]}>{blocked ?? 'Your plan is unchanged. Adjust preferences or return to the week.'}</Text><Pressable onPress={() => router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan' } })} style={styles.back}><Text style={[type.labelMd, { color: palette.onPrimary }]}>Back to plan</Text></Pressable></View> : null}
     </MealScreen>
   );
 }
@@ -69,14 +72,6 @@ function adjustmentCopy(focus?: 'quicker' | 'protein' | 'available') {
   return 'These options use the same meal time and your current diet, allergy, ingredient, and preparation limits.';
 }
 
-function safeProfile(profile: NutritionProfile): NutritionProfile {
-  return {
-    ...profile,
-    dietaryPreferences: Array.isArray(profile.dietaryPreferences) ? profile.dietaryPreferences : [],
-    foodAllergies: Array.isArray(profile.foodAllergies) ? profile.foodAllergies : [],
-    dislikedIngredients: Array.isArray(profile.dislikedIngredients) ? profile.dislikedIngredients : [],
-  };
-}
 
 const styles = StyleSheet.create({
   note: { backgroundColor: palette.surfaceContainerLow, borderRadius: radii.sm, padding: spacing.md },

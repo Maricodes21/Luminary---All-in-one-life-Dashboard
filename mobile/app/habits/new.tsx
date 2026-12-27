@@ -4,11 +4,13 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { HabitTimeField } from '@/components/habits/HabitTimeField';
-import { ChoiceGroup } from '@/components/ui/ChoiceGroup';
+import { SelectField } from '@/components/onboarding/SelectField';
 import { DateField } from '@/components/ui/DateField';
 import { Icon } from '@/components/ui/Icon';
 import { habitCategories } from '../../lib/habitPresets';
 import { isHabitActiveOn, localDateFromKey, localDateKey, nextLocalDate } from '@/lib/habits';
+import { usualWorkdays } from '@/lib/dayWindows';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { useProductionStore, type HabitSchedule } from '@/stores/useProductionStore';
 
 const dayChoices = [
@@ -25,7 +27,7 @@ const categoryChoices = habitCategories.map((item) => ({ value: item, label: ite
 export default function NewHabit() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { replaceId, effectiveDate } = useLocalSearchParams<{ replaceId?: string; effectiveDate?: string }>();
+  const { replaceId, effectiveDate, from } = useLocalSearchParams<{ from?: string; replaceId?: string; effectiveDate?: string }>();
   const existing = useProductionStore((state) => state.habits.find((habit) => habit.id === replaceId));
   const addHabit = useProductionStore((state) => state.addHabit);
   const substituteHabit = useProductionStore((state) => state.substituteHabit);
@@ -33,6 +35,7 @@ export default function NewHabit() {
   const earliestDate = existing ? nextLocalDate(today) : today;
   const [name, setName] = useState('');
   const [category, setCategory] = useState(existing?.category ?? 'Mind');
+  const work = useTrackerPreferences((state) => state.values.work);
   const [timeWindow, setTimeWindow] = useState<HabitSchedule['timeWindow']>(existing?.schedule?.timeWindow ?? 'anytime');
   const [days, setDays] = useState<number[]>(existing?.schedule?.days ?? [1, 2, 3, 4, 5]);
   const [weeklyTarget, setWeeklyTarget] = useState(existing?.schedule?.weeklyTarget ?? 5);
@@ -60,7 +63,8 @@ export default function NewHabit() {
     const schedule = { days, timeWindow, weeklyTarget: target };
     if (existing) substituteHabit(existing.id, activeFrom, { name: trimmed, category, schedule });
     else addHabit(trimmed, { category, schedule, activeFrom });
-    router.dismissTo('/habits');
+    if (from === 'plan' && router.canGoBack()) router.back();
+    else router.dismissTo('/habits');
   }
 
   return (
@@ -89,11 +93,15 @@ export default function NewHabit() {
               accessibilityLabel="Habit name"
             />
           </View>
-          <ChoiceGroup label="Category" value={category} options={categoryChoices} onChange={setCategory} />
-          <HabitTimeField value={timeWindow} onChange={setTimeWindow} />
+          <SelectField label="Category" value={category} options={categoryChoices} onChange={setCategory} />
+          <HabitTimeField value={timeWindow} onChange={(id) => {
+            setTimeWindow(id);
+            const suggested = usualWorkdays(work);
+            if (id === 'work' && suggested.length) { setDays(suggested); setWeeklyTarget(suggested.length); }
+          }} />
           <View style={styles.field}>
             <Text style={[type.labelSm, styles.muted]}>Scheduled days</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayRow}>
+            <View style={styles.dayRow}>
               {dayChoices.map(({ value, label, day }) => {
                 const selected = days.includes(value);
                 return (
@@ -105,14 +113,14 @@ export default function NewHabit() {
                     accessibilityState={{ checked: selected }}
                     accessibilityLabel={`Schedule ${day}`}
                   >
-                    <Text style={[type.bodySm, selected ? styles.onPrimary : styles.muted]}>{label}</Text>
+                    <Text style={[type.bodySm, selected ? styles.onPrimary : styles.muted]}>{label.slice(0,2)}</Text>
                   </Pressable>
                 );
               })}
-            </ScrollView>
+            </View>
           </View>
           {days.length > 1 ? (
-            <ChoiceGroup
+            <SelectField
               label="Weekly target"
               value={target}
               options={Array.from({ length: days.length }, (_, index) => ({ value: index + 1, label: `${index + 1}` }))}
@@ -147,8 +155,8 @@ const styles = StyleSheet.create({
   formCard: { gap: spacing.lg },
   field: { gap: spacing.sm },
   input: { minHeight: spacing['2xl'], paddingHorizontal: spacing.md, borderRadius: radii.md, color: palette.onSurface, backgroundColor: palette.surfaceContainerHigh },
-  dayRow: { flexGrow: 1, gap: spacing.xs },
-  dayChip: { flex: 1, minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm, backgroundColor: palette.surfaceContainerHigh },
+  dayRow: { flexDirection: 'row', gap: 3 },
+  dayChip: { flex: 1, minWidth: 0, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm, backgroundColor: palette.surfaceContainerHigh },
   dayChipSelected: { backgroundColor: palette.primary },
   error: { color: palette.error },
   saveButton: { minHeight: spacing['2xl'], alignItems: 'center', justifyContent: 'center', borderRadius: radii.md, backgroundColor: palette.primary },

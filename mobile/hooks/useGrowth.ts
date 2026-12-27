@@ -38,5 +38,5 @@ export function useGrowth(weeksBack = 0) {
   const progress = goalWeek(goals, week, today, records, habits);
   const linkedIds = new Set(progress.flatMap(({ habitFamily }) => habitFamily.map(({ id }) => id)));
   const habitProgress = weeklyHabits(habits, week, today, linkedIds);
-  return { date, today, week, goals, habits, pending, records, progress, habitProgress, expenses, wallet };
+  return { date, today, week, remoteWorkouts: health.workouts, goals, habits, pending, records, progress, habitProgress, expenses, wallet };
 }

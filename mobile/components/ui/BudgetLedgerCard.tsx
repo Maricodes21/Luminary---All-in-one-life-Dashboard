@@ -8,7 +8,8 @@ import { NumberField } from './NumberField';
 import { QuickActionTile } from './QuickActionTile';
 import { GoalButton } from '@/components/growth/GoalButton';
 import { PreferenceText } from '@/components/onboarding/TrackerEditors';
-import { billKey, monthlyLedger, type MonthlyBill } from '@/lib/budgetLedger';
+import { BillFields } from '@/components/onboarding/BillFields';
+import { billKey, monthlyLedger, type BillType, type MonthlyBill } from '@/lib/budgetLedger';
 import { formatRand } from '@/lib/groceryBudget';
 import { localDateKey } from '@/lib/meals/dates';
 import { makeUuid } from '@/lib/meals/state';
@@ -28,6 +29,7 @@ export function BudgetLedgerCard({ transactions }: { transactions: readonly { id
   const toggle = useProductionStore((s) => s.toggleBillPayment);
   const [mode, setMode] = useState<'income' | 'bill' | null>(null);
   const [draft, setDraft] = useState({ id: '', name: '', amount: '', day: '1' });
+  const [category, setCategory] = useState<BillType>('Other');
   const [matching, setMatching] = useState<MonthlyBill | null>(null);
   const totals = monthlyLedger(month, receipts, transactions.map((entry) => ({ ...entry, cents: Math.round(entry.amount * 100) })), bills, payments);
   const paid = (bill: MonthlyBill) => payments.some((item) => item.key === billKey(bill.id, month));
@@ -36,6 +38,7 @@ export function BudgetLedgerCard({ transactions }: { transactions: readonly { id
   const open = (next: 'income' | 'bill', bill?: MonthlyBill) => {
     setDraft(bill ? { id: bill.id, name: bill.name, amount: String(bill.amountCents / 100), day: String(bill.dueDay) }
       : { id: makeUuid(), name: '', amount: '', day: '1' });
+    setCategory(bill?.category ?? 'Other');
     setMode(next);
   };
   const amountCents = Math.round(Number(draft.amount.replace(',', '.')) * 100);
@@ -44,11 +47,11 @@ export function BudgetLedgerCard({ transactions }: { transactions: readonly { id
     (mode === 'income' || (Number.isInteger(day) && day >= 1 && day <= 31)));
 
   return <>
-    <Card variant="featured" style={styles.stack}>
-      <Text style={[type.titleMd, styles.copy]}>{totals.received ? 'Available to spend' : 'Recorded spending'}</Text>
-      <Text style={[type.displayMd, styles.copy]}>{formatRand(totals.received ? totals.available : totals.spent)}</Text>
-      {totals.received ? <Text style={[type.bodyMd, styles.muted]}>{formatRand(totals.afterBills)} after upcoming bills</Text> : null}
-      {income > 0 ? <Text style={[type.bodySm, styles.muted]}>{formatRand(Math.round(income * 100))} expected income</Text> : null}
+    <Card variant="featured" style={[styles.stack, styles.balance]}>
+      <Text style={[type.titleMd, styles.onDark]}>{totals.received ? 'Available to spend' : 'Recorded spending'}</Text>
+      <Text style={[type.displayMd, styles.onDark]}>{formatRand(totals.received ? totals.available : totals.spent)}</Text>
+      {totals.received ? <Text style={[type.bodyMd, styles.onDark]}>{formatRand(totals.afterBills)} after upcoming bills</Text> : null}
+      {income > 0 ? <Text style={[type.bodySm, styles.onDark]}>{formatRand(Math.round(income * 100))} expected income</Text> : null}
       <View style={styles.actions}>
         <GoalButton label="Record income" onPress={() => open('income')} />
         <GoalButton label="Add bill" onPress={() => open('bill')} />
@@ -56,9 +59,9 @@ export function BudgetLedgerCard({ transactions }: { transactions: readonly { id
     </Card>
     {bills.length ? <View style={styles.stack}>
       <Text accessibilityRole="header" style={[type.headlineSm, styles.copy]}>Upcoming bills</Text>
-      {bills.map((bill) => <Card key={bill.id} style={styles.stack}>
+      {[...bills].sort((a,b) => Number(paid(a)) - Number(paid(b)) || a.dueDay - b.dueDay).map((bill) => <Card key={bill.id} style={styles.stack}>
         <QuickActionTile icon={paid(bill) ? 'check' : 'receipt'} label={bill.name}
-          detail={formatRand(bill.amountCents) + ' · Day ' + bill.dueDay + (paid(bill) ? ' · Paid' : ' · Unpaid')}
+          detail={(bill.category ? bill.category + ' · ' : '') + formatRand(bill.amountCents) + ' · Day ' + bill.dueDay + (paid(bill) ? ' · Paid' : ' · Unpaid')}
           onPress={() => paid(bill) ? toggle(bill, today) : setMatching(bill)} />
         <GoalButton label={'Edit ' + bill.name} onPress={() => open('bill', bill)} />
       </Card>)}
@@ -67,11 +70,11 @@ export function BudgetLedgerCard({ transactions }: { transactions: readonly { id
     <ActionSheet visible={!!mode} title={mode === 'income' ? 'Record income' : 'Bill details'} onClose={() => setMode(null)}>
       <PreferenceText label="Name" value={draft.name} onChange={(name) => setDraft({ ...draft, name })} />
       <NumberField label="Amount" value={draft.amount} unit="R" onChangeText={(amount) => setDraft({ ...draft, amount })} showStepper={false} />
-      {mode === 'bill' ? <NumberField label="Day of month" value={draft.day} onChangeText={(next) => setDraft({ ...draft, day: next })} min={1} max={31} /> : null}
+      {mode === 'bill' ? <BillFields category={category} setCategory={setCategory} day={day} setDay={(next) => setDraft({ ...draft, day: String(next) })} /> : null}
       <GoalButton label={mode === 'income' ? 'Save income' : 'Save bill'} disabled={!valid} primary onPress={() => {
         if (!valid) return;
         if (mode === 'income') addIncome(draft.name.trim(), amountCents, today);
-        else saveBill({ id: draft.id, name: draft.name.trim(), amountCents, dueDay: day });
+        else saveBill({ id: draft.id, name: draft.name.trim(), amountCents, dueDay: day, category });
         setMode(null);
       }} />
     </ActionSheet>
@@ -89,5 +92,6 @@ const styles = StyleSheet.create({
   stack: { gap: spacing.sm },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   copy: { color: palette.onSurface },
-  muted: { color: palette.onSurfaceVariant },
+  balance: { backgroundColor: palette.primary, padding: 18 },
+  onDark: { color: palette.onPrimary },
 });

@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { Icon } from '@/components/ui';
 import { SelectField } from './SelectField';
+import { Hours } from './TimeFields';
 import { NutritionTargets } from './NutritionTargets';
 import { GoalButton } from '@/components/growth/GoalButton';
 import { emptyFood, emptyWork, emptyWorkout, reviewedFoodExclusions,
@@ -39,19 +40,13 @@ export function WeekdayChoices({ selected, onChange }: { selected: readonly numb
   })}</View>;
 }
 
-function Hours({ value, change }: { value: WorkHours; change: (hours: WorkHours) => void }) {
-  return <>
-    <PreferenceText label="Start time" value={value.start} onChange={(start) => change({ ...value, start })} />
-    <PreferenceText label="End time" value={value.end} onChange={(end) => change({ ...value, end })} />
-    <PreferenceNote>{value.start > value.end ? 'Ends the next day.' : 'Use 24-hour times, for example 09:00.'}</PreferenceNote>
-  </>;
-}
 
 export const sectionTitle: Record<PreferenceKey, string> = { work: 'Your usual week', meals: 'Food & nutrition', workouts: 'Workout preferences' };
 const diets = ['vegetarian', 'vegan', 'dairy-free', 'gluten-free'] as const;
 export function TrackerEditor({ section, values, onChange, date }: {
   section: PreferenceKey; values: TrackerPreferences; onChange: (values: TrackerPreferences) => void; date?: string;
 }) {
+  const [overridesOpen, setOverridesOpen] = useState(false);
   const [weekday, setWeekday] = useState(1);
   const [custom, setCustom] = useState('');
   const [addingFood, setAddingFood] = useState(false);
@@ -69,7 +64,7 @@ export function TrackerEditor({ section, values, onChange, date }: {
     };
     return <>
       {!date ? <>
-        <SelectField label="Work pattern" value={work.mode} onChange={(mode) => update({ mode })}
+        <SelectField label="Work pattern" value={work.mode} onChange={(mode) => update({ mode, shared: mode === 'regular' ? shared : work.shared })}
           options={[{ value: 'regular', label: 'Regular hours' }, { value: 'shifts', label: 'Shifts' }, { value: 'flexible', label: 'Flexible' }]} />
         {work.mode !== 'shifts' ? <PreferenceField title="Usual workdays">
           <WeekdayChoices selected={work.days} onChange={(days) => update({ days })} />
@@ -78,13 +73,14 @@ export function TrackerEditor({ section, values, onChange, date }: {
             onPress={() => update({ shared: work.shared ? null : shared })} /> : null}
         </PreferenceField> : null}
       </> : null}
-      <PreferenceField title={date ? 'Work hours for this date' : 'Hours by weekday'}>
+      {!date && work.mode !== 'shifts' && <GoalButton label={overridesOpen ? 'Close weekday hours' : 'Customise hours by weekday'} onPress={() => setOverridesOpen(!overridesOpen)} />}
+      {(date || work.mode === 'shifts' || overridesOpen) && <PreferenceField title={date ? 'Work hours for this date' : 'Hours by weekday'}>
         {!date ? <SelectField label="Weekday" value={weekday} options={week} onChange={setWeekday} /> : null}
         <Hours value={hours ?? shared} change={assign} />
         <ChoiceRow><GoalButton label="Use these hours" onPress={() => assign(hours ?? shared)} />
           <GoalButton label="Off" onPress={() => assign(null)} /><GoalButton label="Clear override" onPress={() => assign(undefined)} /></ChoiceRow>
         <PreferenceNote>{hours === null ? 'Off' : hours ? 'Custom hours' : work.mode === 'shifts' ? 'Shift unassigned' : 'Usual hours'}</PreferenceNote>
-      </PreferenceField>
+      </PreferenceField>}
     </>;
   }
   if (section === 'meals') {
@@ -134,7 +130,7 @@ export function TrackerEditor({ section, values, onChange, date }: {
         </View>
       </View>
       <PreferenceNote>Each recipe makes {meals.servings} {meals.servings === 1 ? 'portion' : 'portions'}. Groceries cover the whole batch. Your diary counts only what you eat.</PreferenceNote>
-      <NutritionTargets targets={meals.targets} onChange={(targets) => update({ targets })} />
+      <NutritionTargets targets={meals.targets} targetGoal={meals.targetGoal} onChange={(targets, targetGoal) => update({ targets, targetGoal })} />
     </>;
   }
   const workout = values.workouts ?? emptyWorkout;

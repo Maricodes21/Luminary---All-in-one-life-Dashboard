@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { uniqueChoices } from '@/lib/forms/assistedInputs';
 import { Chip } from './Chip';
@@ -24,19 +24,15 @@ export function MultiChoiceField({ label, value, suggestions, onChange, allowCus
   return (
     <View style={styles.root} accessibilityLabel={label}>
       <Text style={[type.labelSm, styles.label]}>{label}</Text>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.choices}
-        contentContainerStyle={styles.choiceContent}
+      <View style={styles.choices}
         accessibilityRole="list"
         accessibilityLabel={`${label} choices`}
       >
         {choices.map((choice) => {
           const selected = value.some((item) => item.toLowerCase() === choice.toLowerCase());
-          return <Chip key={choice.toLowerCase()} label={choice} selected={selected} onPress={() => toggle(choice)} />;
+          return <Chip style={{ maxWidth: '100%' }} key={choice.toLowerCase()} label={choice} selected={selected} onPress={() => toggle(choice)} />;
         })}
-      </ScrollView>
+      </View>
       {allowCustom ? (
         <View style={styles.customRow}>
           <TextInput
@@ -61,8 +57,7 @@ export function MultiChoiceField({ label, value, suggestions, onChange, allowCus
 const styles = StyleSheet.create({
   root: { gap: spacing.xs },
   label: { color: palette.onSurfaceVariant },
-  choices: { height: 44 },
-  choiceContent: { alignItems: 'center', gap: spacing.sm, paddingRight: spacing.xs },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
   customRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   customInput: {
     flex: 1,

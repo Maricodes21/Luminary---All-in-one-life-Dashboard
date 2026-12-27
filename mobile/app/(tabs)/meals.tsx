@@ -156,7 +156,9 @@ export default function MealsScreen() {
           <TodayMode
             user={user}
             meals={todayMeals}
-            nextMeal={upcomingEntry ? <QuickActionTile icon="calendar" label={upcomingEntry.name} detail="Next planned meal · Review portion" onPress={() => openPlannedRecipe(upcomingEntry)} /> : null}
+            isToday={diaryDate === today}
+            upcomingEntry={upcomingEntry}
+            onOpenPlanned={openPlannedRecipe}
             shortcuts={<View style={styles.captureBar}>
               {([
                 ['search', 'Search', '/meals/search'], ['barcode', 'Scan', '/meals/camera?mode=barcode'],
@@ -181,8 +183,8 @@ export default function MealsScreen() {
             onOpenRecipe={(recipeId) =>
               router.push({ pathname: '/meals/recipe', params: { id: recipeId } })
             }
-            onReviewRecipe={(recipeId, entryId) =>
-              router.push({ pathname: '/meals/recipe', params: { id: recipeId, suggestion: '1', ...(entryId ? { entryId } : {}) } })
+            onReviewRecipe={(recipeId) =>
+              router.push({ pathname: '/meals/recipe', params: { id: recipeId, suggestion: '1' } })
             }
           />
         ) : (
@@ -282,7 +284,9 @@ function TodayMode({
   onDeleteMeal,
   onOpenProfile,
   onUpdateProfile,
-  nextMeal,
+  isToday,
+  upcomingEntry,
+  onOpenPlanned,
   shortcuts,
   onOpenRecipe,
   onReviewRecipe,
@@ -296,12 +300,14 @@ function TodayMode({
   onDismissStale: () => void;
   onEditMeal: (meal: MealLogRecord) => void;
   onDeleteMeal: (meal: MealLogRecord) => void;
-  nextMeal: React.ReactNode;
+  isToday: boolean;
+  upcomingEntry?: MealPlanEntry;
+  onOpenPlanned: (entry: MealPlanEntry) => void;
   shortcuts: React.ReactNode;
   onOpenProfile: () => void;
   onUpdateProfile: () => void;
   onOpenRecipe: (recipeId: string) => void;
-  onReviewRecipe: (recipeId: string, entryId?: string) => void;
+  onReviewRecipe: (recipeId: string) => void;
 }) {
   return (
     <>
@@ -352,9 +358,27 @@ function TodayMode({
         </View>
       ) : null}
 
+      {shortcuts}
+      {upcomingEntry && (
+        <View style={styles.suggestionBlock}>
+          <SectionLabel>Next planned meal</SectionLabel>
+          <DynamicMealCard
+            title={upcomingEntry.name}
+            recipeId={upcomingEntry.recipeId}
+            imageUri={upcomingEntry.imageUri ?? recipeImageUri(upcomingEntry)}
+            nutrition={upcomingEntry.nutrition}
+            detail={titleCase(upcomingEntry.mealType) + ' · Review portion'}
+            onPress={() => onOpenPlanned(upcomingEntry)}
+            actions={[{
+              icon: 'plus', label: 'Review portion for ' + upcomingEntry.name,
+              tone: 'primary', onPress: () => onOpenPlanned(upcomingEntry),
+            }]}
+          />
+        </View>
+      )}
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
-          <Text style={[type.headlineMd, { color: palette.onSurface }]}>Logged today</Text>
+          <Text style={[type.headlineMd, { color: palette.onSurface }]}>{isToday ? 'Logged today' : 'Logged meals'}</Text>
           <Text style={[type.labelSm, { color: palette.onSurfaceVariant }]}>
             {meals.length} {meals.length === 1 ? 'meal' : 'meals'}
           </Text>
@@ -379,16 +403,14 @@ function TodayMode({
           ) : null}
         </View>
       </View>
-      {nextMeal}
-      {shortcuts}
-      <SmartSuggestion
+      {isToday && upcomingEntry?.mealType !== mealWindowFor(new Date()) && <SmartSuggestion
         user={user}
         target={target}
         remainingCalories={remainingCalories}
         meals={meals}
         onOpenRecipe={onOpenRecipe}
         onReviewRecipe={onReviewRecipe}
-      />
+      />}
 
     </>
   );
@@ -407,7 +429,7 @@ function SmartSuggestion({
   remainingCalories: number | null;
   meals: MealLogRecord[];
   onOpenRecipe: (recipeId: string) => void;
-  onReviewRecipe: (recipeId: string, entryId?: string) => void;
+  onReviewRecipe: (recipeId: string) => void;
 }) {
   const recordFeedback = useMealsStore((state) => state.recordSuggestionFeedback);
   const recordDecision = useDecisionStore((state) => state.record);
@@ -428,17 +450,6 @@ function SmartSuggestion({
       : null,
     [target, today]);
   const currentWindowAlreadyLogged = meals.some((meal) => meal.mealType === currentMealType);
-  const plannedNow = user?.plans
-    .flatMap((plan) => plan.entries)
-    .find(
-      (entry) =>
-        entry.localDate === today &&
-        entry.mealType === currentMealType &&
-        !meals.some((meal) => meal.mealType === currentMealType),
-    );
-  const plannedRecipe = plannedNow?.recipeId
-    ? recipeCatalog.find((recipe) => recipe.id === plannedNow.recipeId)
-    : undefined;
   const recentRecipeIds = useMemo(
     () =>
       user?.plans
@@ -468,31 +479,6 @@ function SmartSuggestion({
     setDismissedIds([]);
   }, [candidateKey]);
   if (currentWindowAlreadyLogged) return null;
-  if (plannedNow && plannedRecipe) {
-    return (
-      <View style={styles.suggestionBlock}>
-        <View style={styles.suggestionLabel}>
-          <SectionLabel>From your plan</SectionLabel>
-        </View>
-        <DynamicMealCard
-          title={plannedNow.name}
-          recipeId={plannedRecipe.id}
-          imageUri={plannedNow.imageUri ?? recipeImageUri(plannedRecipe)}
-          nutrition={plannedNow.nutrition}
-          detail={`${plannedRecipe.prepMinutes + plannedRecipe.cookMinutes} min / ${plannedNow.mealType}`}
-          onPress={() => onReviewRecipe(plannedRecipe.id, plannedNow.id)}
-          actions={[
-            {
-              icon: 'plus',
-              label: `Review portion for ${plannedNow.name}`,
-              tone: 'primary',
-              onPress: () => onReviewRecipe(plannedRecipe.id, plannedNow.id),
-            },
-          ]}
-        />
-      </View>
-    );
-  }
   if (!recommendation?.primary) return null;
   const available = recommendation.candidates.filter((recipe) => !dismissedIds.includes(recipe.id));
   const primary = available.length ? available[suggestionCursor % available.length] : null;
@@ -809,11 +795,6 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surfaceContainer,
     borderRadius: radii.sm,
     padding: spacing.md,
-  },
-  suggestionLabel: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
   },
   suggestionBlock: { gap: spacing.sm },
   section: { gap: spacing.sm },

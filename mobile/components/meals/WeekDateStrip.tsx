@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { shiftDay, weekStart } from '@/lib/growth';
 import { localDateKey } from '@/lib/meals/dates';
@@ -10,7 +10,7 @@ export function WeekDateStrip({ date, onChange, activity }: {
 }) {
   const monday = weekStart(new Date(date + 'T12:00:00'));
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.days}>
+    <View style={styles.days}>
       {Array.from({ length: 7 }, (_, index) => {
         const day = shiftDay(monday, index);
         const key = localDateKey(day);
@@ -27,14 +27,14 @@ export function WeekDateStrip({ date, onChange, activity }: {
           </Pressable>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  days: { gap: spacing.xs },
-  day: { minWidth: 40, minHeight: 56, alignItems: 'center', justifyContent: 'center', padding: spacing.xs, borderRadius: radii.sm },
-  active: { backgroundColor: palette.surfaceContainer },
-  activeText: { color: palette.primary, fontWeight: '800' },
+  days: { flexDirection: 'row', gap: 2 },
+  day: { flex: 1, minWidth: 0, minHeight: 56, alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xs, borderRadius: radii.md },
+  active: { backgroundColor: palette.primary },
+  activeText: { color: palette.action, fontWeight: '800' },
   text: { color: palette.onSurface },
 });

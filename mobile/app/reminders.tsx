@@ -3,14 +3,15 @@ import { Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { GoalButton } from '@/components/growth/GoalButton';
-import { ChoiceRow, PreferenceField, PreferenceNote, PreferenceText, ToggleChoice } from '@/components/onboarding/TrackerEditors';
+import { ChoiceRow, PreferenceField, PreferenceNote, ToggleChoice } from '@/components/onboarding/TrackerEditors';
+import { ClockField } from '@/components/onboarding/TimeFields';
 import { clockFormat, type ReminderTracker } from '@/lib/trackerReminders';
 import { requestPermissions } from '@/lib/notifications';
 import { useProductionStore } from '@/stores/useProductionStore';
 
 const trackers: { key: ReminderTracker; label: string }[] = [
   { key: 'meals', label: 'Meals' }, { key: 'habits', label: 'Habits' }, { key: 'workouts', label: 'Workouts' },
-  { key: 'bills', label: 'Bills' }, { key: 'tasks', label: 'To-dos' },
+  { key: 'bills', label: 'Bills' }, { key: 'tasks', label: 'Tasks' },
 ];
 export default function RemindersScreen() {
   const router = useRouter();
@@ -39,8 +40,8 @@ export default function RemindersScreen() {
         onPress={() => setDraft({ ...draft, enabled: { ...draft.enabled, [key]: !draft.enabled[key] } })} />)}</ChoiceRow>
     </PreferenceField>
     <PreferenceField title="Quiet hours">
-      <PreferenceText label="Quiet hours start" value={draft.quietStart} onChange={(quietStart) => setDraft({ ...draft, quietStart })} />
-      <PreferenceText label="Quiet hours end" value={draft.quietEnd} onChange={(quietEnd) => setDraft({ ...draft, quietEnd })} />
+      <ClockField label="Quiet hours start" value={draft.quietStart} onChange={(quietStart) => setDraft({ ...draft, quietStart })} />
+      <ClockField label="Quiet hours end" value={draft.quietEnd} onChange={(quietEnd) => setDraft({ ...draft, quietEnd })} />
       <PreferenceNote>Use 24-hour times. Reminders due during this window wait until it ends.</PreferenceNote>
     </PreferenceField>
     {status ? <PreferenceNote>{status}</PreferenceNote> : null}

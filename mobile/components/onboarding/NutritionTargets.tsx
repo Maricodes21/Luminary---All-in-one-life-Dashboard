@@ -4,19 +4,20 @@ import { palette, radii, type } from '@luminary/design-system';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { ageOnDate } from '@/lib/meals/state';
 import { estimateDailyTargets } from '@/lib/targetEstimate';
-import type { BodyProfile } from '@/lib/nutrition';
+import type { BodyProfile, EstimateGoal } from '@/lib/nutrition';
 import type { FoodPreferences } from '@/lib/trackerPreferences';
 import { NumberField, Icon } from '@/components/ui';
 import { GoalButton } from '@/components/growth/GoalButton';
+import { BodyField, weightGoals as goals } from './BodyFields';
 import { SelectField } from './SelectField';
 
 const fields = [['calories', 'Energy (kcal)'], ['proteinG', 'Protein (g)'], ['carbsG', 'Carbohydrate (g)'], ['fatG', 'Fat (g)']] as const;
-const goals = [{ value: 'lose', label: 'Lose weight' }, { value: 'maintain', label: 'Maintain weight' }, { value: 'gain', label: 'Gain weight' }] as const;
 const activities = [{ value: 'low', label: 'Lightly active' }, { value: 'moderate', label: 'Moderately active' }, { value: 'high', label: 'Very active' }] as const;
 const sexes = [{ value: 'female', label: 'Female' }, { value: 'male', label: 'Male' }] as const;
 
-export function NutritionTargets({ targets, onChange }: {
-  targets: FoodPreferences['targets']; onChange: (targets: FoodPreferences['targets']) => void;
+export function NutritionTargets({ targets, targetGoal, onChange }: {
+  targetGoal?: EstimateGoal;
+  targets: FoodPreferences['targets']; onChange: (targets: FoodPreferences['targets'], goal?: EstimateGoal) => void;
 }) {
   const user = useMealsStore(activeMealsUser);
   const profile = user?.profile;
@@ -26,18 +27,18 @@ export function NutritionTargets({ targets, onChange }: {
   const [age, setAge] = useState(profile ? String(ageOnDate(profile.dateOfBirth, new Date())) : '');
   const [sex, setSex] = useState<BodyProfile['sex'] | undefined>(profile?.biologicalSex);
   const [activityLevel, setActivity] = useState<BodyProfile['activityLevel'] | undefined>(profile?.activityLevel);
-  const [goal, setGoal] = useState<BodyProfile['goal'] | undefined>(profile?.goal);
+  const [goal, setGoal] = useState<EstimateGoal | undefined>(targetGoal ?? profile?.goal);
   const heightCm = Number(height.replace(',', '.'));
   const weightKg = Number(weight.replace(',', '.'));
   const estimate = height && weight && age && sex && activityLevel && goal
     ? estimateDailyTargets({ heightCm, weightKg, age: Number(age), sex, activityLevel, goal }) : null;
   const changed = estimate?.targets && fields.some(([key]) => estimate.targets[key] !== targets?.[key]);
-  const chosen = targets ? 'Daily targets' : targets === undefined && profile ? 'Profile' : 'Totals only';
+  const chosen = targets ? 'Daily targets' + (targetGoal ? ' · ' + goals.find((item) => item.value === targetGoal)?.label : '') : targets === undefined && profile ? 'Profile' : 'Totals only';
   return <View style={styles.block}>
     <Pressable style={styles.row} accessibilityRole="button" accessibilityState={{ expanded: mode !== 'closed' }}
       onPress={() => setMode(mode === 'closed' ? 'estimate' : 'closed')}>
       <Text style={[type.titleLg, styles.label]}>Calorie & macro targets</Text>
-      <Text style={[type.titleMd, styles.ink]}>{chosen}</Text>
+      <Text style={[type.titleMd, styles.ink, { maxWidth: "50%" }]}>{chosen}</Text>
       <View style={{ transform: [{ rotate: mode === 'closed' ? '180deg' : '-90deg' }] }}><Icon name="back" size={16} /></View>
     </Pressable>
     <Text style={[type.bodySm, styles.note]}>{targets ? fields.map(([key], i) => targets[key] ? targets[key] + [' kcal', ' g protein', ' g carbs', ' g fat'][i] : '').filter(Boolean).join(' · ') + ' per day'
@@ -50,15 +51,20 @@ export function NutritionTargets({ targets, onChange }: {
         </Pressable>)}
       </View>
       {mode === 'estimate' ? <>
-        <Text style={[type.bodySm, styles.note]}>For adults 20+ outside pregnancy and breastfeeding. Tap Use these targets to apply an estimate. Only the daily totals are saved here.</Text>
+        <Text style={[type.bodySm, styles.note]}>For adults 20+ outside pregnancy and breastfeeding. Tap Use these targets to apply an estimate. Only the chosen goal and daily totals are saved here.</Text>
         <View style={styles.row}>
-          <View style={styles.flex}><NumberField label="Height (cm)" showStepper={false} value={height} onChangeText={setHeight} /></View>
-          <View style={styles.flex}><NumberField label="Weight (kg)" showStepper={false} value={weight} onChangeText={setWeight} /></View>
+          <View style={styles.flex}><BodyField field="height" value={height} onChange={setHeight} /></View>
+          <View style={styles.flex}><BodyField field="weight" value={weight} onChange={setWeight} /></View>
         </View>
-        <NumberField label="Age in years" showStepper={false} value={age} onChangeText={setAge} />
+        <BodyField field="age" value={age} onChange={setAge} />
         <SelectField label="Sex for calculation" options={sexes} value={sex} onChange={setSex} />
         <SelectField label="Activity" options={activities} value={activityLevel} onChange={setActivity} />
         <SelectField label="Weight goal" options={goals} value={goal} onChange={setGoal} />
+        <Text style={[type.bodySm, styles.note]}>{goal === 'lean' ? 'Lean bulk adds 5% to maintenance, up to 200 kcal a day. Pair it with strength training.'
+          : goal === 'gain' ? 'Bulk adds 300 kcal a day. A larger surplus can increase fat gain as well as muscle.'
+          : goal === 'maintain' ? 'Aim for your estimated daily energy use.'
+          : goal === 'lose' ? 'Aim for up to 350 kcal below maintenance each day.'
+          : 'Choose a goal to see your estimated deficit, maintenance or surplus.'}</Text>
         {estimate ? <View style={styles.result} accessibilityLiveRegion="polite">
           {estimate.bmi ? <Text style={[type.titleLg, styles.ink]}>BMI {estimate.bmi.toFixed(1)}</Text> : null}
           {estimate.targets ? <>
@@ -68,7 +74,7 @@ export function NutritionTargets({ targets, onChange }: {
             <Text style={[type.bodyMd, styles.ink]}>{estimate.targets.proteinG} g protein · {estimate.targets.carbsG} g carbs · {estimate.targets.fatG} g fat</Text>
             <Text style={[type.bodySm, styles.note]}>BMI is a screening measure. Your weight and height also inform your calorie estimate. We estimate energy with the Mifflin–St Jeor equation and your activity level, then adjust for your goal.</Text>
             {changed && targets ? <Text style={[type.bodySm, styles.note]}>Your saved targets stay active until you apply this estimate.</Text> : null}
-            <GoalButton label="Use these targets" primary onPress={() => { onChange(estimate.targets); setMode('closed'); }} />
+            <GoalButton label="Use these targets" primary onPress={() => { onChange(estimate.targets, goal); setMode('closed'); }} />
           </> : <Text accessibilityRole="alert" style={[type.bodyMd, styles.ink]}>{estimate.error}</Text>}
         </View> : <Text style={[type.bodySm, styles.note]}>Complete your stats and goal to preview your daily targets.</Text>}
       </> : fields.map(([key, label]) => <NumberField key={key} label={label} value={targets?.[key]?.toString() ?? ''}
@@ -78,7 +84,7 @@ export function NutritionTargets({ targets, onChange }: {
           if (Number.isFinite(numeric) && numeric > 0) next[key] = numeric; else delete next[key];
           onChange(Object.keys(next).length ? next : null);
         }} showStepper={false} />)}
-      {profile && targets !== undefined && <GoalButton label="Use saved profile" onPress={() => { onChange(undefined); setMode('closed'); }} />}
+      {profile && targets !== undefined && targetGoal !== 'lean' && <GoalButton label="Use saved profile" onPress={() => { onChange(undefined); setMode('closed'); }} />}
       <GoalButton label="Track totals only" onPress={() => { onChange(null); setMode('closed'); }} />
     </> : null}
   </View>;

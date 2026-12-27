@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, spacing, type } from '@luminary/design-system';
 import { useHealthMetrics } from '@/hooks/useHealthMetrics';
 import { useWallet } from '@/hooks/useWallet';
-import { ChoiceGroup } from '@/components/ui';
+import { Icon } from '@/components/ui';
+import { SelectField } from '@/components/onboarding/SelectField';
 import { formatRand } from '@/lib/groceryBudget';
 import { GoalButton } from '@/components/growth/GoalButton';
 import { MealScreen } from '@/components/meals/MealScreen';
@@ -19,7 +20,7 @@ import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
 const filters = [
   { value: 'all', label: 'All' }, { value: 'meals', label: 'Meals' }, { value: 'workouts', label: 'Workouts' },
-  { value: 'habits', label: 'Habits' }, { value: 'budget', label: 'Budget' }, { value: 'tasks', label: 'Tasks & notes' },
+  { value: 'habits', label: 'Habits' }, { value: 'budget', label: 'Budget' }, { value: 'tasks', label: 'Tasks and Nodes' },
   { value: 'mood', label: 'Mood' },
 ] as const;
 type Filter = typeof filters[number]['value'];
@@ -77,7 +78,7 @@ export default function HistoryScreen() {
       open: () => router.push({ pathname: '/tasks-notes', params: { taskId: task.id } }),
     }] : []),
     ...notes.map((note): Activity => ({
-      id: 'note:' + note.id, day: note.createdOn, title: note.title || 'Quick note', type: 'tasks', detail: 'Note', at: note.updatedAt,
+      id: 'note:' + note.id, day: note.createdOn, title: note.title || 'Quick node', type: 'tasks', detail: 'Node', at: note.updatedAt,
       open: () => router.push({ pathname: '/tasks-notes', params: { noteId: note.id } }),
     })),
     ...mood.map((item): Activity => ({
@@ -99,16 +100,25 @@ export default function HistoryScreen() {
 
   return (
     <MealScreen title="History" subtitle="Activity">
-      <ChoiceGroup label="Activity filter" value={filter} options={filters} onChange={setFilter} />
+      <View style={styles.actions}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Previous week" style={styles.weekButton}
+          onPress={() => { setPeriodView(false); setSearch(''); setDate(localDateKey(shiftDay(parsedDate, -7))); }}>
+          <Icon name="chevron" size={18} />
+        </Pressable>
+        <Pressable accessibilityRole="button" style={[styles.weekButton, { flex: 1 }]}
+          onPress={() => { setPeriodView(false); setSearch(''); setDate(today); }}>
+          <Text style={[type.titleMd, styles.title]}>Today</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Next week" style={[styles.weekButton, { transform: [{ rotate: '180deg' }] }]}
+          onPress={() => { setPeriodView(false); setSearch(''); setDate(localDateKey(shiftDay(parsedDate, 7))); }}>
+          <Icon name="chevron" size={18} />
+        </Pressable>
+      </View>
+      <WeekDateStrip date={date} onChange={(day) => { setDate(day); setPeriodView(false); setSearch(''); }} activity={activity} />
+      <SelectField label="Activity filter" value={filter} options={filters} onChange={setFilter} />
       <TextInput accessibilityLabel="Search activity" value={search} onChangeText={setSearch}
         placeholder="Search activity" placeholderTextColor={palette.onSurfaceVariant} style={[type.bodyMd, styles.search]} />
       {periodView ? <GoalButton label="Show selected day" onPress={() => setPeriodView(false)} /> : null}
-      <View style={styles.actions}>
-        <GoalButton label="Previous week" onPress={() => setDate(localDateKey(shiftDay(parsedDate, -7)))} />
-        <GoalButton label="Today" onPress={() => setDate(today)} />
-        <GoalButton label="Next week" onPress={() => setDate(localDateKey(shiftDay(parsedDate, 7)))} />
-      </View>
-      <WeekDateStrip date={date} onChange={(day) => { setDate(day); setPeriodView(false); setSearch(''); }} activity={activity} />
       <Text accessibilityRole="header" style={[type.titleLg, styles.title]}>{searchTerm ? 'Search results' : periodView ? 'Period records' : parsedDate.toLocaleDateString(undefined, { dateStyle: 'full' })}</Text>
       {!records.length && !visible.length ? <Text style={[type.bodyMd, styles.muted]}>No records found.</Text> : null}
       {records.map((record) => (
@@ -133,7 +143,8 @@ export default function HistoryScreen() {
 
 const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  search: { minHeight: 48, backgroundColor: palette.surfaceContainerLow, color: palette.onSurface, paddingHorizontal: spacing.md },
+  weekButton: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 14, backgroundColor: palette.surfaceContainer },
+  search: { minHeight: 48, borderRadius: 14, backgroundColor: palette.surfaceContainerLow, color: palette.onSurface, paddingHorizontal: spacing.md },
   stack: { gap: 10 },
   title: { color: palette.onSurface },
   muted: { color: palette.onSurfaceVariant },

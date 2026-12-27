@@ -26,7 +26,7 @@ test('Today leads with its clock and quick actions and links Habits between Meal
   const source = fs.readFileSync(path.join(mobileRoot, 'app/(tabs)/index.tsx'), 'utf8');
   assert.match(source, /isRitualCompletedForDate\(ritualSession, today\)/);
   assert.match(source, /<WorkspaceScreen title={greeting/);
-  const sections = ['<DayArc', '>Quick log<', '>My trackers<', 'label="Meals"', 'label="Habits"', 'label="Workouts"', 'label="Budget"', 'label="Journal"', 'label="Listening today"', '>Evening check-in<'];
+  const sections = ['<DayArc', '>Quick log<', '>My trackers<', 'label="Meals"', 'label="Habits"', 'label="Workouts"', 'label="Budget"', 'label="Tasks and Nodes"', 'label="Mood & music"', '>Listening today<', '>Evening check-in<'];
   let previous = -1;
   for (const section of sections) {
     const position = source.indexOf(section);
@@ -40,19 +40,21 @@ test('Today leads with its clock and quick actions and links Habits between Meal
   assert.doesNotMatch(source, /Choose an action|scheduled\.slice/);
   assert.match(source, /Evening check-in/);
   assert.match(source, /isSpotifyRecapEligible\(recap\.data\)/);
-  assert.match(source, /correctedListeningTag=\{listeningTag\}/);
+  assert.match(source, /moodLabel=\{moodLabel\} onEditMood=\{editMood\}/);
+  assert.doesNotMatch(source, /label="Journal"/);
+  assert.match(source, /moodCheckins\.find/);
   assert.doesNotMatch(source, /confirmedMood=|moodSkipped=/);
   assert.match(source, /onOpenSummary=\{\(\) => router\.push\('\/music'\)\}/);
   assert.doesNotMatch(source, /ritualDoneToday = habits/);
 });
 
-test('both Today recap states open listening details with access to Spotify settings and retry', () => {
+test('Today opens listening details with a direct Spotify connection, settings and retry', () => {
   const source = fs.readFileSync(path.join(mobileRoot, 'app/(tabs)/index.tsx'), 'utf8');
   const music = fs.readFileSync(path.join(mobileRoot, 'app/music.tsx'), 'utf8');
   const profile = fs.readFileSync(path.join(mobileRoot, 'app/settings.tsx'), 'utf8');
-  assert.match(source, /label="Listening today" onPress=\{\(\) => router\.push\('\/music'\)\}/);
+  assert.match(source, /label="Mood & music" onPress=\{\(\) => router\.push\('\/music'\)\}/);
   assert.match(source, /No plays recorded today/);
-  assert.match(music, /Open Spotify settings/);
+  assert.match(music, /Connect Spotify/);
   assert.match(music, /onPress=\{\(\) => refetch\(\)\}/);
   assert.match(profile, /label="Spotify"/);
 });
@@ -69,7 +71,7 @@ test('nightly ritual asks mood first, offers Journal, and keeps music as separat
   assert.match(source, /completeSession\(summary\(\)\)/);
   assert.match(source, /Spotify recap/);
   assert.match(source, /isSpotifyRecapEligible/);
-  assert.match(music, /Not quite right\./);
+  assert.match(music, /Edit listening tag/);
   assert.doesNotMatch(source, /<RecapCard/);
   assert.match(source, /writeDailyRitualSession/);
   assert.doesNotMatch(summary, /reset\(\)/);

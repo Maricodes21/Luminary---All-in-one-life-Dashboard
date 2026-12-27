@@ -15,7 +15,8 @@ const logs = new Map();
 const confirmations = new Set();
 const session = () => ({
   access_token: 'synthetic.testing.token', refresh_token: 'synthetic-testing',
-  expires_at: Math.floor(Date.now() / 1000) + 7200,
+  // Browser time is fixed at local lunchtime and advanced for Spotify refresh tests.
+  expires_at: Math.floor(Date.now() / 1000) + 2 * 86400,
   user: { id: owner, email: 'local-test@example.invalid', app_metadata: {}, user_metadata: {} },
 });
 const contentTypes = {
@@ -127,6 +128,48 @@ async function waitUntil(condition, label) {
   throw Error(label);
 }
 
+async function checkLayouts(page) {
+  const routes = [
+    '/', '/plan', '/log', '/growth', '/meals', '/meals/profile', '/meals/plan-builder',
+    '/health', '/habits', '/habits/new', '/money', '/grocery-budget', '/savings',
+    '/tasks-notes', '/history', '/music', '/mood', '/settings', '/tracker-preferences',
+    '/tracker-preferences?section=work&windows=1', '/reminders',
+  ];
+  const issues = [];
+  for (const route of routes) {
+    await page.goto(origin + route);
+    await page.locator('[role=heading],button,[role=button]').first().waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(280);
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: width === 320 ? 690 : 844 });
+      await page.waitForTimeout(130);
+      const problems = await page.evaluate(() => {
+        const problems = [];
+        const viewport = document.documentElement.clientWidth;
+        const selectors = '[role=button], [role=checkbox], [role=switch], [role=tab], input, [role=heading]';
+        for (const element of document.querySelectorAll(selectors)) {
+          const rect = element.getBoundingClientRect();
+          if (!rect.height || rect.y < 0 || element.closest('[aria-hidden=true]')) continue;
+          const label = (element.getAttribute('aria-label') || element.innerText || element.title || '').trim().replace(/\s+/g, ' ').slice(0, 42);
+          const role = element.getAttribute('role');
+          if (rect.left < -2 || rect.right > viewport + 2) problems.push('outside viewport ' + label);
+          if (!label && role === 'button') problems.push('unlabelled ' + element.outerHTML.slice(0, 90));
+          if ((rect.width < 24 || rect.height < 24) && role !== 'heading') problems.push('small ' + label);
+        }
+        return [...new Set(problems)];
+      });
+      for (const problem of problems) issues.push(route + ' at ' + width + 'px, ' + problem);
+      if (width === 320 && process.env.LUMINARY_QA_PHOTOS) {
+        const name = route.replace(/[^a-z0-9]/gi, '') || 'today';
+        await page.screenshot({ path: path.join(process.env.LUMINARY_QA_PHOTOS, 'screens-' + name + '.png') });
+      }
+    }
+  }
+  assert.deepEqual(issues, []);
+  console.log(routes.length * 2, 'layout checks passed');
+}
+
 async function run() {
   await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
   if (process.argv.includes('--serve')) {
@@ -151,6 +194,12 @@ async function run() {
     await page.clock.setFixedTime(new Date(today + 'T12:30:00+02:00'));
     await page.goto(origin + '/demo');
     await page.getByRole('heading', { name: 'Plan', exact: true }).waitFor();
+    if (process.argv.includes('--layout')) {
+      await checkLayouts(page);
+      assert.deepEqual(errors, []);
+      return;
+    }
+    await page.getByRole('button', { name: 'Add to plan' }).click();
     await page.getByRole('button', { name: /Meal plan/ }).click();
     await page.getByRole('button', { name: 'Create my week' }).click();
     await page.getByRole('checkbox', { name: 'breakfast' }).click();
@@ -168,6 +217,9 @@ async function run() {
     };
     // Backfill a snack from another device, then read it through the normal app bootstrap.
     logs.set(unrelatedSnack.id, unrelatedSnack);
+    await page.goto(origin + '/meals');
+    await page.getByRole('button', { name: 'Review portion for ' + lunch, exact: true }).waitFor();
+    assert.equal(await page.getByText(lunch, { exact: true }).filter({ visible: true }).count(), 1);
     await page.goto(origin + '/');
     await page.getByRole('button', { name: 'Log planned meal' }).click();
     await page.getByRole('heading', { name: lunch, exact: true }).waitFor();
@@ -180,7 +232,8 @@ async function run() {
     await page.reload();
     await page.getByText(lunch, { exact: true }).filter({ visible: true }).first().waitFor();
     await page.locator('a[role=tab][href="/plan"]').click();
-    await page.getByText(/Logged · \d+ kcal/).waitFor();
+    await page.getByRole('button', { name: /Afternoon.*done/ }).click();
+    await page.getByText(lunch, { exact: true }).filter({ visible: true }).first().waitFor();
     await page.locator('a[role=tab][href="/"]').click();
     await page.getByText('kcal logged', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Log planned meal' }).count(), 0);
@@ -207,7 +260,8 @@ async function run() {
     const secondPage = await second.newPage();
     await secondPage.clock.setFixedTime(new Date(today + 'T12:30:00+02:00'));
     await secondPage.goto(origin + '/demo');
-    await secondPage.getByText(/Logged · \d+ kcal/).waitFor();
+    await secondPage.getByRole('button', { name: /Afternoon.*done/ }).click();
+    await secondPage.getByText(lunch, { exact: true }).first().waitFor();
     await second.close();
 
     disconnected = true;
@@ -223,7 +277,7 @@ async function run() {
     assert.ok(logs.has(unrelatedSnack.id));
     await page.goto(origin + '/plan');
     await page.getByText(lunch, { exact: true }).filter({ visible: true }).waitFor();
-    await page.getByText('lunch · Review portion', { exact: true }).waitFor();
+    await page.getByText('12:30 · Lunch', { exact: true }).waitFor();
     if (process.argv.includes('--pilot')) {
       await page.goto(origin + '/meals/plan-builder');
       await page.getByRole('checkbox', { name: 'Month', exact: true }).click();
@@ -259,16 +313,16 @@ async function run() {
       await page.locator('input[type=date]').fill(today);
       await page.getByRole('button', { name: 'Save task' }).click();
       await page.goto(origin + '/plan');
-      await page.getByRole('button', { name: 'Collect parcel Mark done' }).click();
+      await page.getByRole('checkbox', { name: 'Mark Collect parcel done' }).click();
       await page.goto(origin + '/history');
       await page.getByRole('button', { name: 'Collect parcel Task completed' }).waitFor();
 
       await page.goto(origin + '/tasks-notes?capture=note');
       await page.getByRole('textbox', { name: 'Title' }).fill('Book idea');
-      await page.getByRole('textbox', { name: 'Note body' }).fill('Private test note content');
-      await page.getByRole('button', { name: 'Save note' }).click();
+      await page.getByRole('textbox', { name: 'Node body' }).fill('Private test note content');
+      await page.getByRole('button', { name: 'Save node' }).click();
       await page.goto(origin + '/history');
-      await page.getByRole('button', { name: 'Book idea Note' }).waitFor();
+      await page.getByRole('button', { name: 'Book idea Node' }).waitFor();
       assert.equal(await page.getByText('Private test note content', { exact: true }).count(), 0);
       console.log('Passed pilot UI: monthly meal preview, mixed workout save, shared grocery spending, dated task and private note.');
     }
@@ -279,7 +333,17 @@ async function run() {
       setupPage.setDefaultTimeout(14000);
       await setupPage.clock.setFixedTime(new Date(today + 'T12:30:00+02:00'));
       await setupPage.goto(origin + '/demo');
+      const photo = async (name) => {
+        if (!process.env.LUMINARY_QA_PHOTOS) return;
+        await setupPage.waitForTimeout(350);
+        await setupPage.screenshot({path: path.join(process.env.LUMINARY_QA_PHOTOS, name + '.png')});
+      };
+      setupPage.on('pageerror', (error) => errors.push(error.message));
       await setupPage.getByRole('heading', { name: 'Your usual week', exact: true }).waitFor();
+      await photo('setupwork');
+      await setupPage.getByRole('button', { name: /End time,/ }).click();
+      await setupPage.getByLabel('Find End time').fill('16:45');
+      await setupPage.getByRole('radio', { name: '16:45' }).click();
       await setupPage.getByRole('checkbox', { name: new Date(today + 'T12:30:00+02:00').toLocaleDateString('en-ZA', { weekday: 'short', timeZone: 'Africa/Johannesburg' }), exact: true }).click();
       await setupPage.getByRole('button', { name: /^Next:/ }).click();
       await setupPage.getByRole('button', { name: 'Increase servings' }).click();
@@ -288,7 +352,9 @@ async function run() {
       await setupPage.getByText('Up to 20 min', { exact: true }).click();
       await setupPage.getByRole('button', { name: /Calorie & macro targets/ }).click();
       for (const [label, value] of [['Height (cm)', '170'], ['Weight (kg)', '70'], ['Age in years', '30']]) {
-        await setupPage.getByLabel(label, { exact: true }).fill(value);
+        await setupPage.getByRole('button', { name: label + ', Choose' }).click();
+        await setupPage.getByLabel('Find ' + label, { exact: true }).fill(value);
+        await setupPage.getByRole('radio', { name: new RegExp('^' + value + ' ') }).click();
       }
       for (const [label, option] of [['Sex for calculation', 'Female'], ['Activity', 'Moderately active'], ['Weight goal', 'Lose weight']]) {
         await setupPage.getByRole('button', { name: new RegExp(label) }).click();
@@ -296,6 +362,15 @@ async function run() {
       }
       await setupPage.getByText('BMI 24.2', { exact: true }).waitFor();
       await setupPage.getByText('350 kcal daily deficit', { exact: true }).waitFor();
+      for (const [goal, outcome] of [['Maintain weight', '2250 kcal/day'], ['Gain muscle · lean bulk', '113 kcal daily surplus'], ['Gain weight · bulk', '300 kcal daily surplus'], ['Lose weight', '350 kcal daily deficit']]) {
+        await setupPage.getByRole('button', { name: /Weight goal,/ }).click();
+        await setupPage.getByRole('radio', { name: goal, exact: true }).click();
+        await setupPage.getByText(outcome, { exact: true }).waitFor();
+        if (goal.startsWith('Gain muscle')) {
+          await setupPage.getByRole('button', { name: 'Use these targets' }).scrollIntoViewIfNeeded();
+          await photo('goals');
+        }
+      }
       await setupPage.getByRole('button', { name: 'Use these targets' }).click();
       await setupPage.getByRole('checkbox', { name: /vegetarian/i }).click();
       await setupPage.getByRole('checkbox', { name: 'None', exact: true }).click();
@@ -307,16 +382,33 @@ async function run() {
       await setupPage.getByRole('button', { name: /Main goal/ }).click();
       await setupPage.getByText('Improve endurance', { exact: true }).click();
       await setupPage.getByRole('button', { name: /^Next:/ }).click();
+      await photo('setuphabits');
+      await setupPage.getByRole('button', { name: 'Edit windows' }).click();
+      await setupPage.getByRole('button', { name: 'Add window', exact: true }).click();
+      await setupPage.getByLabel('Window name', { exact: true }).fill('Commute');
+      await setupPage.getByRole('button', { name: 'Apply window' }).click();
+      await setupPage.getByRole('button', { name: 'Done editing windows' }).click();
       await setupPage.getByRole('button', { name: 'Pick habits' }).click();
+      await setupPage.getByRole('button', { name: /Time window,/ }).click();
+      await setupPage.getByRole('radio', { name: 'Commute' }).click();
       await setupPage.getByRole('button', { name: 'Read', exact: true }).click();
       await setupPage.getByRole('button', { name: /^Next:/ }).click();
       await setupPage.getByRole('textbox', { name: 'Monthly income' }).fill('6000');
+      await setupPage.getByRole('button', { name: 'Add bill', exact: true }).click();
+      await setupPage.getByRole('button', { name: /Bill type,/ }).click();
+      await setupPage.getByRole('radio', { name: 'Phone & internet' }).click();
       await setupPage.getByRole('textbox', { name: 'Bill name' }).fill('Internet');
       await setupPage.getByRole('textbox', { name: 'Bill amount' }).fill('650');
+      await setupPage.getByRole('button', { name: 'Add another bill' }).click();
+      await setupPage.getByRole('textbox', { name: 'Bill name' }).last().fill('Bus pass');
+      await setupPage.getByRole('textbox', { name: 'Bill amount' }).last().fill('250');
+      await setupPage.getByRole('button', { name: /Bill type,/ }).last().click();
+      await setupPage.getByRole('radio', { name: 'Transport' }).click();
       await setupPage.getByRole('textbox', { name: 'Goal name' }).fill('Emergency fund');
       await setupPage.getByRole('textbox', { name: 'Target amount' }).fill('3000');
       await setupPage.getByRole('button', { name: 'Review setup', exact: true }).click();
       await setupPage.getByRole('heading', { name: 'Review your setup' }).waitFor();
+      await photo('reviewfinal');
       await setupPage.getByRole('button', { name: 'Open Today', exact: true }).click();
       await setupPage.getByRole('heading', { name: /Good afternoon/ }).waitFor();
       await setupPage.getByRole('button', { name: /^Habits/ }).first().click();
@@ -335,23 +427,111 @@ async function run() {
       await setupPage.getByText(/1900 kcal.*126 g protein/).first().waitFor();
       await setupPage.goto(origin + '/plan');
       await setupPage.getByRole('button', { name: /Work hours.*09:00/ }).waitFor();
+      await photo('planfirst');
+      await setupPage.getByRole('button', { name: 'Week view' }).click();
+      await setupPage.getByRole('button', { name: 'Day view' }).waitFor();
+      await photo('planweek');
+      await setupPage.getByRole('button', { name: 'Day view' }).click();
+      await setupPage.getByRole('button', { name: /Commute.*done/ }).click();
+      await setupPage.getByRole('checkbox', { name: 'Mark Read incomplete' }).click();
+      await setupPage.getByRole('checkbox', { name: 'Mark Read done' }).waitFor();
+      await setupPage.getByRole('button', { name: 'Add to plan' }).click();
+      await setupPage.getByRole('button', { name: /^Add task/ }).click();
+      assert.equal(await setupPage.locator('input[type=date]').inputValue(), today);
+      await setupPage.getByRole('textbox', { name: 'Title' }).fill('Collect parcel');
+      await setupPage.getByRole('button', { name: /Reminder time/ }).click();
+      await setupPage.getByLabel('Find Reminder time (optional)').fill('15:00');
+      await setupPage.getByRole('radio', { name: '15:00' }).click();
+      await setupPage.getByRole('button', { name: 'Save task' }).click();
+      await setupPage.getByRole('button', { name: 'Tasks and Nodes', exact: true }).click();
+      await setupPage.getByRole('button', { name: 'New node' }).click();
+      await setupPage.getByRole('textbox', { name: 'Title' }).fill('Garden ideas');
+      await setupPage.getByRole('textbox', { name: 'Node body' }).fill('Plant jasmine');
+      await setupPage.getByRole('button', { name: 'Save node' }).click();
+      await setupPage.getByRole('button', { name: 'Tasks and Nodes', exact: true }).click();
+      await setupPage.getByText('Garden ideas', { exact: true }).first().waitFor();
+      await setupPage.getByText('Collect parcel', { exact: true }).filter({ visible: true }).first().waitFor();
+      await setupPage.setViewportSize({ width: 320, height: 680 });
+      await photo('taskmini');
+      await setupPage.setViewportSize({ width: 390, height: 844 });
+      await setupPage.goto(origin + '/plan');
+      await setupPage.getByRole('checkbox', { name: 'Mark Collect parcel done' }).waitFor();
+      await photo('planmixed');
+      await setupPage.goto(origin + '/');
+      await setupPage.getByRole('button', { name: 'Check in with your mood' }).click();
+      await setupPage.getByRole('checkbox', { name: 'Joyful' }).click();
+      await setupPage.getByRole('button', { name: 'Save mood' }).click();
+      await setupPage.getByRole('button', { name: 'Edit mood · Joyful' }).click();
+      await setupPage.getByRole('checkbox', { name: 'Focused' }).click();
+      await setupPage.getByRole('button', { name: 'Save mood' }).click();
+      await setupPage.getByRole('button', { name: 'Edit mood · Focused' }).scrollIntoViewIfNeeded();
+      await photo('listening');
       await setupPage.goto(origin + '/money');
+      await setupPage.getByRole('button', { name: /Bus pass.*Transport.*Unpaid/ }).waitFor();
       await setupPage.getByRole('button', { name: /Internet.*Unpaid/ }).waitFor();
       await setupPage.getByText('Record income', { exact: true }).click();
       await setupPage.getByRole('textbox', { name: 'Name' }).fill('Salary');
       await setupPage.getByRole('textbox', { name: 'Amount' }).fill('6000');
       await setupPage.getByRole('button', { name: 'Save income' }).click();
-      await setupPage.getByText(/5.?350.00 after upcoming bills/).waitFor();
+      await setupPage.getByText(/5.?100.00 after upcoming bills/).waitFor();
       await setupPage.getByRole('button', { name: /Internet.*Unpaid/ }).click();
       await setupPage.getByRole('button', { name: 'Record payment' }).click();
       await setupPage.getByRole('button', { name: /Internet.*Paid/ }).waitFor();
-      await setupPage.getByText(/5.?350.00 after upcoming bills/).waitFor();
+      await setupPage.getByText(/5.?100.00 after upcoming bills/).waitFor();
       await setupPage.goto(origin + '/savings');
       await setupPage.getByRole('button', { name: /Emergency fund/ }).click();
       await setupPage.getByRole('button', { name: 'Log savings' }).click();
       await setupPage.getByRole('textbox', { name: 'Contribution', exact: true }).fill('200');
       await setupPage.getByRole('button', { name: 'Save contribution' }).click();
       await setupPage.getByText(/R.?200.00/, { exact: false }).filter({ visible: true }).first().waitFor();
+      if (process.argv.includes('--spotify')) {
+        let exchanges = 0, refreshes = 0, recaps = 0;
+        await setup.route('https://accounts.spotify.com/authorize**', async (route) => {
+          const query = new URL(route.request().url()).searchParams;
+          const callback = new URL(query.get('redirect_uri'));
+          assert.equal(callback.origin, origin);
+          callback.searchParams.set('state', query.get('state'));
+          callback.searchParams.set('code', 'fixture-code');
+          await route.fulfill({status: 302, headers:{ location: callback.href }});
+        });
+        await setup.route('https://accounts.spotify.com/api/token', async (route) => {
+          const form = new URLSearchParams(route.request().postData());
+          const response = (json, status = 200) => route.fulfill({status, json, headers:{ 'access-control-allow-origin': '*' }});
+          if (form.get('grant_type') === 'authorization_code') {
+            exchanges++;
+            return response({ access_token: 'initial', refresh_token: 'refresh-only-for-fixture', expires_in: 3600 });
+          }
+          refreshes++;
+          assert.equal(form.get('refresh_token'), 'refresh-only-for-fixture');
+          if (refreshes === 2) return response({ error: 'invalid_grant' }, 400);
+          return response({ access_token: 'renewed', expires_in: 3600 });
+        });
+        await setup.route('https://api.spotify.com/v1/**', async (route) => {
+          recaps++;
+          return route.fulfill({json:{ items:[], cursors:{} }, headers:{ 'access-control-allow-origin': '*' }});
+        });
+        await setupPage.goto(origin + '/music');
+        await setupPage.getByRole('button', { name: 'Connect Spotify', exact: true }).click();
+        await setupPage.getByText('No plays recorded today', { exact: true }).waitFor();
+        await waitUntil(() => recaps === 1, 'Missing initial Spotify recap');
+        await setupPage.close();
+        for (const n of [1,2]) {
+          const reopened = await setup.newPage();
+          reopened.setDefaultTimeout(12000);
+          await reopened.clock.setFixedTime(new Date(today + 'T' + (12 + n) + ':45:00+02:00'));
+          await reopened.goto(origin + '/music');
+          if (n === 1) await reopened.getByText('No plays recorded today', { exact: true }).waitFor();
+          else {
+            await waitUntil(() => refreshes === 2, 'Expired refresh token not checked on reopen');
+            await reopened.getByRole('button', { name: 'Connect Spotify', exact: true }).waitFor();
+          }
+          await reopened.close();
+        }
+        assert.equal(exchanges, 1);
+        assert.equal(refreshes, 2);
+        assert.equal(recaps, 2);
+        console.log('Passed simulated Spotify authorization, cold reopen, silent refresh, token retention and revocation.');
+      }
       await setup.close();
       console.log('Passed setup UI: confirmation, work hours, meal and workout preferences, habit, optional budget and savings transfer.');
     }

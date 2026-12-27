@@ -1,8 +1,14 @@
-export type MonthlyBill = { id: string; name: string; amountCents: number; dueDay: number };
+export const billTypes = ['Housing', 'Utilities', 'Phone & internet', 'Transport', 'Insurance', 'Subscriptions', 'Debt', 'Education', 'Other'] as const;
+export type BillType = typeof billTypes[number];
+export type MonthlyBill = { category?: BillType; id: string; name: string; amountCents: number; dueDay: number };
 export type IncomeReceipt = { id: string; name: string; amountCents: number; date: string };
 export type BillPayment = { key: string; expenseId: string; linkedExisting: boolean };
-export type BudgetSetup = { incomeCents?: number; bill?: MonthlyBill; goal?: { id: string; name: string; targetCents: number; monthlyCents?: number } };
-export type StarterHabit = { id: string; name: string; days: number[]; window: 'morning' | 'afternoon' | 'evening' };
+export type BudgetSetup = { incomeCents?: number; bill?: MonthlyBill; bills?: MonthlyBill[]; goal?: { id: string; name: string; targetCents: number; monthlyCents?: number } };
+export type StarterHabit = { id: string; name: string; days: number[]; window: string };
+
+export function setupBills(budget?: BudgetSetup) {
+  return budget?.bills ?? (budget?.bill ? [budget.bill] : []);
+}
 
 export function billKey(billId: string, month: string) { return billId + ':' + month; }
 

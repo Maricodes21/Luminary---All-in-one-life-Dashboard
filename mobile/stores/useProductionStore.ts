@@ -5,7 +5,7 @@ import type { BodyProfile } from '@/lib/nutrition';
 import { parseExpenseNotification } from '@/lib/expenseNotifications';
 import { buildMealPlanWeek } from '@/lib/planning';
 import { defaultReminders, type ReminderSettings } from '@/lib/trackerReminders';
-import { billKey, type BillPayment, type BudgetSetup, type IncomeReceipt, type MonthlyBill, type StarterHabit } from '@/lib/budgetLedger';
+import { billKey, setupBills, type BillPayment, type BudgetSetup, type IncomeReceipt, type MonthlyBill, type StarterHabit } from '@/lib/budgetLedger';
 import type { GroceryAllowance, GroceryPrice } from '@/lib/groceryBudget';
 import { buildMixedWorkoutPlan, type WorkoutFocus, type WorkoutSession } from '@/lib/workoutPlanning';
 import { moveWorkoutToWeekday, replaceWorkoutSession } from '@/lib/workoutPlanEditing';
@@ -51,7 +51,7 @@ export type Habit = {
 
 export type HabitSchedule = {
   days: number[];
-  timeWindow: 'morning' | 'day' | 'evening' | 'anytime';
+  timeWindow: string;
   weeklyTarget: number;
 };
 
@@ -316,7 +316,7 @@ export const useProductionStore = create<ProductionState>()(
   persist(
     (set, get) => ({
       profileSettings: {
-        displayName: 'Mari',
+        displayName: '',
         toneProfile: 'gentle',
         reminderHour: 21,
         reminderMinute: 0,
@@ -335,11 +335,7 @@ export const useProductionStore = create<ProductionState>()(
         activityLevel: 'moderate',
         goal: 'maintain',
       },
-      habits: [
-        { id: 'habit_water', name: 'Water before bed', position: 0, completedOn: [], category: 'Sleep', schedule: { days: [0, 1, 2, 3, 4, 5, 6], timeWindow: 'evening', weeklyTarget: 7 }, pausedOn: [] },
-        { id: 'habit_read', name: 'Read ten pages', position: 1, completedOn: [], category: 'Mind', schedule: { days: [0, 1, 2, 3, 4, 5, 6], timeWindow: 'evening', weeklyTarget: 5 }, pausedOn: [] },
-        { id: 'habit_reset', name: 'Reset the room', position: 2, completedOn: [], category: 'Home', schedule: { days: [0, 1, 2, 3, 4, 5, 6], timeWindow: 'evening', weeklyTarget: 5 }, pausedOn: [] },
-      ],
+      habits: [],
       journalEntries: [],
       journalDraft: emptyJournalDraft,
       meals: [],
@@ -732,8 +728,7 @@ export const useProductionStore = create<ProductionState>()(
             activeFrom: today(), pausedOn: [], schedule: { days: habit.days, timeWindow: habit.window === 'afternoon' ? 'day' : habit.window, weeklyTarget: habit.days.length },
           }))],
         monthlyIncome: budget?.incomeCents == null ? state.monthlyIncome : budget.incomeCents / 100,
-        monthlyBills: budget?.bill && !state.monthlyBills.some((bill) => bill.id === budget.bill?.id)
-          ? [...state.monthlyBills, budget.bill] : state.monthlyBills,
+        monthlyBills: [...state.monthlyBills, ...setupBills(budget).filter((item) => !state.monthlyBills.some((bill) => bill.id === item.id))],
         savingGoals: budget?.goal && !state.savingGoals.some((goal) => goal.id === budget.goal?.id)
           ? [...state.savingGoals, { id: budget.goal.id, name: budget.goal.name, currentAmount: 0,
             targetAmount: budget.goal.targetCents / 100, monthlyAmount: (budget.goal.monthlyCents ?? 0) / 100 }]

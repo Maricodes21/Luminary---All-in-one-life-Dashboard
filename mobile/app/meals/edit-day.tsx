@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { confirmDestructiveAction } from '@/lib/forms/confirmDestructiveAction';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
+import { dailyGoalsFor, mealSettingsFor, unresolvedFoodExclusion } from '@/lib/trackerPreferences';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 
@@ -23,17 +26,20 @@ export default function EditPlanDayScreen() {
   const [mealType, setMealType] = useState<MealType>('breakfast');
   const plan = user?.plans.find((item) => item.id === planId);
   const entries = useMemo(() => plan?.entries.filter((entry) => entry.localDate === localDate) ?? [], [localDate, plan?.entries]);
-  const target = user?.targets[localDate] ?? Object.values(user?.targets ?? {}).at(-1);
+  const food = useTrackerPreferences((s) => s.values.meals);
+  const target = plan?.targets === undefined ? dailyGoalsFor(food, user?.targets[localDate] ?? null) : plan.targets;
+  const blocked = unresolvedFoodExclusion(food);
   const usedCalories = entries.reduce((sum, entry) => sum + (entry.nutrition?.calories ?? 0), 0);
   const candidates = useMemo(() => {
-    if (!user?.profile) return [];
+    if (blocked) return [];
+    const profile = mealSettingsFor(food, user?.profile);
     return recipeCatalog
       .filter((recipe) => recipe.mealType === mealType)
-      .filter((recipe) => isRecipeAllowed(recipe, user.profile!))
+      .filter((recipe) => isRecipeAllowed(recipe, profile))
       .filter((recipe) => !entries.some((entry) => entry.recipeId === recipe.id))
-      .filter((recipe) => !target || usedCalories + recipe.nutrition.calories <= target.calories)
+      .filter((recipe) => !target?.calories || usedCalories + recipe.nutrition.calories <= target.calories)
       .slice(0, 6);
-  }, [entries, mealType, target, usedCalories, user?.profile]);
+  }, [entries, mealType, target, usedCalories, user?.profile, food, blocked]);
 
   if (!plan || !localDate) {
     return <MealScreen title="Day unavailable" subtitle="Your plan was not changed"><View style={styles.empty}><Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>Return to the planner and choose another day.</Text><Pressable onPress={() => router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan' } })} style={styles.primary}><Text style={[type.labelMd, { color: palette.onPrimary }]}>Back to plan</Text></Pressable></View></MealScreen>;
@@ -48,10 +54,9 @@ export default function EditPlanDayScreen() {
     });
   };
 
-  const removeEntry = (entryId: string, name: string) => Alert.alert('Remove planned meal?', `${name} will be removed from this day only.`, [
-    { text: 'Keep', style: 'cancel' },
-    { text: 'Remove', style: 'destructive', onPress: () => deletePlanEntry(plan.id, entryId) },
-  ]);
+  const removeEntry = (entryId: string, name: string) => confirmDestructiveAction(
+    'Remove planned meal?', name + ' will be removed from this day only.', 'Remove', () => deletePlanEntry(plan.id, entryId),
+  );
 
   return (
     <MealScreen title={`Edit ${formatDay(localDate)}`} subtitle="Shape this day without rebuilding the week">
@@ -65,7 +70,7 @@ export default function EditPlanDayScreen() {
         <Text style={[type.headlineSm, { color: palette.onSurface }]}>Add a meal</Text>
         <View style={styles.tabs}>{mealTypes.map((item) => <Pressable key={item} onPress={() => setMealType(item)} style={[styles.tab, item === mealType && styles.tabActive]}><Text style={[type.labelSm, { color: item === mealType ? palette.onPrimary : palette.onSurfaceVariant }]} numberOfLines={1}>{titleCase(item)}</Text></Pressable>)}</View>
         {candidates.map((recipe) => <View key={recipe.id} style={styles.candidate}><DynamicMealCard title={recipe.name} recipeId={recipe.id} imageUri={recipeImageUri(recipe)} nutrition={recipe.nutrition} detail={`${recipe.prepMinutes + recipe.cookMinutes} min`} onPress={() => router.push({ pathname: '/meals/recipe', params: { id: recipe.id } })} /><Pressable onPress={() => addRecipe(recipe)} style={styles.addButton} accessibilityRole="button" accessibilityLabel={`Add ${recipe.name} to ${formatDay(localDate)}`}><Text style={[type.labelMd, { color: palette.onPrimary }]}>Add meal</Text></Pressable></View>)}
-        {!candidates.length ? <View style={styles.notice}><Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>No verified {mealType} fits the remaining calories and current preferences.</Text></View> : null}
+        {!candidates.length ? <View style={styles.notice}><Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>{blocked ?? 'No verified ' + mealType + ' fits the remaining calories and current preferences.'}</Text></View> : null}
       </View>
     </MealScreen>
   );

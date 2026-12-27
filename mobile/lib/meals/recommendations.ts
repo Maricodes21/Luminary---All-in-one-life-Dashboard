@@ -444,7 +444,7 @@ function scaleNutrition(nutrition: CompleteNutrition, servings: number): Complet
 export function catalogSubstitutions(
   recipes: readonly CatalogRecipe[],
   entry: MealPlanEntry,
-  profile: NutritionProfile,
+  profile: MealPreferences,
 ): CatalogRecipe[] {
   return recipes
     .filter(

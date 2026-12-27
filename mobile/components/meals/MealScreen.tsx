@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, spacing, type } from '@luminary/design-system';
 
@@ -9,11 +9,19 @@ import { Icon } from '@/components/ui/Icon';
 export function MealScreen({ title, subtitle, children, action, footer }: { title: string; subtitle?: string; children: ReactNode; action?: ReactNode; footer?: ReactNode }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const path = usePathname();
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else if (path.startsWith('/meals')) router.replace('/(tabs)/meals');
+    else if (path === '/savings' || path === '/grocery-budget') router.replace('/(tabs)/money');
+    else if (path === '/reminders' || path === '/tracker-preferences') router.replace('/(tabs)/profile');
+    else router.replace('/(tabs)/log');
+  };
   return (
     <View style={styles.root}>
     <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.sm, paddingBottom: footer ? spacing.md : insets.bottom + spacing.xl }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/meals')} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back"><Icon name="back" size={20} /></Pressable>
+        <Pressable onPress={goBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back"><Icon name="back" size={20} /></Pressable>
         <View style={styles.heading}>
           <Text accessibilityRole="header" style={[type.headlineLg, { color: palette.primary }]}>{title}</Text>
           {subtitle ? <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]} numberOfLines={2}>{subtitle}</Text> : null}

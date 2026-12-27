@@ -5,6 +5,8 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { SpotifyDailyRecap, SpotifyRankingRow } from '@/components/spotify/SpotifyDailyRecap';
+import { useProductionStore } from '@/stores/useProductionStore';
+import { QuickActionTile } from '@/components/ui/QuickActionTile';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { SectionLabel } from '@/components/ui/SectionLabel';
@@ -21,7 +23,10 @@ export default function MusicRecapScreen() {
   const insets = useSafeAreaInsets();
   const date = getLocalDateKey(new Date());
   const owner = useAuthStore((state) => state.user?.id);
-  const { isConnected } = useSpotifyAuth();
+  const { isConnected, restoring, isLoading, connect, error: connectionError } = useSpotifyAuth();
+  const mood = useProductionStore((s) => s.moodCheckins.find((item) => item.date === date));
+  const moodRow = <QuickActionTile icon="heart" label={mood ? 'Your mood · ' + mood.mood : 'How do you feel?'}
+    detail={mood ? 'Edit today’s mood' : 'Check in'} onPress={() => router.push({ pathname: '/mood', params: { id: mood?.id ?? '', from: 'music' } })} />;
   const [correcting, setCorrecting] = useState(false);
   const correctionButton = useRef<View>(null);
   const { data: recap, isFetching, error, refetch } = useQuery({
@@ -37,22 +42,27 @@ export default function MusicRecapScreen() {
   return (
     <View style={styles.root}>
       <View style={[styles.column, styles.topbar, { paddingTop: insets.top + spacing.sm }]}>
-        <Pressable onPress={() => router.back()} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Go back">
           <Icon name="back" size={20} color={palette.onSurface} />
         </Pressable>
-        <Text accessibilityRole="header" style={[type.headlineMd, styles.title]}>Listening today</Text>
+        <Text accessibilityRole="header" style={[type.headlineMd, styles.title]}>Mood & music</Text>
       </View>
 
-      {!isConnected ? (
-        <View style={[styles.column, styles.content]}>
+      {restoring ? <ActivityIndicator accessibilityLabel="Checking Spotify connection" color={palette.primary} /> : !isConnected ? (
+        <ScrollView contentContainerStyle={[styles.column, styles.content]}>
+          {moodRow}
           <Card>
+            <Text style={[type.titleLg, styles.title]}>Listening today</Text>
             <Text style={[type.bodyMd, styles.muted]}>Connect Spotify to see your plays and top artists.</Text>
-            <Pressable onPress={() => router.navigate('/(tabs)/profile')} style={styles.primary} accessibilityRole="button">
-              <Text style={[type.labelMd, styles.onPrimary]}>Open Spotify settings</Text>
+            <Pressable disabled={isLoading} onPress={() => void connect()} style={styles.primary} accessibilityRole="button">
+              <Text style={[type.labelMd, styles.onPrimary]}>{isLoading ? 'Connecting…' : 'Connect Spotify'}</Text>
             </Pressable>
+            {connectionError && <Text accessibilityRole="alert" style={[type.bodyMd, styles.muted]}>{connectionError}</Text>}
           </Card>
-        </View>
+        </ScrollView>
       ) : <ScrollView contentContainerStyle={[styles.column, styles.content, { paddingBottom: insets.bottom + spacing['2xl'] }]} showsVerticalScrollIndicator={false}>
+        {moodRow}
+        <Text style={[type.titleLg, styles.title]}>Listening today</Text>
         {isFetching && !recap ? <ActivityIndicator color={palette.primary} style={styles.loading} /> : null}
         {error ? (
           <Card>
@@ -84,7 +94,7 @@ export default function MusicRecapScreen() {
                     accessibilityState={{ expanded: correcting }}
                   >
                     <Icon name={correcting ? 'close' : 'edit'} size={spacing.md} color={palette.primary} />
-                    <Text style={[type.titleMd, styles.accent]}>{correcting ? 'Cancel' : 'Not quite right.'}</Text>
+                    <Text style={[type.titleMd, styles.accent]}>{correcting ? 'Cancel' : 'Edit listening tag'}</Text>
                   </Pressable>
                   {correcting ? (
                     <View style={styles.tags}>
