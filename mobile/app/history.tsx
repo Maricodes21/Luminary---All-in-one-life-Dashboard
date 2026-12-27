@@ -134,7 +134,7 @@ export default function HistoryScreen() {
 const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   search: { minHeight: 48, backgroundColor: palette.surfaceContainerLow, color: palette.onSurface, paddingHorizontal: spacing.md },
-  stack: { gap: spacing.xs },
+  stack: { gap: 10 },
   title: { color: palette.onSurface },
   muted: { color: palette.onSurfaceVariant },
 });

@@ -16,13 +16,13 @@ type Draft = { kind: 'task' | 'note'; id?: string; title: string; detail: string
 const blank = (kind: Draft['kind']): Draft => ({ kind, title: '', detail: '' });
 
 export default function TasksNotesScreen() {
-  const { taskId, noteId, capture } = useLocalSearchParams<{ taskId?: string; noteId?: string; capture?: string }>();
+  const { taskId, noteId, capture, view: initialView } = useLocalSearchParams<{ taskId?: string; noteId?: string; view?: string; capture?: string }>();
   const tasks = useProductionStore((s) => s.dailyTasks);
   const notes = useProductionStore((s) => s.quickNotes);
   const saveTask = useProductionStore((s) => s.saveDailyTask);
   const saveNote = useProductionStore((s) => s.saveQuickNote);
   const toggle = useProductionStore((s) => s.toggleDailyTask);
-  const [view, setView] = useState<'today' | 'task' | 'note'>('today');
+  const [view, setView] = useState<'today' | 'task' | 'note'>(initialView === 'task' || initialView === 'note' ? initialView : 'today');
   const [draft, setDraft] = useState<Draft | null>(() => capture === 'task' || capture === 'note' ? blank(capture) : null);
   const [search, setSearch] = useState('');
   const today = localDateKey(new Date());
@@ -33,6 +33,9 @@ export default function TasksNotesScreen() {
     else if (selectedNote) setDraft({ kind: 'note', id: selectedNote.id, title: selectedNote.title, detail: selectedNote.body });
   }, [selectedTask, selectedNote]);
 
+  useEffect(() => {
+    if (initialView === 'task' || initialView === 'note') setView(initialView);
+  }, [initialView]);
   const taskRows = view === 'today' ? tasks.filter((task) => task.dueDate === today) : tasks;
   const noteRows = view === 'today' ? notes.slice(0, 3) : notes.filter((note) =>
     (note.title + ' ' + note.body).toLowerCase().includes(search.trim().toLowerCase()),

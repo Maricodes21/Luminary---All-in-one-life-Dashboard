@@ -26,9 +26,9 @@ export function WorkspaceScreen({ title, description, action, masthead, children
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.surface },
-  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: spacing.md, gap: spacing.lg },
-  headingRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, gap: 18 },
+  headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   header: { gap: spacing.xs, flex: 1 },
-  title: { color: palette.onSurface },
+  title: { color: palette.primary, fontSize: 33, lineHeight: 38, letterSpacing: -1.1 },
   description: { color: palette.onSurfaceVariant },
 });

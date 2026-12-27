@@ -34,11 +34,14 @@ export function CalorieRing({ consumed, target }: { consumed: number; target: nu
       </Svg>
       <View style={styles.copy}>
         <Text style={[type.displaySm, { color: exceeded ? palette.error : palette.onSurface }]} numberOfLines={1} adjustsFontSizeToFit>
-          {remainder == null ? '--' : Math.abs(Math.round(remainder))}
+          {Math.round(consumed)}
         </Text>
-        <Text style={[type.labelSm, { color: palette.onSurfaceVariant }]}>
-          {remainder == null ? 'set target' : exceeded ? 'cal over' : 'cal left'}
+        <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
+          {target ? `of ${target} kcal` : 'kcal eaten'}
         </Text>
+        {remainder != null ? <Text style={[type.titleMd, { color: exceeded ? palette.error : palette.primary, marginTop: 5 }]}>
+          {Math.abs(Math.round(remainder))} {exceeded ? 'over' : 'left'}
+        </Text> : null}
       </View>
     </View>
   );
@@ -47,5 +50,5 @@ export function CalorieRing({ consumed, target }: { consumed: number; target: nu
 const styles = StyleSheet.create({
   root: { width: SIZE, height: SIZE, alignItems: 'center', justifyContent: 'center' },
   svg: { position: 'absolute' },
-  copy: { width: 86, alignItems: 'center', justifyContent: 'center' },
+  copy: { width: 100, alignItems: 'center', justifyContent: 'center' },
 });

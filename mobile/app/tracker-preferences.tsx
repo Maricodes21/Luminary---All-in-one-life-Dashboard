@@ -34,10 +34,10 @@ export default function TrackerPreferencesScreen() {
     else apply({ workouts: preferenceSchemas.workouts.parse(draft.workouts ?? fallback.workouts) });
     router.back();
   };
-  return <MealScreen title={date && key === 'work' ? 'Work hours' : sectionTitle[key]} subtitle={date}>
-    <TrackerEditor section={key} values={draft} onChange={setDraft} date={date}
-      estimate={key === 'meals' ? () => router.push('/meals/profile') : undefined} />
+  return <MealScreen title={date && key === 'work' ? 'Work hours' : sectionTitle[key]} subtitle={date}
+    footer={<GoalButton label="Save preferences" onPress={onSave} primary />}>
+    <TrackerEditor section={key} values={draft} onChange={setDraft} date={date} />
+    {key === 'meals' ? <GoalButton label="Edit nutrition profile" onPress={() => router.push('/meals/profile')} /> : null}
     {error ? <PreferenceNote>{error}</PreferenceNote> : null}
-    <GoalButton label="Save preferences" onPress={onSave} primary />
   </MealScreen>;
 }

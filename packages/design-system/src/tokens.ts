@@ -37,6 +37,8 @@ export const palette = {
   outline: '#65796d',
   outlineVariant: '#b8c6b7',
   surfaceTint: '#74866d',
+  carbs: '#789d34',
+  fats: '#dcae29',
   sun: '#e99c2e',
 } as const;
 

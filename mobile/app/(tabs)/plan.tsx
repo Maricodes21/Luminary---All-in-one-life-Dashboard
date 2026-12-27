@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { palette, spacing, type } from '@luminary/design-system';
-import { GoalButton } from '@/components/growth/GoalButton';
 import { WeekDateStrip } from '@/components/meals/WeekDateStrip';
+import { Icon } from '@/components/ui/Icon';
 import { Card } from '@/components/ui/Card';
 import { QuickActionTile } from '@/components/ui/QuickActionTile';
 import { WorkspaceScreen } from '@/components/ui/WorkspaceScreen';
@@ -50,13 +50,24 @@ export default function PlanScreen() {
   const hasWorkout = workoutLogs.some((entry) => entry.workoutDate === date);
 
   return (
-    <WorkspaceScreen title="Plan" description={parsedDate.toLocaleDateString(undefined, { dateStyle: 'full' })}>
+    <WorkspaceScreen title="Plan" description={parsedDate.toLocaleDateString(undefined, { dateStyle: 'full' })}
+      action={<Pressable accessibilityRole="button" accessibilityLabel="Return to today" onPress={() => { selectDate(today); setWeekView(false); }}
+        style={styles.today}><Text style={[type.titleMd, styles.title]}>Today</Text></Pressable>}>
       <View style={styles.actions}>
-        <GoalButton label="Previous week" onPress={() => selectDate(localDateKey(shiftDay(parsedDate, -7)))} />
-        <GoalButton label={weekView ? 'Day' : 'Week'} onPress={() => setWeekView(!weekView)} />
-        <GoalButton label="Next week" onPress={() => selectDate(localDateKey(shiftDay(parsedDate, 7)))} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Previous week" style={styles.arrow} onPress={() => selectDate(localDateKey(shiftDay(parsedDate, -7)))}>
+          <Icon name="back" size={20} />
+        </Pressable>
+        <View style={styles.switcher}>{[false, true].map((week) =>
+          <Pressable key={String(week)} accessibilityRole="button" accessibilityState={{ selected: week === weekView }}
+            onPress={() => setWeekView(week)} style={[styles.option, weekView === week && styles.selected]}>
+            <Text style={[type.titleMd, { color: weekView === week ? palette.onPrimary : palette.primary }]}>{week ? 'Week' : 'Day'}</Text>
+          </Pressable>)}</View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Next week" style={[styles.arrow, { transform: [{ rotate: '180deg' }] }]}
+          onPress={() => selectDate(localDateKey(shiftDay(parsedDate, 7)))}>
+          <Icon name="back" size={20} />
+        </Pressable>
       </View>
-      <WeekDateStrip date={date} onChange={(key) => { selectDate(key); setWeekView(false); }} />
+      {!weekView && <WeekDateStrip date={date} onChange={(key) => { selectDate(key); setWeekView(false); }} />}
       {weekView ? Array.from({ length: 7 }, (_, index) => {
         const day = shiftDay(monday, index);
         const key = localDateKey(day);
@@ -81,7 +92,12 @@ export default function PlanScreen() {
             const expanded = !closed.includes(label);
             return (
               <Card key={label} style={styles.stack}>
-                <GoalButton label={label} onPress={() => setClosed(expanded ? [...closed, label] : closed.filter((name) => name !== label))} />
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded }} style={styles.window}
+                  onPress={() => setClosed(expanded ? [...closed, label] : closed.filter((name) => name !== label))}>
+                  <Icon name="clock" size={24} />
+                  <Text style={[type.headlineMd, styles.title, { flex: 1 }]}>{label}</Text>
+                  <View style={{ transform: [{ rotate: expanded ? '-90deg' : '180deg' }] }}><Icon name="back" size={16} /></View>
+                </Pressable>
                 {expanded ? items.map((entry) => {
                   const logged = loggedMealForEntry(entry, meals);
                   return <QuickActionTile key={entry.id} icon={logged ? 'check' : 'meals'} label={logged?.name ?? entry.name}
@@ -117,6 +133,12 @@ export default function PlanScreen() {
 }
 
 const styles = StyleSheet.create({
+  today: { backgroundColor: palette.surfaceContainer, borderRadius: 22, minHeight: 44, paddingHorizontal: 14, justifyContent: 'center' },
+  window: { flexDirection: 'row', gap: 10, minHeight: 44, alignItems: 'center' },
+  arrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  switcher: { flex: 1, flexDirection: 'row', backgroundColor: palette.surfaceContainer, borderRadius: 12 },
+  option: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, borderRadius: 12 },
+  selected: { backgroundColor: palette.primary },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
   stack: { gap: spacing.sm },
   title: { color: palette.onSurface },

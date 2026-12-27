@@ -281,14 +281,35 @@ async function run() {
       await setupPage.goto(origin + '/demo');
       await setupPage.getByRole('heading', { name: 'Your usual week', exact: true }).waitFor();
       await setupPage.getByRole('checkbox', { name: new Date(today + 'T12:30:00+02:00').toLocaleDateString('en-ZA', { weekday: 'short', timeZone: 'Africa/Johannesburg' }), exact: true }).click();
-      await setupPage.getByRole('button', { name: 'Continue', exact: true }).click();
-      await setupPage.getByRole('checkbox', { name: 'vegetarian', exact: true }).click();
+      await setupPage.getByRole('button', { name: /^Next:/ }).click();
+      await setupPage.getByRole('button', { name: 'Increase servings' }).click();
+      await setupPage.getByText(/Each recipe makes 2 portions/).waitFor();
+      await setupPage.getByRole('button', { name: /Cooking time/ }).click();
+      await setupPage.getByText('Up to 20 min', { exact: true }).click();
+      await setupPage.getByRole('button', { name: /Calorie & macro targets/ }).click();
+      for (const [label, value] of [['Height (cm)', '170'], ['Weight (kg)', '70'], ['Age in years', '30']]) {
+        await setupPage.getByLabel(label, { exact: true }).fill(value);
+      }
+      for (const [label, option] of [['Sex for calculation', 'Female'], ['Activity', 'Moderately active'], ['Weight goal', 'Lose weight']]) {
+        await setupPage.getByRole('button', { name: new RegExp(label) }).click();
+        await setupPage.getByRole('radio', { name: option }).click();
+      }
+      await setupPage.getByText('BMI 24.2', { exact: true }).waitFor();
+      await setupPage.getByText('350 kcal daily deficit', { exact: true }).waitFor();
+      await setupPage.getByRole('button', { name: 'Use these targets' }).click();
+      await setupPage.getByRole('checkbox', { name: /vegetarian/i }).click();
       await setupPage.getByRole('checkbox', { name: 'None', exact: true }).click();
-      await setupPage.getByRole('button', { name: 'Continue', exact: true }).click();
+      await setupPage.getByRole('button', { name: /^Next:/ }).click();
+      await setupPage.getByRole('checkbox', { name: 'Gym' }).click();
+      await setupPage.getByRole('checkbox', { name: 'Tue' }).click();
+      await setupPage.getByRole('button', { name: /Time per session/ }).click();
+      await setupPage.getByRole('radio', { name: '30 min', exact: true }).click();
+      await setupPage.getByRole('button', { name: /Main goal/ }).click();
       await setupPage.getByText('Improve endurance', { exact: true }).click();
-      await setupPage.getByRole('button', { name: 'Continue', exact: true }).click();
+      await setupPage.getByRole('button', { name: /^Next:/ }).click();
+      await setupPage.getByRole('button', { name: 'Pick habits' }).click();
       await setupPage.getByRole('button', { name: 'Read', exact: true }).click();
-      await setupPage.getByRole('button', { name: 'Continue', exact: true }).click();
+      await setupPage.getByRole('button', { name: /^Next:/ }).click();
       await setupPage.getByRole('textbox', { name: 'Monthly income' }).fill('6000');
       await setupPage.getByRole('textbox', { name: 'Bill name' }).fill('Internet');
       await setupPage.getByRole('textbox', { name: 'Bill amount' }).fill('650');
@@ -298,8 +319,20 @@ async function run() {
       await setupPage.getByRole('heading', { name: 'Review your setup' }).waitFor();
       await setupPage.getByRole('button', { name: 'Open Today', exact: true }).click();
       await setupPage.getByRole('heading', { name: /Good afternoon/ }).waitFor();
+      await setupPage.getByRole('button', { name: /^Habits/ }).first().click();
+      await setupPage.getByRole('heading', { name: 'Habits', exact: true }).waitFor();
+      await setupPage.getByRole('checkbox', { name: /Mark Read done/ }).click();
+      await setupPage.getByRole('checkbox', { name: /Mark Read incomplete/ }).waitFor();
       assert.ok(onboardingComplete);
       await waitUntil(() => trackerPrefs.size === 3, 'Confirmed setup preferences did not sync');
+      assert.equal(trackerPrefs.get('meals').settings.servings, 2);
+      assert.equal(trackerPrefs.get('meals').settings.targets.calories, 1900);
+      assert.equal(trackerPrefs.get('workouts').settings.minutes, 30);
+      await setupPage.goto(origin + '/log');
+      await setupPage.getByRole('button', { name: /^Meals/ }).first().click();
+      await setupPage.getByRole('button', { name: /Daily targets/ }).first().click();
+      await setupPage.getByText(/Each recipe makes 2 portions/).first().waitFor();
+      await setupPage.getByText(/1900 kcal.*126 g protein/).first().waitFor();
       await setupPage.goto(origin + '/plan');
       await setupPage.getByRole('button', { name: /Work hours.*09:00/ }).waitFor();
       await setupPage.goto(origin + '/money');

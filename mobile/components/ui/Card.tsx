@@ -11,11 +11,11 @@ export type CardProps = ViewProps & {
 
 const variantBg: Record<CardVariant, string> = {
   // Sits on the base surface; provides one tier of lift.
-  default: palette.surfaceContainer,
+  default: palette.surfaceContainerLow,
   // For "soft" callouts that should recede into the page.
-  recessed: palette.surfaceContainerLow,
+  recessed: palette.surfaceContainer,
   // For interactive hero cards. Use sparingly.
-  featured: palette.surfaceContainerHigh,
+  featured: palette.surfaceContainer,
 };
 
 /**

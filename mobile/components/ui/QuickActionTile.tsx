@@ -36,7 +36,7 @@ export function QuickActionTile({
         <Icon name={icon} size={20} color={accent} />
       </View>
       <View style={{ flex: 1 }}>
-        <Text style={[type.titleMd, styles.label]} numberOfLines={2}>
+        <Text style={[type.titleLg, styles.label]}>
           {label}
         </Text>
         {detail ? (
@@ -50,25 +50,28 @@ export function QuickActionTile({
           </Text>
         ) : null}
       </View>
+      {onPress ? <View style={{ transform: [{ rotate: '180deg' }] }}><Icon name="back" size={16} color={palette.primary} /></View> : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   tile: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
     minWidth: 138,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    backgroundColor: palette.surfaceContainerHigh,
+    backgroundColor: palette.surfaceContainerLow,
     borderRadius: radii.md,
+    minHeight: 68,
     padding: spacing.md,
   },
   iconWrap: {
     width: 40,
     height: 40,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -21,7 +21,7 @@ export function ChoiceGroup<T extends string | number>({ label, value, options, 
               aria-checked={selected}
               accessibilityState={{ checked: selected }}
             >
-              <Text style={[type.bodySm, { color: selected ? palette.onPrimary : palette.onSurfaceVariant }]}>{option.label}</Text>
+              <Text style={[type.labelMd, { color: selected ? palette.onPrimary : palette.primary }]}>{option.label}</Text>
             </Pressable>
           );
         })}
@@ -38,10 +38,10 @@ const styles = StyleSheet.create({
     minHeight: spacing['2xl'],
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
-    borderRadius: radii.sm,
+    borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: palette.outlineVariant,
-    backgroundColor: palette.surfaceContainerLow,
+    borderColor: palette.primary,
+    backgroundColor: palette.surface,
   },
   optionSelected: { borderColor: palette.primary, backgroundColor: palette.primary },
 });

@@ -29,8 +29,6 @@ import { fetchRecap } from '@/lib/spotify';
 import { isSpotifyRecapEligible } from '@/lib/spotifyRecap';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useDailySignalsStore } from '@/stores/useDailySignalsStore';
-import { useDecisionStore } from '@/stores/useDecisionStore';
-import { useGrowthStore } from '@/stores/useGrowthStore';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { useProductionStore } from '@/stores/useProductionStore';
 import { useRitualStore } from '@/stores/useRitualStore';
@@ -45,9 +43,6 @@ export default function TodayScreen() {
   const { date, today, progress, records, expenses, habits, wallet } = useGrowth();
   const owner = useAuthStore((s) => s.user?.id);
   const displayName = useAuthStore((s) => s.displayName);
-  const checkToday = useGrowthStore((s) => s.checkToday);
-  const toggleHabit = useProductionStore((s) => s.toggleHabitCompletion);
-  const recordDecision = useDecisionStore((s) => s.record);
   const workoutPlan = useProductionStore((s) => s.workoutPlans[0]);
   const workoutAdjustment = useProductionStore((s) => s.workoutAdjustments?.[today]);
   const adjustWorkoutDay = useProductionStore((s) => s.adjustWorkoutDay);
@@ -79,8 +74,10 @@ export default function TodayScreen() {
   const ritualDone = ritualHydrated && isRitualCompletedForDate(ritualSession, today);
   const ritualStarted = ritualSession.localDate === today && ritualSession.status === 'in_progress';
   const habitsToday = habitDayLog(habits, today);
-  const legacyCheckoffs = progress.filter(({ plan }) => plan.source === 'manual' && !plan.habitId && plan.action);
+  const legacyCheckoffs = progress.filter(({ plan }) => plan.source === 'manual' && !plan.habitId && !plan.paused && plan.action);
   const doneHabits = habitsToday.completed + legacyCheckoffs.filter(({ completed }) => completed.includes(today)).length;
+  const nextHabit = habitsToday.entries.find((entry) => !entry.done && !entry.skipped)?.habit;
+  const nextCheckoff = legacyCheckoffs.find(({ completed }) => !completed.includes(today));
   const totalHabits = habitsToday.total + legacyCheckoffs.length;
   const mealsToday = mealsUser?.meals.filter((meal) => meal.localDate === today) ?? [];
   const calories = Math.round(calculateMealTotals(mealsToday).calories);
@@ -153,6 +150,13 @@ export default function TodayScreen() {
           ) : null}
         </DashboardCard>
 
+        <DashboardCard icon="check" label="Habits" onPress={() => router.push('/habits')}>
+          <Text accessibilityLiveRegion="polite" style={[type.bodyMd, styles.muted]}>
+            {totalHabits ? `${doneHabits} of ${totalHabits} done` : 'No habits scheduled today'}
+            {nextHabit ? ` · ${nextHabit.name} next` : nextCheckoff ? ` · ${nextCheckoff.plan.action} next` : ''}
+          </Text>
+        </DashboardCard>
+
         <View style={[styles.stack, sideBySide && styles.tilePair]}>
           <DashboardCard icon="health" label="Workouts" style={sideBySide ? styles.pairedTile : undefined}
             onPress={() => router.navigate('/(tabs)/health')}
@@ -185,25 +189,6 @@ export default function TodayScreen() {
           <Text style={[type.bodyMd, styles.muted]}>{records.journal.has(today) ? 'Note saved today' : 'No note yet today'}</Text>
         </DashboardCard>
       </View>
-
-      <Card style={styles.stack}>
-        <View style={styles.spread}>
-          <Text accessibilityRole="header" style={[type.headlineSm, styles.sectionTitle]}>Habits</Text>
-          <GoalButton label="View habits" onPress={() => router.push('/habits')} />
-        </View>
-        {totalHabits ? <Text accessibilityLiveRegion="polite" style={[type.bodyMd, styles.muted]}>{doneHabits} of {totalHabits} done today</Text> : null}
-        {habitsToday.entries.map(({ habit, done, skipped }) => (
-          <HabitCheck key={habit.id} name={habit.name} done={done} skipped={skipped} onPress={() => {
-            toggleHabit(habit.id, today);
-            recordDecision({ domain: 'habits', action: 'commitment', outcome: done ? 'undone' : 'completed', localDate: today });
-          }} />
-        ))}
-        {legacyCheckoffs.map(({ goal, plan, completed }) => (
-          <HabitCheck key={goal.id} name={plan.action} done={completed.includes(today)}
-            onPress={() => checkToday(goal.id, !completed.includes(today))} />
-        ))}
-        {!habitsToday.entries.length && !legacyCheckoffs.length ? <Text style={[type.bodyMd, styles.muted]}>No habits scheduled today.</Text> : null}
-      </Card>
 
       {spotify.isConnected && isSpotifyRecapEligible(recap.data) ? (
         <SpotifyDailyRecap recap={recap.data} compact
@@ -267,21 +252,6 @@ function Capture({ icon, label, featured, onPress }: { icon: IconName; label: st
   );
 }
 
-function HabitCheck({ name, done, skipped = false, onPress }: {
-  name: string; done: boolean; skipped?: boolean; onPress: () => void;
-}) {
-  return (
-    <Pressable accessibilityRole="checkbox" accessibilityLabel={skipped ? `${name}, skipped` : name}
-      accessibilityState={{ checked: done, disabled: skipped }} disabled={skipped} style={styles.habit} onPress={onPress}>
-      <View style={[styles.habitIcon, done && styles.habitDone]}>
-        <Icon name={done ? 'check' : 'calendar'} color={done ? palette.onPrimary : palette.onSurfaceVariant} size={18} />
-      </View>
-      <Text style={[type.bodyMd, styles.sectionTitle]}>{name}</Text>
-      {skipped ? <Text style={[type.bodySm, styles.muted]}>Skipped</Text> : null}
-    </Pressable>
-  );
-}
-
 function DashboardCard({ icon, label, onPress, children, featured, footer, style }: {
   icon: IconName;
   label: string;
@@ -296,7 +266,7 @@ function DashboardCard({ icon, label, onPress, children, featured, footer, style
       <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.tileLink, pressed && styles.pressed]}>
         <View style={styles.tileHeader}>
           <Icon name={icon} color={palette.primary} size={18} />
-          <Text style={[type.titleMd, styles.sectionTitle]}>{label}</Text>
+          <Text style={[type.titleLg, styles.sectionTitle]}>{label}</Text>
           <View style={styles.forward}><Icon name="back" size={16} color={palette.onSurfaceVariant} /></View>
         </View>
         {children}
@@ -318,7 +288,6 @@ const styles = StyleSheet.create({
   title: { color: palette.onSurface },
   sectionTitle: { color: palette.onSurface, flex: 1 },
   muted: { color: palette.onSurfaceVariant },
-  habit: { minHeight: spacing['2xl'], flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingRight: spacing.sm },
   tile: { padding: 0, minWidth: 0 },
   tilePair: { flexDirection: 'row' },
   pairedTile: { flex: 1 },
@@ -329,6 +298,4 @@ const styles = StyleSheet.create({
   calorieTrack: { backgroundColor: palette.surfaceContainerHighest },
   pressed: { opacity: 0.7 },
   forward: { transform: [{ rotate: '180deg' }] },
-  habitIcon: { alignItems: 'center', justifyContent: 'center', width: spacing.xl, height: spacing.xl, borderRadius: radii.sm, backgroundColor: palette.surfaceContainerHighest },
-  habitDone: { backgroundColor: palette.primary },
 });

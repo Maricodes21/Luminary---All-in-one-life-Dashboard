@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { palette, radii, spacing, type } from '@luminary/design-system';
+import { palette, radii, type } from '@luminary/design-system';
 
 export type MealsMode = 'today' | 'plan';
 
@@ -10,7 +10,7 @@ export function MealsSegmentedControl({ value, onChange }: { value: MealsMode; o
         const active = mode === value;
         return (
           <Pressable key={mode} onPress={() => onChange(mode)} style={[styles.item, active && styles.active]} accessibilityRole="tab" accessibilityState={{ selected: active }}>
-            <Text style={[type.titleMd, { color: active ? palette.onPrimary : palette.onSurfaceVariant }]}>{mode === 'today' ? 'Today' : 'Plan'}</Text>
+            <Text style={[type.titleMd, { color: active ? palette.onPrimary : palette.onSurfaceVariant }]}>{mode === 'today' ? 'Diary' : 'Meal plan'}</Text>
           </Pressable>
         );
       })}
@@ -19,7 +19,7 @@ export function MealsSegmentedControl({ value, onChange }: { value: MealsMode; o
 }
 
 const styles = StyleSheet.create({
-  root: { flexDirection: 'row', backgroundColor: palette.surfaceContainerLow, borderRadius: radii.sm, padding: spacing.xs, gap: spacing.xs },
-  item: { flex: 1, minHeight: spacing['2xl'], alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm },
+  root: { flexDirection: 'row', backgroundColor: palette.surfaceContainer, borderRadius: radii.sm, padding: 0 },
+  item: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm },
   active: { backgroundColor: palette.primary },
 });

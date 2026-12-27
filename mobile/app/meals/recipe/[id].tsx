@@ -105,6 +105,10 @@ export default function RecipeDetailScreen() {
       ) : null}
       <View style={styles.summary}>
         <Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>{recipe.description}</Text>
+        {plannedEntry?.cookServings ? <Text style={[type.bodyMd, { color: palette.primary }]}>
+          Planned batch · {plannedEntry.cookServings} {plannedEntry.cookServings === 1 ? 'serving' : 'servings'}
+        </Text> : null}
+        <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>Choose your portion. The ingredients and nutrition below are for what you log.</Text>
         <NumberField label="Servings" value={portion} onChangeText={setPortion} min={0.25} max={20} step={0.25} />
         {displayedNutrition ? (
           <View style={styles.stats}>

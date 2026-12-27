@@ -169,7 +169,7 @@ export default function PlanBuilderScreen() {
       }
       if (plan.entries.length === 0) { setPlanError('No recipes fit these choices. Try changing the meals or preferences.'); return; }
       setPreviewDay(0);
-      if (foodDefaults?.servings && foodDefaults.servings !== 1) {
+      if (foodDefaults?.servings) {
         plan = { ...plan, entries: plan.entries.map((entry) => ({ ...entry, cookServings: foodDefaults.servings })) };
       }
       setPreview({ owner, plan, days, gaps, note });
@@ -231,9 +231,8 @@ export default function PlanBuilderScreen() {
           <Setting label="Plan without targets" selected={totalsOnly} onPress={() => setTotalsOnly(!totalsOnly)} />
         ) : null}
         <Text style={[type.bodySm, { color: palette.onSurfaceVariant, marginTop: spacing.xs }]}>
-          {user?.profile
-            ? `Up to ${user.profile.maxPrepMinutes ?? 60} min per recipe`
-            : 'Browse catalogue recipes. Check the ingredients before cooking.'}
+          {foodDefaults ? `${foodDefaults.servings} ${foodDefaults.servings === 1 ? 'serving' : 'servings'} per recipe · Up to ${foodDefaults.minutes} min`
+            : user?.profile ? `Up to ${user.profile.maxPrepMinutes ?? 60} min per recipe` : 'Browse catalogue recipes. Check the ingredients before cooking.'}
         </Text>
         <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/tracker-preferences', params: { section: 'meals' } })} style={styles.editProfile}><Text style={[type.titleMd, { color: palette.primary }]}>Edit preferences</Text></Pressable>
       </View>

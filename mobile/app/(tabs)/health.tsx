@@ -1,3 +1,4 @@
+import { SelectField } from '@/components/onboarding/SelectField';
 import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -172,7 +173,7 @@ export default function HealthScreen() {
   const openSetup = () => {
     if (!latestPlan && workoutDefaults) {
       setCategories(workoutDefaults.categories);
-      setSelectedWeekdays(workoutDefaults.weekdays);
+      setSelectedWeekdays(workoutDefaults.weekdays.length ? workoutDefaults.weekdays : distributeWeekdays(workoutDefaults.categories.length));
       setDurationMinutes(workoutDefaults.minutes);
       setWeeklyFocus(workoutDefaults.goal);
     }
@@ -588,8 +589,8 @@ function TodayBrief({
       <View style={styles.headerRow}>
         <View style={styles.headerCopy}>
           <SectionLabel>{formatLongDate(new Date())}</SectionLabel>
-          <Text accessibilityRole="header" style={[type.displaySm, styles.primaryText, styles.copyTop]}>
-            Health
+          <Text accessibilityRole="header" style={[type.displayMd, styles.primaryText, styles.copyTop]}>
+            Workouts
           </Text>
         </View>
         <Pressable
@@ -642,14 +643,14 @@ function TodayBrief({
                 </Text>
               ) : null}
               <View style={styles.heroAction}>
-                <Text style={[type.labelMd, styles.heroActionText]}>
+                <Text style={[type.titleLg, styles.heroActionText]}>
                   {latestPlan
                     ? activeWorkoutSessionId === todaySession?.id
                       ? 'Resume workout'
                       : 'Open workout'
                     : 'Plan the week'}
                 </Text>
-                <ForwardIcon color={palette.onPrimary} />
+                <ForwardIcon color={palette.onAction} />
               </View>
             </View>
           </Card>
@@ -806,19 +807,18 @@ function PlanSetup({
   const weekDates = currentWeekDates();
   const choices = [
     { value: 'calisthenics', label: 'Home', detail: 'Bodyweight', icon: 'home' },
-    { value: 'gym', label: 'Gym', detail: 'Machines and weights', icon: 'health' },
-    { value: 'cardio', label: 'Cardio', detail: 'Walk or run', icon: 'trend' },
-    { value: 'cycling', label: 'Cycling', detail: 'Indoor or outdoor', icon: 'trend' },
-    { value: 'yoga', label: 'Yoga', detail: 'Stretch and restore', icon: 'heart' },
+    { value: 'gym', label: 'Gym', detail: 'Machines and weights', icon: 'gym' },
+    { value: 'cardio', label: 'Cardio', detail: 'Walk or run', icon: 'pulse' },
+    { value: 'cycling', label: 'Cycling', detail: 'Indoor or outdoor', icon: 'bike' },
+    { value: 'yoga', label: 'Yoga', detail: 'Stretch and restore', icon: 'yoga' },
   ] as const;
   const canPreview = categories.length > 0 && selectedWeekdays.length >= categories.length;
   return (
     <>
-      <FlowHeader eyebrow="Plan setup / 1 of 2" title="Plan around real life." onBack={onBack} />
-      <Text style={[type.bodyLg, styles.secondaryText, styles.flowIntro]}>
-        Start with the shape of your week. You can review and swap every movement before you
-        complete it.
-      </Text>
+      <FlowHeader eyebrow="Plan setup / 1 of 2" title="How do you like to train?" onBack={onBack} />
+      <View style={styles.setupSelect}>
+        <SelectField label="Main goal" value={weeklyFocus} options={focuses} onChange={onFocusChange} />
+      </View>
 
       <SetupField number="01" title="Workout types">
         <View style={styles.locationGrid}>
@@ -829,18 +829,14 @@ function PlanSetup({
         </View>
       </SetupField>
 
-      <SetupField number="02" title="What's your starting level?">
-        <ChoiceGroup
-          label="Starting point"
-          value={level}
-          options={levels.map((item) => ({ value: item, label: levelLabel(item) }))}
-          onChange={onLevelChange}
-        />
-      </SetupField>
+      <View style={styles.setupSelect}>
+        <SelectField label="Starting level" value={level}
+          options={levels.map((value) => ({ value, label: levelLabel(value) }))} onChange={onLevelChange} />
+      </View>
 
       <SetupField
-        number="03"
-        title="Which days have room?"
+        number="02"
+        title="This week’s days"
         detail={`${selectedWeekdays.length} selected`}
       >
         <View style={styles.dayPicker}>
@@ -866,48 +862,16 @@ function PlanSetup({
           })}
         </View>
         <Text style={[type.bodySm, styles.secondaryText, styles.fieldNote]}>
-          Pick a day for each workout type. Extra days repeat your selected types in order.
+          {!selectedWeekdays.length ? 'Choose days for this week. You can change them before your next plan.' :
+            selectedWeekdays.length < categories.length ? 'Choose one day per workout type.' : 'Extra days repeat your selected types in order.'}
         </Text>
       </SetupField>
 
-      <SetupField number="04" title="How much time?">
-        <View style={styles.segmentedRow}>
-          {durations.map((item) => (
-            <Segment
-              key={item}
-              label={String(item)}
-              selected={durationMinutes === item}
-              onPress={() => onDurationChange(item)}
-            />
-          ))}
-        </View>
-        <Text style={[type.bodySm, styles.secondaryText, styles.fieldNote]}>
-          Each selected day uses the same session length.
-        </Text>
-      </SetupField>
-
-      <SetupField number="05" title="What matters this week?">
-        <View style={styles.focusGrid}>
-          {focuses.map((item) => (
-            <Pressable
-              key={item.value}
-              onPress={() => onFocusChange(item.value)}
-              style={[styles.focusChoice, weeklyFocus === item.value && styles.selectedChoice]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: weeklyFocus === item.value }}
-            >
-              <Text
-                style={[
-                  type.labelMd,
-                  weeklyFocus === item.value ? styles.selectedText : styles.primaryText,
-                ]}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </SetupField>
+      <View style={styles.setupSelect}>
+        <SelectField label="Time per session" value={durationMinutes}
+          options={[...new Set([...durations, durationMinutes, 15, 25, 40, 60])].sort((a,b) => a - b)
+            .map((value) => ({ value, label: value + ' min' }))} onChange={onDurationChange} />
+      </View>
 
       <Card variant="featured" style={styles.sectionTop}>
         <View style={styles.setupSummary}>
@@ -1097,7 +1061,7 @@ function FlowHeader({
       </Pressable>
       <View style={styles.headerCopy}>
         <SectionLabel>{eyebrow}</SectionLabel>
-        <Text style={[type.displaySm, styles.primaryText, styles.copyTop]}>{title}</Text>
+        <Text style={[type.displayMd, styles.primaryText, styles.copyTop]}>{title}</Text>
       </View>
     </View>
   );
@@ -1139,24 +1103,20 @@ function LocationChoice({
 }: {
   label: string;
   detail: string;
-  icon: 'home' | 'health' | 'trend' | 'heart';
+  icon: 'home' | 'gym' | 'pulse' | 'bike' | 'yoga';
   selected: boolean;
   onPress: () => void;
 }) {
   return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.locationChoice, selected && styles.selectedChoice]}
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-    >
-      <Icon name={icon} size={spacing.lg} color={selected ? palette.onPrimary : palette.primary} />
-      <Text style={[type.titleMd, selected ? styles.selectedText : styles.primaryText]}>
-        {label}
-      </Text>
-      <Text style={[type.bodySm, selected ? styles.selectedSubtext : styles.secondaryText]}>
-        {detail}
-      </Text>
+    <Pressable onPress={onPress} style={[styles.locationChoice, selected && styles.chosenLocation]}
+      accessibilityRole="button" accessibilityLabel={label + ' ' + detail} accessibilityState={{ selected }}>
+      <View style={styles.corner}>
+        <View style={[styles.tick, selected && styles.selectedChoice]}>
+          {selected && <Icon name="check" size={14} color={palette.onPrimary} />}
+        </View>
+      </View>
+      <Icon name={icon} size={26} />
+      <Text style={[type.titleMd, styles.primaryText, { fontSize: 13, letterSpacing: -0.4 }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -1191,8 +1151,8 @@ function PrimaryButton({ label, onPress }: { label: string; onPress: () => void 
       style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
       accessibilityRole="button"
     >
-      <Text style={[type.labelMd, styles.heroActionText]}>{label}</Text>
-      <ForwardIcon color={palette.onPrimary} />
+      <Text style={[type.titleLg, styles.heroActionText]}>{label}</Text>
+      <ForwardIcon color={palette.onAction} />
     </Pressable>
   );
 }
@@ -1451,7 +1411,7 @@ const styles = StyleSheet.create({
   accentText: { color: palette.primary },
   selectedText: { color: palette.onPrimary },
   selectedSubtext: { color: palette.primaryContainer },
-  heroActionText: { color: palette.onPrimary },
+  heroActionText: { color: palette.onAction },
   copyTop: { marginTop: spacing.xs },
   sectionTop: { marginTop: spacing.xl },
   todayAdjustButton: {
@@ -1505,12 +1465,12 @@ const styles = StyleSheet.create({
   heroAction: {
     minHeight: spacing['2xl'],
     marginTop: spacing.md,
-    borderRadius: radii.md,
+    borderRadius: radii.sm,
     paddingHorizontal: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: palette.primary,
+    backgroundColor: palette.action,
   },
   metricSentence: {
     marginTop: spacing.lg,
@@ -1627,12 +1587,12 @@ const styles = StyleSheet.create({
   primaryButton: {
     minHeight: spacing['2xl'],
     marginTop: spacing.md,
-    borderRadius: radii.md,
+    borderRadius: radii.sm,
     paddingHorizontal: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: palette.primary,
+    backgroundColor: palette.action,
   },
   pressed: { opacity: 0.82 },
   textButton: {
@@ -1667,16 +1627,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: palette.surfaceContainerHigh,
   },
-  locationGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  locationChoice: {
-    width: '48%',
-    minHeight: spacing['3xl'] + spacing['3xl'],
-    padding: spacing.sm,
-    borderRadius: radii.lg,
-    justifyContent: 'center',
-    gap: spacing.sm,
-    backgroundColor: palette.surfaceContainer,
-  },
+  setupSelect: { marginTop: 20, paddingVertical: 14, borderTopWidth: 1, borderColor: palette.outlineVariant },
+  locationGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
+  locationChoice: { flexGrow: 1, flexBasis: 50, paddingVertical: 5, paddingHorizontal: 2, paddingBottom: 12, gap: 6, borderRadius: 12, borderWidth: 1, borderColor: palette.outlineVariant },
+  chosenLocation: { backgroundColor: palette.surfaceContainer, borderColor: palette.surfaceContainer },
+  corner: { alignItems: 'flex-end' },
+  tick: { width: 18, height: 18, borderRadius: 5, borderWidth: 1, borderColor: palette.primary, justifyContent: 'center', alignItems: 'center' },
   selectedChoice: { backgroundColor: palette.primary },
   segmentedRow: { flexDirection: 'row', gap: spacing.sm },
   segment: {
@@ -1698,16 +1654,6 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surfaceContainerHigh,
   },
   fieldNote: { marginTop: spacing.xs },
-  focusGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  focusChoice: {
-    width: '48%',
-    minHeight: spacing['2xl'],
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.surfaceContainerHigh,
-  },
   setupSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   totalBlock: { alignItems: 'flex-end' },
   planMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.lg },

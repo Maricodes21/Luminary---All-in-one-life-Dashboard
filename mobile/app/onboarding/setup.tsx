@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { View } from 'react-native';
-import { palette, spacing } from '@luminary/design-system';
-import { MealScreen } from '@/components/meals/MealScreen';
+import { Pressable, Text, View } from 'react-native';
+import { palette, radii, type } from '@luminary/design-system';
+import { SetupFrame } from '@/components/onboarding/SetupFrame';
+import { SelectField } from '@/components/onboarding/SelectField';
 import { GoalButton } from '@/components/growth/GoalButton';
-import { NumberField, ChoiceGroup } from '@/components/ui';
+import { NumberField, Icon } from '@/components/ui';
 import {
   ChoiceRow, PreferenceField, PreferenceNote, PreferenceText, TrackerEditor, WeekdayChoices, sectionTitle,
 } from '@/components/onboarding/TrackerEditors';
@@ -21,7 +22,17 @@ import type { BudgetSetup, StarterHabit } from '@/lib/budgetLedger';
 const steps = ['work', 'meals', 'workouts', 'habits', 'budget', 'review'] as const;
 const headings = { ...sectionTitle, meals: 'Meals & nutrition', workouts: 'Workouts', habits: 'Habits', budget: 'Plan your month', review: 'Review your setup' };
 const defaults = { work: emptyWork, meals: { ...emptyFood, targets: null }, workouts: emptyWorkout };
-const starterHabits = ['Drink water', 'Take a walk', 'Read', 'Journal', 'Stretch'];
+const starterHabits = ['Drink water', 'Take a walk', 'Read', 'Journal', 'Stretch', 'Read 10 pages', 'Morning walk', 'Take a screen break'];
+const windows = [{ value: 'morning', label: 'Morning', icon: 'sunrise' }, { value: 'afternoon', label: 'Work', icon: 'briefcase' }, { value: 'evening', label: 'Evening', icon: 'moon' }] as const;
+const intro = {
+  work: 'Your usual week', meals: 'Meals & Nutrition', workouts: 'How do you like to train?',
+  habits: 'Make room for your habits', budget: 'Plan your month', review: 'Review your setup',
+};
+const subtitles = {
+  work: 'Choose your workdays and hours.', meals: 'Tell us what works for your kitchen.',
+  workouts: 'We’ll use this when you create a plan.', habits: 'Choose where each habit fits in your usual week.',
+  budget: 'Add the amounts you know. You can fill in the rest later.', review: '',
+};
 function cents(text: string) {
   if (!text.trim()) return undefined;
   const value = Number(text.replace(',', '.'));
@@ -35,6 +46,7 @@ export default function SetupScreen() {
   const [step, setStep] = useState(() => Math.max(0, Math.min(5, draft.step)));
   const [tracker, setTracker] = useState(draft.preferences);
   const [habits, setHabits] = useState(draft.habits);
+  const [panel, setPanel] = useState('');
   const [habitName, setHabitName] = useState('');
   const [habitDays, setHabitDays] = useState<number[]>(draft.preferences.work?.days.length ? draft.preferences.work.days : [1, 2, 3, 4, 5]);
   const [window, setWindow] = useState<StarterHabit['window']>('evening');
@@ -53,6 +65,7 @@ export default function SetupScreen() {
 
   function visit(next: number) {
     setError('');
+    setPanel('');
     setStep(next);
     const saved = useOnboardingStore.getState().routineDraft;
     updateDraft({ ...saved, step: next });
@@ -89,7 +102,11 @@ export default function SetupScreen() {
     if (section === 'work' || section === 'meals' || section === 'workouts') {
       if (save) {
         const parsed = preferenceSchemas[section].safeParse(tracker[section] ?? defaults[section]);
-        if (!parsed.success) { setError('Check your selections and use valid 24-hour times.'); return; }
+        if (!parsed.success) {
+          setError(section === 'workouts' ? 'Choose at least one workout type.' :
+            section === 'meals' ? 'Review the targets and foods to avoid.' : 'Check your selections and use valid 24-hour times.');
+          return;
+        }
         if (section === 'work') {
           const work = preferenceSchemas.work.parse(tracker.work ?? defaults.work);
           confirmed.preferences.work = work;
@@ -130,33 +147,80 @@ export default function SetupScreen() {
     setFromReview(false);
     setError('');
     if (next === 5 && !Object.keys(confirmed.preferences).length && !confirmed.habits.length && !confirmed.budget) void finish(confirmed);
-    else setStep(next);
+    else { setPanel(''); setStep(next); }
   }
 
   const addHabit = (name: string) => {
     const title = name.trim();
-    if (!title || habits.some((habit) => habit.name.toLowerCase() === title.toLowerCase()) || !habitDays.length) return;
+    if (habits.some((habit) => habit.name.toLowerCase() === title.toLowerCase())) { setError('This habit is already in your week. Choose Move to change it.'); return; }
+    setError('');
+    if (!title || !habitDays.length) return;
     setHabits([...habits, { id: makeUuid(), name: title, days: habitDays, window }]);
     setHabitName('');
   };
 
-  return <MealScreen title={headings[section]} subtitle={section === 'review' ? undefined : 'Setup · ' + (step + 1) + ' of 5'}>
+  const editing = habits.find((habit) => habit.id === panel);
+  const work = tracker.work;
+  const back = fromReview ? () => advance(false) : step > 0 ? () => visit(step - 1) : router.canGoBack() ? () => router.back() : undefined;
+  return <SetupFrame step={step} title={intro[section]} subtitle={subtitles[section]} onBack={back}
+    skip={section !== 'review' ? <Pressable style={{ minHeight: 44, justifyContent: 'center' }} accessibilityRole="button"
+      disabled={finishing} onPress={() => advance(false)}>
+      <Text style={[type.titleMd, { color: palette.primary }]}>{fromReview ? 'Cancel' : 'Do this later'}</Text>
+    </Pressable> : null}
+    footer={<>
+      {error ? <Text accessibilityRole="alert" style={[type.bodySm, { color: palette.error }]}>{error}</Text> : null}
+      {section === 'review' ? <GoalButton label={finishing ? 'Opening Today' : 'Open Today'} primary disabled={finishing} onPress={() => void finish(draft)} />
+        : <GoalButton label={fromReview ? 'Save changes' : ['Next: Meals', 'Next: Workouts', 'Next: Habits', 'Next: Budget', 'Review setup'][step]}
+            primary disabled={finishing} onPress={() => advance(true)} />}
+    </>}>
     {section === 'work' || section === 'meals' || section === 'workouts' ? (
       <TrackerEditor key={section} section={section as PreferenceKey} values={tracker} onChange={setTracker} />
     ) : null}
     {section === 'habits' ? <>
-      <PreferenceField title="Choose a window"><ChoiceGroup label="Time of day" value={window}
-        options={[{value:'morning',label:'Morning'}, {value:'afternoon',label:'Afternoon'}, {value:'evening',label:'Evening'}]} onChange={setWindow} />
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        {(['pick', 'custom'] as const).map((item) => <Pressable key={item} accessibilityRole="button"
+          style={{ flex: 1, flexDirection: 'row', gap: 6, justifyContent: 'center', alignItems: 'center', minHeight: 46,
+            borderColor: palette.primary, borderWidth: 1, borderRadius: radii.sm, backgroundColor: panel === item ? palette.surfaceContainer : palette.surface }}
+          onPress={() => setPanel(panel === item ? '' : item)}>
+          <Icon name="plus" size={18} /><Text style={[type.titleMd, { color: palette.primary }]}>{item === 'pick' ? 'Pick habits' : 'Add your own'}</Text>
+        </Pressable>)}
+      </View>
+      {panel ? <PreferenceField title={editing?.name ?? 'When does it fit?'}>
+        <SelectField label="Time of day" value={window} options={windows} onChange={setWindow} />
         <WeekdayChoices selected={habitDays} onChange={setHabitDays} />
-      </PreferenceField>
-      <ChoiceRow>{starterHabits.map((name) => <GoalButton key={name} label={name} disabled={habits.some((habit) => habit.name === name)}
-        onPress={() => addHabit(name)} />)}</ChoiceRow>
-      <PreferenceText label="Custom habit" value={habitName} onChange={setHabitName} />
-      <GoalButton label="Add habit" disabled={!habitName.trim()} onPress={() => addHabit(habitName)} />
-      {habits.map((habit) => <PreferenceField key={habit.id} title={habit.name}>
-        <PreferenceNote>{habit.window} · {habit.days.length} days</PreferenceNote>
-        <GoalButton label={'Remove ' + habit.name} onPress={() => setHabits(habits.filter((item) => item.id !== habit.id))} />
-      </PreferenceField>)}
+        {!habitDays.length && <PreferenceNote>Choose at least one day.</PreferenceNote>}
+        {panel === 'pick' ? <ChoiceRow>{starterHabits.map((name) => <GoalButton key={name} label={name}
+          disabled={!habitDays.length || habits.some((habit) => habit.name.toLowerCase() === name.toLowerCase())}
+          onPress={() => addHabit(name)} />)}</ChoiceRow> : panel === 'custom' ? <>
+          <PreferenceText label="Custom habit" value={habitName} onChange={setHabitName} />
+          <GoalButton label="Add habit" disabled={!habitName.trim() || !habitDays.length} onPress={() => addHabit(habitName)} />
+        </> : editing ? <>
+          <GoalButton label="Save schedule" disabled={!habitDays.length} onPress={() => {
+            setHabits(habits.map((habit) => habit.id === panel ? { ...habit, days: habitDays, window } : habit)); setPanel('');
+          }} />
+          <GoalButton label={'Remove ' + editing.name} onPress={() => { setHabits(habits.filter((habit) => habit.id !== panel)); setPanel(''); }} />
+        </> : null}
+        <GoalButton label="Done" onPress={() => setPanel('')} />
+      </PreferenceField> : null}
+      {windows.map(({ value, label, icon }) => {
+        const group = habits.filter((habit) => habit.window === value);
+        return <View key={value} style={{ backgroundColor: palette.surfaceContainer, borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32 }}>
+            <Icon name={icon} /><Text style={[type.headlineMd, { color: palette.primary }]}>{label}</Text>
+            {value === 'afternoon' && work?.shared && work.mode !== 'shifts' ? <PreferenceNote>{work.shared.start}–{work.shared.end}</PreferenceNote> : null}
+          </View>
+          {group.map((habit) => <Pressable key={habit.id} accessibilityRole="button" accessibilityLabel={'Move ' + habit.name}
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8, borderTopWidth: 1, borderColor: palette.outlineVariant }}
+            onPress={() => { setPanel(habit.id); setWindow(habit.window); setHabitDays(habit.days); }}>
+            <Text style={[type.titleMd, { flex: 1, color: palette.primary }]}>{habit.name}</Text>
+            <PreferenceNote>Move  ›</PreferenceNote>
+          </Pressable>)}
+          {!group.length && <Pressable accessibilityRole="button" accessibilityLabel={'Add to ' + label}
+            style={{ minHeight: 44, justifyContent: 'center' }} onPress={() => {
+              setWindow(value); setHabitDays(value === 'afternoon' && work?.days.length ? work.days : [1,2,3,4,5,6,0]); setPanel('pick');
+            }}><PreferenceNote>＋ Add habit</PreferenceNote></Pressable>}
+        </View>;
+      })}
     </> : null}
     {section === 'budget' ? <>
       <PreferenceField title="Expected income"><NumberField label="Monthly income" unit="R" showStepper={false} value={budget.income} onChangeText={(income) => setBudget({ ...budget, income })} /></PreferenceField>
@@ -175,17 +239,23 @@ export default function SetupScreen() {
       <PreferenceNote>Choose a section to review it. You can change these settings later.</PreferenceNote>
       {steps.slice(0, 5).map((item, index) => {
         const isSet = index < 3 ? draft.preferences[item as PreferenceKey] : item === 'habits' ? draft.habits.length : draft.budget;
-        return isSet ? <GoalButton key={item} label={headings[item]} onPress={() => { setFromReview(true); visit(index); }} /> : null;
+        if (!isSet || item === 'review') return null;
+        const { meals, workouts, work } = draft.preferences;
+        const summary = {
+          work: work?.mode === 'shifts' ? 'Shift schedule' : work?.days.length ? work.days.length + ' workdays' : 'No usual workdays',
+          meals: meals ? [meals.servings + (meals.servings === 1 ? ' serving per meal' : ' servings per meal'),
+            meals.minutes + ' min', meals.targets?.calories ? meals.targets.calories + ' kcal/day' : ''].filter(Boolean).join(' · ') : '',
+          workouts: workouts ? (workouts.weekdays.length ? workouts.weekdays.length + ' days' : 'Flexible days') + ' · ' + workouts.minutes + ' min' : '',
+          habits: draft.habits.map((habit) => habit.name).join(', '),
+          budget: [draft.budget?.incomeCents != null && 'Income', draft.budget?.bill?.name, draft.budget?.goal?.name].filter(Boolean).join(' · '),
+        };
+        return <Pressable key={item} accessibilityRole="button" onPress={() => { setFromReview(true); visit(index); }}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 15, borderRadius: radii.md, backgroundColor: palette.surfaceContainer }}>
+          <View style={{ flex: 1, gap: 5 }}><Text style={[type.titleLg, { color: palette.primary }]}>{headings[item]}</Text>
+            <PreferenceNote>{summary[item]}</PreferenceNote></View>
+          <Text style={[type.titleMd, { color: palette.primary }]}>Edit  ›</Text>
+        </Pressable>;
       })}
     </> : null}
-    {error ? <PreferenceNote>{error}</PreferenceNote> : null}
-    <View style={{ gap: spacing.sm, paddingBottom: spacing.md, backgroundColor: palette.surface }}>
-      {section === 'review' ? <GoalButton label={finishing ? 'Opening Today' : 'Open Today'} primary disabled={finishing} onPress={() => void finish(draft)} />
-        : <>
-          <GoalButton label={fromReview ? 'Save changes' : section === 'budget' ? 'Review setup' : 'Continue'} primary disabled={finishing} onPress={() => advance(true)} />
-          <GoalButton label={fromReview ? 'Cancel' : 'Do this later'} disabled={finishing} onPress={() => advance(false)} />
-        </>}
-      {step > 0 && !fromReview ? <GoalButton label="Previous step" disabled={finishing} onPress={() => visit(step - 1)} /> : null}
-    </View>
-  </MealScreen>;
+  </SetupFrame>;
 }

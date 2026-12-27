@@ -7,7 +7,7 @@ const indexPath = path.join(dist, 'index.html');
 const basePath = process.env.PAGES_BASE_PATH?.replace(/\/$/, '') ?? '';
 let html = fs.readFileSync(indexPath, 'utf8');
 const metadata = `
-    <meta name="theme-color" content="#0c0e10" />
+    <meta name="theme-color" content="#fbf9f4" />
     <meta name="application-name" content="Luminary" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

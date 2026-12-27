@@ -13,11 +13,11 @@ export default function TabsLayout() {
         screenOptions={{
           headerShown: false,
           tabBarShowLabel: true,
-          tabBarLabelStyle: type.bodySm,
+          tabBarLabelStyle: { ...type.bodySm, paddingBottom: 2 },
           tabBarActiveTintColor: palette.primary,
           tabBarInactiveTintColor: palette.onSurfaceVariant,
           tabBarActiveBackgroundColor: palette.surfaceContainer,
-          tabBarItemStyle: { borderRadius: radii.lg, marginHorizontal: spacing.xs },
+          tabBarItemStyle: { borderRadius: radii.md, marginHorizontal: spacing.xs, overflow: 'hidden' },
           tabBarStyle: {
             borderTopWidth: 0,
             backgroundColor: palette.surface,
@@ -47,7 +47,7 @@ export default function TabsLayout() {
           name="log"
           options={{
             title: 'Trackers',
-            tabBarIcon: ({ color }) => <Icon name="journal" color={color} />,
+            tabBarIcon: ({ color }) => <Icon name="grid" color={color} />,
           }}
         />
         <Tabs.Screen

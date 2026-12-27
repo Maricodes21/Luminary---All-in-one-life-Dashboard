@@ -33,8 +33,8 @@ export function WeekDateStrip({ date, onChange, activity }: {
 
 const styles = StyleSheet.create({
   days: { gap: spacing.xs },
-  day: { minWidth: 44, minHeight: 52, alignItems: 'center', justifyContent: 'center', padding: spacing.xs, borderRadius: radii.sm },
-  active: { backgroundColor: palette.primary },
-  activeText: { color: palette.onPrimary },
+  day: { minWidth: 40, minHeight: 56, alignItems: 'center', justifyContent: 'center', padding: spacing.xs, borderRadius: radii.sm },
+  active: { backgroundColor: palette.surfaceContainer },
+  activeText: { color: palette.primary, fontWeight: '800' },
   text: { color: palette.onSurface },
 });

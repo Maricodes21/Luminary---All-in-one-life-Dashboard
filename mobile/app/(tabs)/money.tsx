@@ -197,7 +197,7 @@ export default function MoneyScreen() {
       >
         <View style={styles.headerRow}>
           <View style={styles.headerCopy}>
-            <Text accessibilityRole="header" style={[type.displaySm, { color: palette.onSurface, marginTop: spacing.xs }]}>
+            <Text accessibilityRole="header" style={[type.displayMd, { color: palette.primary }]}>
               Budget
             </Text>
           </View>
@@ -207,7 +207,7 @@ export default function MoneyScreen() {
             accessibilityRole="button"
             accessibilityLabel="Add expense"
           >
-            <Text style={[type.titleMd, { color: palette.onPrimary }]}>Add expense</Text>
+            <Text style={[type.titleMd, { color: palette.onAction }]}>Add expense</Text>
           </Pressable>
         </View>
 
@@ -217,18 +217,16 @@ export default function MoneyScreen() {
           <>
             <BudgetLedgerCard transactions={history} />
 
-            <View style={styles.spaced}>
-              <View style={styles.actionGrid}>
-                <QuickActionTile icon="receipt" label="Grocery allowance" onPress={() => router.push('/grocery-budget')}
-                  detail={allowance ? formatRand(groceryRemaining(allowance, expenses, today)) + ' left this ' + allowance.period : 'Set a weekly or monthly amount'} />
-                <QuickActionTile
-                  icon="trend"
-                  label="Income & budget"
-                  detail="Monthly plan and limits"
-                  accent={palette.tertiary}
-                  onPress={() => setBudgetOpen(true)}
-                />
-              </View>
+            <View style={[styles.spaced, { gap: spacing.sm }]}>
+              <QuickActionTile icon="receipt" label="Grocery allowance" onPress={() => router.push('/grocery-budget')}
+                detail={allowance ? formatRand(groceryRemaining(allowance, expenses, today)) + ' left this ' + allowance.period : 'Set a weekly or monthly amount'} />
+              <QuickActionTile
+                icon="trend"
+                label="Income & budget"
+                detail="Monthly plan and limits"
+                accent={palette.tertiary}
+                onPress={() => setBudgetOpen(true)}
+              />
             </View>
 
             {prompts.length > 0 ? <View style={styles.spaced}>
@@ -636,15 +634,16 @@ function TransactionRow({ transaction }: { transaction: { name: string; date: st
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.surface },
   content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: spacing.md },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
+  actionGrid: { gap: spacing.sm },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, marginBottom: 16 },
   headerCopy: { flex: 1, minWidth: 0 },
   headerAction: {
     minHeight: spacing['2xl'],
     paddingHorizontal: spacing.md,
-    borderRadius: radii.lg,
+    borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: palette.primary,
+    backgroundColor: palette.action,
   },
   spaced: { marginTop: spacing.xl },
   monthSummary: {
@@ -661,8 +660,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: palette.surfaceContainerHigh,
   },
-  actionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   sectionHeader: {
+    marginTop: 14,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'baseline',

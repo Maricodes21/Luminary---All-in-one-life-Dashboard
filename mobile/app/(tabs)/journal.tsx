@@ -765,9 +765,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.md,
-    backgroundColor: palette.primary,
+    backgroundColor: palette.action,
   },
-  primaryButtonText: { color: palette.onPrimary },
+  primaryButtonText: { color: palette.onAction },
   buttonMuted: { opacity: 0.42 },
   entryCard: { gap: spacing.xs },
   entryHeader: {

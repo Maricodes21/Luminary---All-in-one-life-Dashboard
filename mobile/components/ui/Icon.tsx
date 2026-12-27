@@ -15,6 +15,9 @@ import { palette } from '@luminary/design-system';
  */
 
 export type IconName =
+  | 'sunrise' | 'briefcase' | 'moon'
+  | 'grid' | 'sun' | 'tasks'
+  | 'gym' | 'pulse' | 'bike' | 'yoga'
   | 'home'
   | 'journal'
   | 'meals'
@@ -54,6 +57,16 @@ export type IconProps = {
 
 // Minimal icon paths. Will graduate to a curated set in Phase 5.
 const paths: Record<IconName, () => React.ReactNode> = {
+  sunrise: () => <Path d="M2 17h20M6 21h12M6 17a6 6 0 0 1 12 0M2 12h2m16 0h2M12 3v4M4 5l3 3m13-3-3 3" stroke="currentColor" strokeWidth={1.7} fill="none" strokeLinecap="round" />,
+  briefcase: () => <Path d="M3 7h18v13H3zM8 7V4h8v3M3 12h18m-10 0v2h2v-2" stroke="currentColor" strokeWidth={1.7} fill="none" strokeLinejoin="round" />,
+  moon: () => <Path d="M10 2a10 10 0 1 0 12 12A10 10 0 0 1 10 2Z" stroke="currentColor" strokeWidth={1.7} fill="none" strokeLinejoin="round" />,
+  grid: () => <Path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" fill="none" />,
+  sun: () => <Path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" fill="none" />,
+  tasks: () => <Path d="M3 3h18v18H3zM7 12l3 3 7-7" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" fill="none" />,
+  gym: () => <Path d="M2 10v4m3-7v10h3V7zm3 5h8m0-5v10h3V7zm6 3v4" stroke="currentColor" strokeWidth={1.7} fill="none" strokeLinecap="round" strokeLinejoin="round" />,
+  pulse: () => <Path d="M1 13h5l3-9 4 16 3-11 2 4h5" stroke="currentColor" strokeWidth={1.7} fill="none" strokeLinejoin="round" />,
+  bike: () => <Path d="M9 16a4 4 0 1 1-8 0 4 4 0 1 1 8 0m14 0a4 4 0 1 1-8 0 4 4 0 1 1 8 0M5 16l4-8h7l-5 8H5m6 0L7 5H5m14 11L15 4h3" stroke="currentColor" strokeWidth={1.5} fill="none" strokeLinejoin="round" />,
+  yoga: () => <Path d="M14 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0M3 14l6-6h6l6 6m-9-6v7m-6 1c-5 2-1 6 6 3 7 3 11-1 6-3l-6 3-6-3" stroke="currentColor" strokeWidth={1.6} fill="none" strokeLinecap="round" />,
   home: () => (
     <Path
       d="M3 11l9-8 9 8v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2v-9z"

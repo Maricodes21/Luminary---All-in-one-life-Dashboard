@@ -1,5 +1,5 @@
 import { Pressable, Text, StyleSheet, ViewStyle } from 'react-native';
-import { palette, radii, spacing, type, ghostBorder } from '@luminary/design-system';
+import { palette, radii, spacing, type } from '@luminary/design-system';
 
 export type ChipProps = {
   label: string;
@@ -10,12 +10,6 @@ export type ChipProps = {
   style?: ViewStyle;
 };
 
-/**
- * Chip — mood/action selectable.
- *
- * Default: surface-container-high background with a ghost border (no 1px line — uses 15% opacity outline-variant).
- * Selected: tint @ 18% bg, accent text + accent border.
- */
 export function Chip({ label, selected = false, accent = palette.primary, onPress, disabled = false, style }: ChipProps) {
   const isDisabled = disabled || !onPress;
   return (
@@ -27,15 +21,15 @@ export function Chip({ label, selected = false, accent = palette.primary, onPres
       style={({ pressed }) => [
         styles.base,
         {
-          backgroundColor: selected ? `${accent}30` : palette.surfaceContainerHigh,
-          borderColor: selected ? `${accent}80` : ghostBorder(0.15),
+          backgroundColor: selected ? accent : palette.surface,
+          borderColor: accent,
         },
         isDisabled && styles.disabled,
         pressed && { opacity: 0.85 },
         style,
       ]}
     >
-      <Text style={[type.bodySm, { color: selected ? accent : palette.onSurface, fontWeight: '600' }]}>{label}</Text>
+      <Text style={[type.bodySm, { color: selected ? palette.onPrimary : palette.onSurface, fontWeight: '600' }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -44,8 +38,8 @@ const styles = StyleSheet.create({
   base: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    borderRadius: radii.md,
-    borderWidth: 1, // ghost border only — color comes from ghostBorder() at 15% opacity per design system.
+    minHeight: 42, justifyContent: 'center', borderRadius: radii.pill,
+    borderWidth: 1,
   },
   disabled: { opacity: 0.62 },
 });

@@ -1,3 +1,4 @@
+import { estimateDailyTargets } from './targetEstimate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { contributionProjection, monthlyLedger } from './budgetLedger';
@@ -52,4 +53,22 @@ test('overnight quiet hours defer a late reminder to the next local day', () => 
   const when = reminderTime(item, defaultReminders);
   assert.equal(localDateKey(when), '2026-12-24');
   assert.equal(when.getHours(), 7);
+});
+
+test('estimates use the chosen goal and activity, reconcile macros and reject unsuitable deficits', () => {
+  const body = { age: 30, weightKg: 70, heightCm: 170, activityLevel: 'moderate', sex: 'female' } as const;
+  const maintenance = estimateDailyTargets({ ...body, goal: 'maintain' });
+  assert.equal(maintenance.bmi?.toFixed(1), '24.2');
+  assert.equal(maintenance.adjustment, 0);
+  for (const goal of ['gain', 'lose'] as const) {
+    const estimate = estimateDailyTargets({ ...body, goal });
+    assert.ok(estimate.targets);
+    assert.equal(estimate.adjustment, goal === 'gain' ? 300 : -350);
+    const { calories, proteinG, carbsG, fatG } = estimate.targets;
+    assert.ok(Math.abs(calories - (proteinG + carbsG) * 4 - fatG * 9) <= 2);
+  }
+  assert.ok(estimateDailyTargets({ ...body, activityLevel: 'high', goal: 'maintain' }).targets!.calories > maintenance.targets!.calories);
+  assert.ok(estimateDailyTargets({ ...body, goal: 'lose', weightKg: 50 }).error);
+  assert.ok(estimateDailyTargets({ ...body, goal: 'gain', age: 15 }).error);
+  assert.ok(estimateDailyTargets({ ...body, goal: 'maintain', heightCm: 0 }).error);
 });

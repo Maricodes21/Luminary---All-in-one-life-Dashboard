@@ -136,7 +136,7 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
           <Icon name="close" size={18} color={palette.onSurface} />
         </Pressable>}
         <View style={{ flex: 1 }}>
-          <Text accessibilityRole="header" style={[type.displaySm, { color: palette.onSurface }]}>
+          <Text accessibilityRole="header" style={[type.displayMd, { color: palette.primary }]}>
             Profile
           </Text>
         </View>
@@ -155,8 +155,10 @@ export function ProfileSettingsScreen({ tab = false }: { tab?: boolean }) {
       </Card>
 
       <Card>
-        <GoalButton label="Tracker preferences" onPress={() => router.push('/tracker-preferences')} />
-        <GoalButton label="Reminders & quiet hours" onPress={() => router.push('/reminders')} />
+        <View style={{ gap: 8 }}>
+          <GoalButton label="Tracker preferences" onPress={() => router.push('/tracker-preferences')} />
+          <GoalButton label="Reminders & quiet hours" onPress={() => router.push('/reminders')} />
+        </View>
         <SectionLabel>Evening reminder</SectionLabel>
         {Platform.OS === 'web' ? <Text style={[type.bodyMd, { color: palette.onSurfaceVariant, marginTop: spacing.sm }]}>
           Reminders are available in the mobile app.
@@ -318,7 +320,7 @@ function formatTime(hour: number, minute: number) {
 const styles = StyleSheet.create({
   settingAction: { minHeight: spacing['2xl'], flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
   root: { flex: 1, backgroundColor: palette.surface },
-  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: spacing.md, gap: spacing.md },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, gap: 16 },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   iconButton: {
     width: 44,

@@ -8,7 +8,6 @@ import { CalorieRing } from '@/components/meals/CalorieRing';
 import { DynamicMealCard } from '@/components/meals/DynamicMealCard';
 import { MacroProgress } from '@/components/meals/MacroProgress';
 import { MealsSegmentedControl, type MealsMode } from '@/components/meals/MealsSegmentedControl';
-import { Card } from '@/components/ui/Card';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { QuickActionTile } from '@/components/ui/QuickActionTile';
 import { Icon } from '@/components/ui/Icon';
@@ -120,53 +119,64 @@ export default function MealsScreen() {
       >
         <View style={styles.header}>
           <View style={styles.headerCopy}>
-            <Text accessibilityRole="header" style={[type.displaySm, { color: palette.onSurface }]}>
+            <Text accessibilityRole="header" style={[type.displayMd, { color: palette.primary }]}>
               Meals
             </Text>
           </View>
           <View style={styles.headerActions}>
+            {mode === 'plan' && <Pressable style={[styles.secondaryIconButton, { paddingHorizontal: 7 }]} onPress={() => setCaptureOpen(true)}
+              accessibilityRole="button" accessibilityLabel="Log a meal"><Icon name="plus" size={22} /></Pressable>}
             {mode === 'plan' && plan ? (
               <Pressable
                 onPress={() => router.push('/meals/shopping-list')}
-                style={styles.secondaryIconButton}
+                style={[styles.secondaryIconButton, { paddingHorizontal: 8 }]}
                 accessibilityRole="button"
                 accessibilityLabel="Open shopping list"
               >
                 <Icon name="receipt" color={palette.primary} size={20} />
               </Pressable>
             ) : null}
-            <Pressable
-              onPress={() => setCaptureOpen(true)}
-              style={styles.primaryIconButton}
-              accessibilityRole="button"
-              accessibilityLabel="Log a meal"
-            >
-              <Text style={[type.titleMd, { color: palette.onPrimary }]}>Log a meal</Text>
+            <Pressable style={styles.secondaryIconButton} accessibilityRole="button" accessibilityLabel="All trackers" onPress={() => router.navigate('/(tabs)/log')}>
+              <Icon name="grid" size={18} /><Text style={[type.titleMd, { color: palette.primary }]}>All trackers</Text>
             </Pressable>
           </View>
         </View>
 
         <MealsSegmentedControl value={mode} onChange={setMode} />
-
         {mode === 'today' && diaryDate !== today ? (
           <QuickActionTile icon="calendar" label={diaryDate} detail="Return to today" onPress={() => router.setParams({ date: today })} />
         ) : null}
-        {mode === 'today' && upcomingEntry ? (
-          <QuickActionTile icon="meals" label={upcomingEntry.name} detail="Next planned meal · Review portion" onPress={() => openPlannedRecipe(upcomingEntry)} />
-        ) : null}
+        {mode === 'today' && <View style={styles.diaryHeader}>
+          <Text style={[type.bodyMd, { color: palette.primary, flex: 1 }]}>{new Date(diaryDate + 'T12:00:00').toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}</Text>
+          <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/history', params: { filter: 'meals', date: diaryDate } })} style={styles.textButton}>
+            <Text style={[type.titleMd, { color: palette.primary }]}>History  ›</Text>
+          </Pressable>
+        </View>}
         {mode === 'today' ? (
           <TodayMode
             user={user}
             meals={todayMeals}
+            nextMeal={upcomingEntry ? <QuickActionTile icon="calendar" label={upcomingEntry.name} detail="Next planned meal · Review portion" onPress={() => openPlannedRecipe(upcomingEntry)} /> : null}
+            shortcuts={<View style={styles.captureBar}>
+              {([
+                ['search', 'Search', '/meals/search'], ['barcode', 'Scan', '/meals/camera?mode=barcode'],
+                ['camera', 'Photo', '/meals/camera'], ['plus', 'Quick add', ''],
+              ] as const).map(([icon, label, route]) => <Pressable key={label} accessibilityRole="button"
+                accessibilityLabel={route ? label : 'Log a meal'} style={styles.captureItem}
+                onPress={() => route ? openCaptureRoute(route) : setCaptureOpen(true)}>
+                <Icon name={icon} size={24} /><Text style={[type.bodyMd, { color: palette.primary }]}>{label}</Text>
+              </Pressable>)}
+            </View>}
             target={target}
             totals={totals}
             remainingCalories={remainingCalories}
-            profileStale={profileStale && !staleDismissed}
+            profileStale={foodPreferences?.targets === undefined && profileStale && !staleDismissed}
             onDismissStale={() => setStaleDismissed(true)}
             onEditMeal={(meal) =>
               router.push({ pathname: meal.components?.length ? '/meals/manual-parts' : '/meals/manual', params: { id: meal.id } })
             }
             onDeleteMeal={confirmMealDelete}
+            onUpdateProfile={() => router.push('/meals/profile')}
             onOpenProfile={() => router.push({ pathname: '/tracker-preferences', params: { section: 'meals' } })}
             onOpenRecipe={(recipeId) =>
               router.push({ pathname: '/meals/recipe', params: { id: recipeId } })
@@ -271,6 +281,9 @@ function TodayMode({
   onEditMeal,
   onDeleteMeal,
   onOpenProfile,
+  onUpdateProfile,
+  nextMeal,
+  shortcuts,
   onOpenRecipe,
   onReviewRecipe,
 }: {
@@ -283,13 +296,16 @@ function TodayMode({
   onDismissStale: () => void;
   onEditMeal: (meal: MealLogRecord) => void;
   onDeleteMeal: (meal: MealLogRecord) => void;
+  nextMeal: React.ReactNode;
+  shortcuts: React.ReactNode;
   onOpenProfile: () => void;
+  onUpdateProfile: () => void;
   onOpenRecipe: (recipeId: string) => void;
   onReviewRecipe: (recipeId: string, entryId?: string) => void;
 }) {
   return (
     <>
-      <Card style={styles.nutritionCard}>
+      <View style={styles.nutritionCard}>
         <CalorieRing consumed={totals.calories} target={target?.calories ?? null} />
         <View style={styles.macroColumn}>
           <MacroProgress
@@ -302,27 +318,25 @@ function TodayMode({
             label="Carbs"
             value={totals.carbsG}
             target={target?.carbsG ?? null}
-            color={palette.tertiary}
+            color={palette.carbs}
           />
           <MacroProgress
             label="Fat"
             value={totals.fatG}
             target={target?.fatG ?? null}
-            color={palette.secondary}
+            color={palette.fats}
           />
-          <Pressable onPress={onOpenProfile} accessibilityRole="button">
-            <Text style={[type.bodySm, { color: palette.primary, marginTop: spacing.sm }]}>
-              {user?.profile
-                ? `Based on ${user.profile.weightKg} kg  /  updated ${formatShortDate(user.profile.updatedAt)}`
-                : 'Set your nutrition profile'}
+          <Pressable onPress={onOpenProfile} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Text style={[type.titleMd, { color: palette.primary }]}>
+              {target ? 'Daily targets  ›' : 'Set targets  ›'}
             </Text>
           </Pressable>
         </View>
-      </Card>
+      </View>
 
       {profileStale ? (
         <View style={styles.reminder}>
-          <Pressable onPress={onOpenProfile} style={styles.reminderCopy} accessibilityRole="button">
+          <Pressable onPress={onUpdateProfile} style={styles.reminderCopy} accessibilityRole="button">
             <Icon name="trend" size={20} color={palette.secondary} />
             <Text style={[type.bodySm, { color: palette.onSurface, flex: 1 }]}>
               Update weight and targets
@@ -337,15 +351,6 @@ function TodayMode({
           </Pressable>
         </View>
       ) : null}
-
-      <SmartSuggestion
-        user={user}
-        target={target}
-        remainingCalories={remainingCalories}
-        meals={meals}
-        onOpenRecipe={onOpenRecipe}
-        onReviewRecipe={onReviewRecipe}
-      />
 
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
@@ -374,6 +379,17 @@ function TodayMode({
           ) : null}
         </View>
       </View>
+      {nextMeal}
+      {shortcuts}
+      <SmartSuggestion
+        user={user}
+        target={target}
+        remainingCalories={remainingCalories}
+        meals={meals}
+        onOpenRecipe={onOpenRecipe}
+        onReviewRecipe={onReviewRecipe}
+      />
+
     </>
   );
 }
@@ -739,9 +755,6 @@ export function shouldIncludeSnack(
 }
 
 
-function formatShortDate(value: string) {
-  return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
 function formatTime(value: string) {
   return new Date(value).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
@@ -763,27 +776,22 @@ const styles = StyleSheet.create({
   lookupOptions: { gap: spacing.xs, marginHorizontal: spacing.sm, marginBottom: spacing.sm, borderRadius: radii.md, backgroundColor: palette.surfaceContainerLow },
   root: { flex: 1, backgroundColor: palette.surface },
   pressed: { opacity: 0.74 },
-  content: { width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: spacing.md, gap: spacing.md },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  content: { width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: 18, gap: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between' },
+  headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 },
+  diaryHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  captureBar: { flexDirection: 'row', backgroundColor: palette.surfaceContainer, borderRadius: radii.md, paddingVertical: 9 },
+  captureItem: { flex: 1, alignItems: 'center', gap: 5, minHeight: 50, justifyContent: 'center' },
   secondaryIconButton: {
-    width: 44,
+    flexDirection: 'row', gap: 6, paddingHorizontal: 10,
     height: 44,
     borderRadius: radii.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: palette.surfaceContainerHigh,
+    backgroundColor: palette.surfaceContainer,
   },
-  headerCopy: { flex: 1, minWidth: 0 },
-  primaryIconButton: {
-    minHeight: spacing['2xl'],
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.primary,
-  },
-  nutritionCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  headerCopy: { flexGrow: 1, minWidth: 105 },
+  nutritionCard: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 8, borderBottomWidth: 1, borderColor: palette.outlineVariant },
   macroColumn: { flex: 1, minWidth: 0, gap: spacing.sm },
   reminder: {
     flexDirection: 'row',

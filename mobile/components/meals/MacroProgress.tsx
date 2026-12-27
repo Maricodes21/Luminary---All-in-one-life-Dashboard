@@ -42,7 +42,7 @@ export function MacroProgress({ label, value, target, color, unit = 'g' }: Macro
 
   const amount = Math.round(value);
   const maximum = target == null ? null : Math.round(target);
-  const amountLabel = maximum == null ? `${amount} ${unit}` : `${amount} of ${maximum} ${unit}`;
+  const amountLabel = maximum == null ? `${amount} ${unit}` : `${amount} / ${maximum} ${unit}`;
 
   return (
     <View
@@ -53,8 +53,8 @@ export function MacroProgress({ label, value, target, color, unit = 'g' }: Macro
       accessibilityValue={maximum == null ? { text: amountLabel } : { min: 0, max: maximum, now: Math.min(maximum, amount), text: amountLabel }}
     >
       <View style={styles.copy}>
-        <Text style={[type.labelSm, styles.label]}>{label}</Text>
-        <Text style={[type.labelSm, styles.value]}>{amountLabel}</Text>
+        <Text style={[type.titleMd, styles.label]}>{label}</Text>
+        <Text style={[type.bodySm, styles.value]}>{amountLabel}</Text>
       </View>
       {maximum != null ? (
         <View style={styles.track}>
@@ -67,7 +67,7 @@ export function MacroProgress({ label, value, target, color, unit = 'g' }: Macro
 
 const styles = StyleSheet.create({
   root: { gap: spacing.xs },
-  copy: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: spacing.sm },
+  copy: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 3 },
   label: { color: palette.onSurfaceVariant },
   value: { color: palette.onSurface },
   track: { height: 6, overflow: 'hidden', borderRadius: radii.pill, backgroundColor: palette.surfaceContainerHighest },
