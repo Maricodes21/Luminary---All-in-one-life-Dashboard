@@ -493,3 +493,15 @@ test('logged canonical snack identities are excluded from snack recommendations'
   assert.equal(result.primary?.id, dinnerRecipe.id);
   assert.equal(result.snack, null);
 });
+
+test('snack limits keep the selected main meals and recalculate nutrition gaps', () => {
+  for (const snackLimit of [0, 1]) {
+    const { entries } = buildCatalogPlan({ recipes: recipeCatalog, profile, target, weekOf: '2026-07-13',
+      options: { days: 2, mealTypes: ['breakfast', 'lunch', 'dinner'], snackLimit } });
+    for (const day of ['2026-07-13','2026-07-14']) {
+      const meals = entries.filter((item) => item.localDate === day);
+      assert.equal(meals.filter((item) => item.mealType !== 'snack').length, 3);
+      assert.ok(meals.filter((item) => item.mealType === 'snack').length <= snackLimit);
+    }
+  }
+});

@@ -23,7 +23,7 @@ export function WindowEditor({ values, onChange, used }: {
   const valid = workScheduleSchema.safeParse({ ...emptyWork, windows: next }).success;
   const workDays = usualWorkdays(work).length;
   return <View style={{ gap: 10 }}>
-    <PreferenceNote>Set a time range for each part of your day. Work uses the hours in your usual week.</PreferenceNote>
+    <PreferenceNote>These windows appear in Habits and Plan, even when empty. Work appears on scheduled days.</PreferenceNote>
     {[...windows].sort((a,b) => a.start.localeCompare(b.start)).map((item) =>
       <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'Edit ' + item.name}
         onPress={() => edit(item)} style={{ flexDirection: 'row', minHeight: 48, alignItems: 'center', gap: 8 }}>

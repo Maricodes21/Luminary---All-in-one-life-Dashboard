@@ -82,6 +82,10 @@ const server = http.createServer(async (request, response) => {
       }
       return json([], 201);
     }
+    if (table === 'meal_plan_entries' && request.method === 'DELETE') {
+      entries.delete(url.searchParams.get('id').replace('eq.', ''));
+      return json([]);
+    }
     if (table === 'meal_plans') {
       return json([...plans.values()].map((plan) => ({
         ...plan, meal_plan_entries: [...entries.values()].filter((entry) => entry.plan_id === plan.id),
@@ -93,7 +97,7 @@ const server = http.createServer(async (request, response) => {
         onboardingComplete = Boolean(profile.onboarding_complete);
         return json([], 201);
       }
-      return json({ onboarding_complete: onboardingComplete, display_name: 'Test Account', goals: [] });
+      return json({ onboarding_complete: onboardingComplete, display_name: 'Mari', goals: [] });
     }
     if (table === 'tracker_preferences') return json([...trackerPrefs.values()]);
     if (table === 'save_tracker_preference') {
@@ -287,6 +291,11 @@ async function run() {
       const days = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0).getDate();
       await page.getByText(days + ' meals and snacks', { exact: true }).waitFor();
 
+      const remove = page.getByRole('button', { name: /^Remove dinner / }).first();
+      await remove.click();
+      await page.getByText((days - 1) + ' meals and snacks', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Next plan day' }).click();
+      await remove.waitFor();
       await page.goto(origin + '/health');
       await page.getByRole('button', { name: /Plan your first week/ }).click();
       await page.getByRole('button', { name: /Gym Machines and weights/ }).click();
@@ -319,12 +328,95 @@ async function run() {
 
       await page.goto(origin + '/tasks-notes?capture=note');
       await page.getByRole('textbox', { name: 'Title' }).fill('Book idea');
-      await page.getByRole('textbox', { name: 'Node body' }).fill('Private test note content');
-      await page.getByRole('button', { name: 'Save node' }).click();
+      await page.getByRole('textbox', { name: 'Note body' }).fill('Private test note content');
+      await page.getByRole('button', { name: 'Save note' }).click();
       await page.goto(origin + '/history');
-      await page.getByRole('button', { name: 'Book idea Node' }).waitFor();
+      await page.getByRole('button', { name: 'Book idea Note' }).waitFor();
       assert.equal(await page.getByText('Private test note content', { exact: true }).count(), 0);
       console.log('Passed pilot UI: monthly meal preview, mixed workout save, shared grocery spending, dated task and private note.');
+    }
+    if (process.argv.includes('--schedule')) {
+      await page.goto(origin + '/');
+      await page.getByRole('heading', { name: 'Good afternoon, Mari', exact: true }).waitFor();
+      await page.goto(origin + '/habits');
+      await page.getByRole('button', { name: 'Edit windows' }).click();
+      await page.getByRole('button', { name: 'Edit Afternoon' }).click();
+      await page.getByLabel('Window name', { exact: true }).fill('After lunch');
+      await page.getByRole('button', { name: 'Apply window' }).click();
+      await page.getByRole('button', { name: 'Add window', exact: true }).click();
+      await page.getByLabel('Window name', { exact: true }).fill('Wind down');
+      for (const [field, value] of [['Start time', '21:00'], ['End time', '21:30']]) {
+        await page.getByRole('button', { name: new RegExp('^' + field + ',') }).click();
+        await page.getByLabel('Find ' + field, { exact: true }).fill(value);
+        await page.getByRole('radio', { name: value, exact: true }).click();
+      }
+      await page.getByRole('button', { name: 'Apply window' }).click();
+      await page.getByRole('button', { name: 'Save preferences' }).click();
+      await waitUntil(() => trackerPrefs.get('work')?.settings.windows.some((w) => w.name === 'After lunch'), 'Habit window missing');
+      await page.goto(origin + '/plan');
+      await page.getByText('After lunch', {exact:true}).first().waitFor();
+      if (process.env.LUMINARY_QA_PHOTOS) await page.screenshot({ path:path.join(process.env.LUMINARY_QA_PHOTOS, 'windowchange.png') });
+      await page.getByRole('button', {name:'Add habit to Wind down'}).click();
+      await page.getByRole('button', {name:/Time window, Wind down/}).waitFor();
+      await page.goto(origin + '/plan');
+      await page.getByRole('button', { name: 'Add to plan' }).click();
+      await page.getByRole('button', { name: 'Meal times', exact:true }).click();
+      if (process.env.LUMINARY_QA_PHOTOS) await page.screenshot({ path:path.join(process.env.LUMINARY_QA_PHOTOS, 'mealtimes.png') });
+      await page.getByRole('button', {name:/Lunch, 12:30/}).click();
+      await page.getByLabel('Find Lunch').fill('11:06');
+      await page.getByRole('radio', {name:'11:06'}).click();
+      await page.getByRole('button', { name: 'Save preferences', exact:true }).click();
+      await page.getByText('11:06 · Lunch', {exact:true}).waitFor();
+      await page.reload();
+      await page.getByText('11:06 · Lunch', {exact:true}).waitFor();
+      await page.getByRole('button', { name: 'Add habit to After lunch' }).waitFor();
+      assert.equal(trackerPrefs.get('meals').settings.mealTimes.lunch, '11:06');
+      if (process.env.LUMINARY_QA_PHOTOS) await page.screenshot({ path: path.join(process.env.LUMINARY_QA_PHOTOS, 'newplan.png') });
+      await page.getByRole('button', { name: 'Log ' + lunch, exact: true }).click();
+      await page.getByRole('button', { name: 'Remove from plan', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Go back', exact: true }).first().click();
+      await page.getByText('11:06 · Lunch', { exact: true }).waitFor();
+      // Two entries can share a meal type and a date. Delete just one and
+      // verify the surviving entry, its diary neighbours and the other dates.
+      for (const key of ['one', 'two']) {
+        const id = 'snack-' + key;
+        const ingredients = [
+          { id: 'beans', name: key === 'one' ? 'canned black beans' : 'Black beans', quantity: 100, unit: 'g' },
+          { id: 'beans-volume', name: 'black beans', quantity: 1, unit: key === 'one' ? 'cup' : 'cups' },
+          { id: 'peas', name: key === 'one' ? 'Canned chickpeas' : 'chickpeas', quantity: 40, unit: 'g' },
+        ];
+        const recipeSnapshot = { ...planned.recipe_snapshot.recipeSnapshot, ingredients, servings: 1 };
+        const recipe = { ...planned.recipe_snapshot, id, name: 'Fruit snack ' + key, mealType: 'snack', recipeSnapshot };
+        entries.set(id, { ...planned, id, meal_type: 'snack', recipe_snapshot: recipe });
+      }
+      await page.goto(origin + '/meals/shopping-list');
+      await page.getByRole('button', { name: /^Protein.*collected/ }).first().click();
+      const beans = page.getByRole('checkbox', { name: /^Black beans / });
+      await beans.waitFor();
+      assert.equal(await beans.count(), 1);
+      assert.equal(await page.getByRole('checkbox', { name: /^Chickpeas / }).count(), 1);
+      await page.setViewportSize({ width: 320, height: 690 });
+      await beans.click();
+      await page.getByRole('checkbox', { name: /^Black beans /, checked: true }).waitFor();
+      if (process.env.LUMINARY_QA_PHOTOS) await page.screenshot({ path: path.join(process.env.LUMINARY_QA_PHOTOS, 'groceries.png'), fullPage: true });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(origin + '/meals?mode=plan');
+      await page.getByText(/Lunch · 11:06/).waitFor();
+      if (process.env.LUMINARY_QA_PHOTOS) await page.screenshot({ path:path.join(process.env.LUMINARY_QA_PHOTOS,'twosnacks.png'), fullPage:true });
+      await page.getByRole('button', { name: 'Delete Fruit snack one', exact: true }).click();
+      await waitUntil(() => !entries.has('snack-one'), 'First snack did not sync');
+      await page.reload();
+      await page.getByRole('button', { name: 'Delete Fruit snack two', exact: true }).waitFor();
+      assert.equal(await page.getByText('Fruit snack one', { exact: true }).count(), 0);
+      await page.goto(origin + '/plan');
+      await page.getByRole('button', { name: 'Log ' + lunch, exact: true }).click();
+      await page.getByRole('button', { name: 'Remove from plan', exact: true }).click();
+      await waitUntil(() => !entries.has(planned.id), 'Single-entry deletion did not sync');
+      assert.ok(entries.has('snack-two'));
+      assert.equal(entries.size, 7);
+      assert.ok(logs.has(unrelatedSnack.id));
+      console.log('Passed preferred greeting, empty renamed window, preselected habit, custom lunch time, reload, grouped groceries and removal of one of two snacks.');
+      trackerPrefs.clear();
     }
     if (process.argv.includes('--setup')) {
       onboardingComplete = false;
@@ -350,6 +442,10 @@ async function run() {
       await setupPage.getByText(/Each recipe makes 2 portions/).waitFor();
       await setupPage.getByRole('button', { name: /Cooking time/ }).click();
       await setupPage.getByText('Up to 20 min', { exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Meal times', exact: true }).click();
+      await setupPage.getByRole('button', { name: /Breakfast, 07:30/ }).click();
+      await setupPage.getByLabel('Find Breakfast', { exact: true }).fill('08:15');
+      await setupPage.getByRole('radio', { name: '08:15', exact: true }).click();
       await setupPage.getByRole('button', { name: /Calorie & macro targets/ }).click();
       for (const [label, value] of [['Height (cm)', '170'], ['Weight (kg)', '70'], ['Age in years', '30']]) {
         await setupPage.getByRole('button', { name: label + ', Choose' }).click();
@@ -444,9 +540,12 @@ async function run() {
       assert.equal(trackerPrefs.get('meals').settings.targetGoal, 'lean');
       assert.equal(trackerPrefs.get('meals').settings.targets.calories, 2363);
       assert.equal(trackerPrefs.get('meals').settings.minutes, 45);
+      assert.equal(trackerPrefs.get('meals').settings.mealTimes.breakfast, '08:15');
       console.log('Passed nested profile save and preference changes.');
       await setupPage.goto(origin + '/plan');
       await setupPage.getByRole('button', { name: /Work hours.*09:00/ }).waitFor();
+      await setupPage.getByRole('button', { name: 'Add habit to Afternoon' }).waitFor();
+      await setupPage.getByRole('button', { name: 'Add habit to Evening' }).waitFor();
       await photo('planfirst');
       await setupPage.getByRole('button', { name: 'Week view' }).click();
       await setupPage.getByRole('button', { name: 'Day view' }).waitFor();
@@ -463,12 +562,12 @@ async function run() {
       await setupPage.getByLabel('Find Reminder time (optional)').fill('15:00');
       await setupPage.getByRole('radio', { name: '15:00' }).click();
       await setupPage.getByRole('button', { name: 'Save task' }).click();
-      await setupPage.getByRole('button', { name: 'Tasks and Nodes', exact: true }).click();
-      await setupPage.getByRole('button', { name: 'New node' }).click();
+      await setupPage.getByRole('button', { name: 'Tasks and Notes', exact: true }).click();
+      await setupPage.getByRole('button', { name: 'New note' }).click();
       await setupPage.getByRole('textbox', { name: 'Title' }).fill('Garden ideas');
-      await setupPage.getByRole('textbox', { name: 'Node body' }).fill('Plant jasmine');
-      await setupPage.getByRole('button', { name: 'Save node' }).click();
-      await setupPage.getByRole('button', { name: 'Tasks and Nodes', exact: true }).click();
+      await setupPage.getByRole('textbox', { name: 'Note body' }).fill('Plant jasmine');
+      await setupPage.getByRole('button', { name: 'Save note' }).click();
+      await setupPage.getByRole('button', { name: 'Tasks and Notes', exact: true }).click();
       await setupPage.getByText('Garden ideas', { exact: true }).first().waitFor();
       await setupPage.getByText('Collect parcel', { exact: true }).filter({ visible: true }).first().waitFor();
       await setupPage.setViewportSize({ width: 320, height: 680 });

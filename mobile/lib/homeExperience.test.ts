@@ -26,7 +26,7 @@ test('Today leads with its clock and quick actions and links Habits between Meal
   const source = fs.readFileSync(path.join(mobileRoot, 'app/(tabs)/index.tsx'), 'utf8');
   assert.match(source, /isRitualCompletedForDate\(ritualSession, today\)/);
   assert.match(source, /<WorkspaceScreen title={greeting/);
-  const sections = ['<DayArc', '>Quick log<', '>My trackers<', 'label="Meals"', 'label="Habits"', 'label="Workouts"', 'label="Budget"', 'label="Tasks and Nodes"', 'label="Mood & music"', '>Listening today<', '>Evening check-in<'];
+  const sections = ['<DayArc', '>Quick log<', '>My trackers<', 'label="Meals"', 'label="Habits"', 'label="Workouts"', 'label="Budget"', 'label="Tasks and Notes"', 'label="Mood & music"', '>Listening today<', '>Evening check-in<'];
   let previous = -1;
   for (const section of sections) {
     const position = source.indexOf(section);

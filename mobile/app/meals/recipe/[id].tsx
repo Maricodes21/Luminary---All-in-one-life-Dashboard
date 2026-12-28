@@ -4,6 +4,8 @@ import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 
+import { confirmDestructiveAction } from '@/lib/forms/confirmDestructiveAction';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui';
@@ -14,16 +16,19 @@ import { makeUuid } from '@/lib/meals/state';
 import { recipeImageUri } from '@/lib/meals/recipeImages';
 import { getRecipeVisualSource } from '@/lib/meals/recipeVisuals';
 import { scaleComponentNutrition } from '@/lib/meals/componentNutrition';
-import { loggedMealForEntry, recipeTotalMinutes } from '@/lib/meals/planPresentation';
+import { loggedMealForEntry, plannedTime, recipeTotalMinutes } from '@/lib/meals/planPresentation';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
 export default function RecipeDetailScreen() {
   const router = useRouter();
   const { id, entryId, suggestion } = useLocalSearchParams<{ id: string; entryId?: string; suggestion?: string }>();
   const user = useMealsStore(activeMealsUser);
-  const plannedEntry = useMemo(() => (Array.isArray(user?.plans) ? user.plans : [])
-    .flatMap((plan) => Array.isArray(plan.entries) ? plan.entries : [])
-    .find((entry) => entry.id === entryId), [entryId, user?.plans]);
+  const plan = entryId && Array.isArray(user?.plans)
+    ? user.plans.find((item) => Array.isArray(item.entries) && item.entries.some((entry) => entry.id === entryId))
+    : undefined;
+  const plannedEntry = plan?.entries.find((entry) => entry.id === entryId);
+  const remove = useMealsStore((s) => s.deletePlanEntry);
+  const times = useTrackerPreferences((s) => s.values.meals?.mealTimes);
   const snapshot = plannedEntry?.recipeSnapshot;
   const recipe = snapshot?.id === id ? snapshot : getRecipeById(id);
   const loggedMeal = plannedEntry && loggedMealForEntry(plannedEntry, user?.meals ?? []);
@@ -126,7 +131,7 @@ export default function RecipeDetailScreen() {
       {entryId ? <Pressable onPress={() => router.push({ pathname: '/meals/substitute', params: { id: entryId } })} style={styles.secondary}><Icon name="swap" size={18} color={palette.primary} /><Text style={[type.labelMd, { color: palette.primary }]}>Substitute meal</Text></Pressable> : null}
       {plannedEntry ? (
         <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
-          {new Date(plannedEntry.localDate + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
+          {plannedTime(plannedEntry.mealType, times)} · {new Date(plannedEntry.localDate + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
         </Text>
       ) : null}
       {logError ? <Text accessibilityRole="alert" style={{ color: palette.error }}>This meal changed. Open the plan to review it.</Text> : null}
@@ -138,6 +143,19 @@ export default function RecipeDetailScreen() {
       >
         <Text style={[type.labelMd, { color: palette.onPrimary }]}>{loggedMeal ? 'View logged meal' : 'Log this portion'}</Text>
       </Pressable>
+      {plan && plannedEntry && !loggedMeal && (
+        <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => confirmDestructiveAction(
+          'Remove planned meal?', plannedEntry.name + ' will be removed from ' + plannedEntry.localDate + ' only.', 'Remove',
+          () => {
+            remove(plan.id, plannedEntry.id);
+            if (router.canGoBack()) router.back();
+            else router.replace('/(tabs)/plan');
+          },
+        )}>
+          <Icon name="trash" size={18} color={palette.error} />
+          <Text style={[type.labelMd, { color: palette.error }]}>Remove from plan</Text>
+        </Pressable>
+      )}
     </MealScreen>
   );
 }

@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { Icon } from '@/components/ui';
 import { SelectField } from './SelectField';
+import { MealTimesEditor } from './MealTimesEditor';
 import { Hours } from './TimeFields';
 import { NutritionTargets } from './NutritionTargets';
 import { GoalButton } from '@/components/growth/GoalButton';
@@ -85,7 +86,7 @@ export function TrackerEditor({ section, values, onChange, date }: {
   }
   if (section === 'meals') {
     const meals = values.meals ?? emptyFood;
-    const update = (change: Partial<typeof meals>) => onChange({ ...values, meals: { ...meals, ...change } });
+    const update = (change: Partial<typeof meals>) => onChange({ ...values, meals: { ...meals, ...(Object.hasOwn(change, 'mealTimes') ? {} : { timesOnly: undefined }), ...change } });
     const exclusions = meals.exclusions ?? [];
     const avoid = (name: string) => update({ exclusions: exclusions.includes(name) ? exclusions.filter((item) => item !== name) : [...exclusions, name] });
     return <>
@@ -130,6 +131,7 @@ export function TrackerEditor({ section, values, onChange, date }: {
         </View>
       </View>
       <PreferenceNote>Each recipe makes {meals.servings} {meals.servings === 1 ? 'portion' : 'portions'}. Groceries cover the whole batch. Your diary counts only what you eat.</PreferenceNote>
+      <MealTimesEditor times={meals.mealTimes} onChange={(mealTimes) => update({ mealTimes })} />
       <NutritionTargets targets={meals.targets} targetGoal={meals.targetGoal} onChange={(targets, targetGoal) => update({ targets, targetGoal })} />
     </>;
   }

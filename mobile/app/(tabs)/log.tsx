@@ -16,7 +16,7 @@ const tiles = [
   { icon: 'check', label: 'Habits', detail: 'Routines & windows', route: '/habits' },
   { icon: 'money', label: 'Budget', detail: 'Bills & savings', route: '/(tabs)/money' },
   { icon: 'tasks', label: 'Tasks', detail: 'Lists & reminders', route: { pathname: '/tasks-notes', params: { view: 'task' } } },
-  { icon: 'edit', label: 'Nodes', detail: 'Ideas & details', route: { pathname: '/tasks-notes', params: { view: 'note' } } },
+  { icon: 'edit', label: 'Notes', detail: 'Ideas & details', route: { pathname: '/tasks-notes', params: { view: 'note' } } },
 ] as const;
 
 function Arrow() {

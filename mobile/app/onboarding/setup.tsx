@@ -40,8 +40,8 @@ const intro = {
   habits: 'Make room for your habits', budget: 'Plan your month', review: 'Review your setup',
 };
 const subtitles = {
-  work: 'Choose your workdays and hours.', meals: 'Tell us what works for your kitchen.',
-  workouts: 'We’ll use this when you create a plan.', habits: 'Choose where each habit fits in your usual week.',
+  work: 'Choose your workdays and hours. Plan shows a Work window on those days.', meals: 'Tell us what works for your kitchen.',
+  workouts: 'We’ll use this when you create a plan.', habits: 'Set your daily windows for Habits and Plan. You can add habits later.',
   budget: 'Add the amounts you know. You can fill in the rest later.', review: '',
 };
 function cents(text: string) {
@@ -211,6 +211,14 @@ export default function SetupScreen() {
     {section === 'work' || section === 'meals' || section === 'workouts' ? (
       <TrackerEditor key={section} section={section as PreferenceKey} values={tracker} onChange={setTracker} />
     ) : null}
+    {section === 'work' && <PreferenceField title="Your daily windows">
+      <PreferenceNote>These times also appear in Habits and Plan. Edit them in the Habits step.</PreferenceNote>
+      {windows.map((item) => <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 }}>
+        <Icon name={item.icon} size={19} />
+        <Text style={[type.titleMd, { color: palette.primary, flex: 1 }]}>{item.name}</Text>
+        <PreferenceNote>{windowTime(item) || 'Varies by day'}</PreferenceNote>
+      </View>)}
+    </PreferenceField>}
     {section === 'habits' ? <>
       <GoalButton label={panel === 'windows' ? 'Done editing windows' : 'Edit windows'} onPress={() => setPanel(panel === 'windows' ? '' : 'windows')} />
       {panel === 'windows' && <WindowEditor values={tracker} onChange={(next) => {
@@ -286,7 +294,7 @@ export default function SetupScreen() {
     {section === 'review' ? <>
       <PreferenceNote>Choose a section to review it. You can change these settings later.</PreferenceNote>
       {steps.slice(0, 5).map((item, index) => {
-        const isSet = index < 3 ? draft.preferences[item as PreferenceKey] : item === 'habits' ? draft.habits.length : draft.budget;
+        const isSet = index < 3 ? draft.preferences[item as PreferenceKey] : item === 'habits' ? draft.habits.length || draft.preferences.work?.windows : draft.budget;
         if (!isSet || item === 'review') return null;
         const { meals, workouts, work } = draft.preferences;
         const summary = {
@@ -294,7 +302,7 @@ export default function SetupScreen() {
           meals: meals ? [meals.servings + (meals.servings === 1 ? ' serving per meal' : ' servings per meal'),
             meals.minutes + ' min', meals.targets?.calories ? meals.targets.calories + ' kcal/day' : ''].filter(Boolean).join(' · ') : '',
           workouts: workouts ? (workouts.weekdays.length ? workouts.weekdays.length + (workouts.weekdays.length === 1 ? ' day' : ' days') : 'Flexible days') + ' · ' + workouts.minutes + ' min' : '',
-          habits: draft.habits.map((habit) => habit.name).join(', '),
+          habits: [windows.map((w) => w.name).join(', '), ...draft.habits.map((habit) => habit.name)].join(' · '),
           budget: [draft.budget?.incomeCents != null && 'Income', ...setupBills(draft.budget).map((bill) => bill.name), draft.budget?.goal?.name].filter(Boolean).join(' · '),
         };
         return <Pressable key={item} accessibilityRole="button" onPress={() => { setFromReview(true); visit(index); }}

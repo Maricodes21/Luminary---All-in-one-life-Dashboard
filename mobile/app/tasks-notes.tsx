@@ -56,17 +56,17 @@ export default function TasksNotesScreen() {
   };
 
   return (
-    <MealScreen title="Tasks and Nodes">
+    <MealScreen title="Tasks and Notes">
       <View style={styles.tabs}>
         {(['all', 'task', 'note'] as const).map((key, i) => <Pressable key={key} accessibilityRole="button"
           accessibilityState={{ selected: view === key }} onPress={() => setView(key)}
           style={[styles.tab, { flex: i === 0 ? 1.9 : 1 }, view === key && styles.active]}>
-          <Text style={[type.titleMd, { textAlign: 'center', color: view === key ? palette.onPrimary : palette.primary }]}>{['Tasks and Nodes', 'Tasks', 'Nodes'][i]}</Text>
+          <Text style={[type.titleMd, { textAlign: 'center', color: view === key ? palette.onPrimary : palette.primary }]}>{['Tasks and Notes', 'Tasks', 'Notes'][i]}</Text>
         </Pressable>)}
       </View>
       <View style={styles.actions}>
         {view !== 'note' ? <GoalButton label="Add task" onPress={() => setDraft(blank('task'))} /> : null}
-        {view !== 'task' ? <GoalButton label="New node" onPress={() => setDraft(blank('note'))} /> : null}
+        {view !== 'task' ? <GoalButton label="New note" onPress={() => setDraft(blank('note'))} /> : null}
       </View>
       {view !== 'note' ? (
         <Card style={styles.list}>
@@ -90,17 +90,17 @@ export default function TasksNotesScreen() {
       ) : null}
       {view !== 'task' ? (
         <Card style={styles.list}>
-          <Text accessibilityRole="header" style={[type.titleMd, styles.title]}>{view === 'all' ? 'Nodes' : 'All Nodes'}</Text>
-          {view === 'note' ? <TextInput accessibilityLabel="Search nodes" value={search} onChangeText={setSearch}
-            placeholder="Search nodes" placeholderTextColor={palette.onSurfaceVariant} style={[type.bodyMd, styles.input]} /> : null}
-          {!noteRows.length ? <Text style={[type.bodyMd, styles.muted]}>No nodes here yet.</Text> : null}
+          <Text accessibilityRole="header" style={[type.titleMd, styles.title]}>{view === 'all' ? 'Notes' : 'All Notes'}</Text>
+          {view === 'note' ? <TextInput accessibilityLabel="Search notes" value={search} onChangeText={setSearch}
+            placeholder="Search notes" placeholderTextColor={palette.onSurfaceVariant} style={[type.bodyMd, styles.input]} /> : null}
+          {!noteRows.length ? <Text style={[type.bodyMd, styles.muted]}>No notes here yet.</Text> : null}
           {noteRows.map((note) => <QuickActionTile key={note.id} icon="journal"
-            label={note.title || 'Quick node'} detail={note.createdOn}
+            label={note.title || 'Quick note'} detail={note.createdOn}
             onPress={() => setDraft({ kind: 'note', id: note.id, title: note.title, detail: note.body })} />)}
         </Card>
       ) : null}
       {draft ? (
-        <ActionSheet visible title={draft.kind === 'task' ? 'Task' : 'Node'} onClose={() => setDraft(null)}>
+        <ActionSheet visible title={draft.kind === 'task' ? 'Task' : 'Note'} onClose={() => setDraft(null)}>
           <TextInput accessibilityLabel="Title" value={draft.title} onChangeText={(title) => setDraft({ ...draft, title })}
             placeholder={draft.kind === 'task' ? 'Task name' : 'Title (optional)'} placeholderTextColor={palette.onSurfaceVariant}
             maxLength={100} style={[type.bodyMd, styles.input]} />
@@ -111,12 +111,12 @@ export default function TasksNotesScreen() {
             {draft.reminder && !clockFormat.test(draft.reminder) ? <Text style={[type.bodySm, styles.muted]}>Enter a 24-hour time, for example 09:00.</Text> : null}
             {draft.detail ? <GoalButton label="Clear due date" onPress={() => setDraft({ ...draft, detail: '', reminder: '' })} /> : null}
           </> : (
-            <TextInput accessibilityLabel="Node body" value={draft.detail}
-              onChangeText={(detail) => setDraft({ ...draft, detail })} placeholder="Write a node"
+            <TextInput accessibilityLabel="Note body" value={draft.detail}
+              onChangeText={(detail) => setDraft({ ...draft, detail })} placeholder="Write a note"
               placeholderTextColor={palette.onSurfaceVariant} multiline maxLength={5000}
               style={[type.bodyMd, styles.input, styles.note]} />
           )}
-          <GoalButton label={draft.kind === 'task' ? 'Save task' : 'Save node'} onPress={save}
+          <GoalButton label={draft.kind === 'task' ? 'Save task' : 'Save note'} onPress={save}
             disabled={!(draft.kind === 'task' ? draft.title : draft.detail).trim() || (!!draft.reminder && !clockFormat.test(draft.reminder))} primary />
         </ActionSheet>
       ) : null}

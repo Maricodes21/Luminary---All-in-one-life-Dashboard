@@ -207,7 +207,8 @@ export default function RootLayout() {
           .catch((reflectionError) =>
             console.warn('[personalization] Reflection restore failed', reflectionError),
           );
-        setAuthSnapshot(nextSession, restoredStatus, profile?.display_name ?? null);
+        // A cleared Identity should stay blank after reopening, even if a sign-up name remains in metadata.
+        setAuthSnapshot(nextSession, restoredStatus, profile ? profile.display_name ?? '' : null);
         if (restoredStatus !== 'unknown') {
           void saveCachedOnboardingStatus(nextSession.user.id, restoredStatus).catch(() => {});
         }

@@ -21,7 +21,7 @@ import type { DailyNutritionTarget, MealLogRecord, MealPlan, MealPlanEntry, Meal
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { buildDailyDecisionContext } from '@/lib/dailyDecisionSystem';
 import { confirmDestructiveAction } from '@/lib/forms/confirmDestructiveAction';
-import { currentMealPlan, loggedMealForEntry, mealPlanDates, nextPlannedMeal, recipeTotalMinutes } from '@/lib/meals/planPresentation';
+import { currentMealPlan, loggedMealForEntry, mealPlanDates, mealsForDate, nextPlannedMeal, plannedTime, recipeTotalMinutes } from '@/lib/meals/planPresentation';
 import { dailyGoalsFor, mealSettingsFor, unresolvedFoodExclusion } from '@/lib/trackerPreferences';
 import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { useDecisionStore } from '@/stores/useDecisionStore';
@@ -72,15 +72,15 @@ export default function MealsScreen() {
     () => user?.meals.filter((meal) => meal.localDate === diaryDate) ?? [],
     [diaryDate, user?.meals],
   );
+  const foodPreferences = useTrackerPreferences((state) => state.values.meals);
   const upcomingEntry = diaryDate === today
-    ? nextPlannedMeal(user?.plans ?? [], user?.meals ?? [], today, new Date())
+    ? nextPlannedMeal(user?.plans ?? [], user?.meals ?? [], today, new Date(), foodPreferences?.mealTimes)
     : undefined;
   const openPlannedRecipe = (entry: MealPlanEntry) => router.push({
     pathname: '/meals/recipe',
     params: { id: entry.recipeId ?? 'missing', entryId: entry.id },
   });
   const totals = useMemo(() => calculateMealTotals(todayMeals), [todayMeals]);
-  const foodPreferences = useTrackerPreferences((state) => state.values.meals);
   const target = dailyGoalsFor(foodPreferences, user?.targets[diaryDate] ?? null);
   const remainingCalories = target?.calories == null ? null : target.calories - totals.calories;
   const plan = currentMealPlan(user?.plans ?? [], params.selectedDate ?? today);
@@ -93,7 +93,8 @@ export default function MealsScreen() {
   useEffect(() => {
     if (mode !== 'plan') return;
     const requested = params.selectedDate;
-    setSelectedDate(requested && dates.includes(requested) ? requested : dates.includes(today) ? today : '');
+    setSelectedDate((previous) => requested && dates.includes(requested) ? requested :
+      dates.includes(previous) ? previous : dates.includes(today) ? today : '');
   }, [dates, mode, params.selectedDate, today]);
 
   const confirmMealDelete = (meal: MealLogRecord) => {
@@ -194,7 +195,10 @@ export default function MealsScreen() {
             hasExpiredPlan={!!user?.plans.length && !plan}
             selectedDate={selectedDate}
             dates={dates}
-            onSelectDate={setSelectedDate}
+            onSelectDate={(day) => {
+              setSelectedDate(day);
+              if (params.selectedDate) router.setParams({ selectedDate: day });
+            }}
             onOpenRecipe={openPlannedRecipe}
             meals={user?.meals ?? []}
             onOpenLog={(meal) => router.push({ pathname: '/history', params: { date: meal.localDate } })}
@@ -309,6 +313,7 @@ function TodayMode({
   onOpenRecipe: (recipeId: string) => void;
   onReviewRecipe: (recipeId: string) => void;
 }) {
+  const mealTimes = useTrackerPreferences((s) => s.values.meals?.mealTimes);
   return (
     <>
       <View style={styles.nutritionCard}>
@@ -367,7 +372,7 @@ function TodayMode({
             recipeId={upcomingEntry.recipeId}
             imageUri={upcomingEntry.imageUri ?? recipeImageUri(upcomingEntry)}
             nutrition={upcomingEntry.nutrition}
-            detail={titleCase(upcomingEntry.mealType) + ' · Review portion'}
+            detail={titleCase(upcomingEntry.mealType) + ' · ' + plannedTime(upcomingEntry.mealType, mealTimes) + ' · Review portion'}
             onPress={() => onOpenPlanned(upcomingEntry)}
             actions={[{
               icon: 'plus', label: 'Review portion for ' + upcomingEntry.name,
@@ -573,7 +578,10 @@ function PlanMode({
   onDeletePlan: () => void;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const entries = plan?.entries.filter((entry) => entry.localDate === selectedDate) ?? [];
+  const router = useRouter();
+  const times = useTrackerPreferences((s) => s.values.meals?.mealTimes);
+  const removeEntry = useMealsStore((s) => s.deletePlanEntry);
+  const entries = mealsForDate(plan, selectedDate, times);
   const plannedTotals = planDayTotals(entries);
   return (
     <>
@@ -591,6 +599,10 @@ function PlanMode({
             </Pressable>
           </View>
           <ActionSheet title="Plan options" visible={optionsOpen} onClose={() => setOptionsOpen(false)}>
+            <QuickActionTile label="Meal times" icon="clock" onPress={() => {
+              setOptionsOpen(false);
+              router.push('/tracker-preferences?section=meals&times=1');
+            }} />
             <QuickActionTile label="Edit day" icon="edit" disabled={!selectedDate} onPress={() => { setOptionsOpen(false); onEditDay(); }} />
             <QuickActionTile label="Clear day" icon="calendar" disabled={!entries.length} onPress={() => { setOptionsOpen(false); onClearDay(); }} />
             <QuickActionTile label="Delete plan" icon="trash" accent={palette.error} onPress={() => { setOptionsOpen(false); onDeletePlan(); }} />
@@ -674,10 +686,15 @@ function PlanMode({
                 recipeId={entry.recipeId}
                 imageUri={entry.imageUri ?? recipeImageUri(entry)}
                 nutrition={entry.nutrition}
-                detail={`${titleCase(entry.mealType)} · ${entry.servingQuantity} ${entry.servingQuantity === 1 ? 'serving' : 'servings'}`}
+                detail={`${titleCase(entry.mealType)} · ${plannedTime(entry.mealType, times)} · ${entry.servingQuantity} ${entry.servingQuantity === 1 ? 'serving' : 'servings'}`}
                 timeLabel={timeLabel}
                 onPress={() => onOpenRecipe(entry)}
                 onEdit={() => onEditEntry(entry)}
+                onDelete={() => confirmDestructiveAction(
+                  'Remove ' + entry.mealType + '?',
+                  entry.name + ' will be removed from ' + selectedDate + ' only.',
+                  'Remove', () => removeEntry(plan.id, entry.id),
+                )}
               />;
             })}
             {!entries.length ? (

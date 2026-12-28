@@ -20,7 +20,7 @@ import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
 const filters = [
   { value: 'all', label: 'All' }, { value: 'meals', label: 'Meals' }, { value: 'workouts', label: 'Workouts' },
-  { value: 'habits', label: 'Habits' }, { value: 'budget', label: 'Budget' }, { value: 'tasks', label: 'Tasks and Nodes' },
+  { value: 'habits', label: 'Habits' }, { value: 'budget', label: 'Budget' }, { value: 'tasks', label: 'Tasks and Notes' },
   { value: 'mood', label: 'Mood' },
 ] as const;
 type Filter = typeof filters[number]['value'];
@@ -78,7 +78,7 @@ export default function HistoryScreen() {
       open: () => router.push({ pathname: '/tasks-notes', params: { taskId: task.id } }),
     }] : []),
     ...notes.map((note): Activity => ({
-      id: 'note:' + note.id, day: note.createdOn, title: note.title || 'Quick node', type: 'tasks', detail: 'Node', at: note.updatedAt,
+      id: 'note:' + note.id, day: note.createdOn, title: note.title || 'Quick note', type: 'tasks', detail: 'Note', at: note.updatedAt,
       open: () => router.push({ pathname: '/tasks-notes', params: { noteId: note.id } }),
     })),
     ...mood.map((item): Activity => ({

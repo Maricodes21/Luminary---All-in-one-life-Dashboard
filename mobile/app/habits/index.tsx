@@ -126,12 +126,11 @@ export default function HabitsHub() {
       <Text accessibilityLiveRegion="polite" style={[type.bodyMd, styles.muted]}>
         {selectedDate === today ? 'Today' : shortDate.format(selectedDay)} · {completed + checkedManual} of {total + manual.length} done
       </Text>
-      {entries.length || manual.length ? (
-        <View style={styles.list}>
+      <View style={styles.list}>
           {groups.map((item) => {
             const { id: key, name, icon } = item;
             const group = entries.filter(({ habit }) => assignedWindow(groups, habit.schedule?.timeWindow) === key);
-            if (!group.length) return null;
+            if (!group.length && key === 'anytime') return null;
             return <View key={key} style={[styles.group, key === current && key !== 'anytime' && styles.work]}>
               <View style={styles.groupHeading}><Icon name={icon} size={26} />
                 <View style={{ flex: 1 }}><Text accessibilityRole="header" style={[type.headlineLg, styles.title]}>{name}</Text>
@@ -171,7 +170,7 @@ export default function HabitsHub() {
             })}
           </View> : null}
         </View>
-      ) : <Text style={[type.bodyMd, styles.muted]}>No habits scheduled for this day.</Text>}
+      {!total && !manual.length && selectedDate < today && <Text style={[type.bodyMd, styles.muted]}>No habits scheduled for this day.</Text>}
 
       <Pressable onPress={() => router.push('/(tabs)/growth')} style={styles.growth} accessibilityRole="button">
         <Icon name="trend" size={26} />

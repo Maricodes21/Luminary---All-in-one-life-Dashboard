@@ -121,7 +121,7 @@ export default function NutritionProfileScreen() {
     // The existing profile API accepts only lose, maintain or gain. The exact
     // lean-bulk estimate and intent live in the same preferences as onboarding.
     if (preferences.values.meals || goal === 'lean') preferences.apply({ meals: {
-      ...(preferences.values.meals ?? { ...emptyFood, exclusions: [] }), minutes: maxPrepMinutes,
+      ...(preferences.values.meals ?? { ...emptyFood, exclusions: [] }), minutes: maxPrepMinutes, timesOnly: undefined,
       targets: goal === 'lean' ? estimate.targets : undefined, targetGoal: goal,
     } });
     updateProfile({

@@ -10,7 +10,7 @@ import { NumberField } from '@/components/ui';
 import { GoalButton } from '@/components/growth/GoalButton';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { Icon } from '@/components/ui/Icon';
-import { buildShoppingList, type ShoppingCategory, type ShoppingItem } from '@/lib/meals/shoppingList';
+import { shoppingPrices, buildShoppingList, groupShoppingList, type ShoppingCategory, type ShoppingItem } from '@/lib/meals/shoppingList';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
 const categories: ShoppingCategory[] = ['Produce', 'Protein', 'Dairy', 'Pantry', 'Frozen', 'Other'];
@@ -20,7 +20,8 @@ export default function ShoppingListScreen() {
   const plan = user?.plans[0] ?? null;
   const allowance = useProductionStore((state) => state.groceryAllowance);
   const expenses = useProductionStore((state) => state.expenses);
-  const prices = useProductionStore((state) => state.groceryPrices);
+  const savedPrices = useProductionStore((state) => state.groceryPrices);
+  const prices = useMemo(() => shoppingPrices(savedPrices), [savedPrices]);
   const setPrice = useProductionStore((state) => state.setGroceryPrice);
   const [weekOffset, setWeekOffset] = useState(0);
   const [pricing, setPricing] = useState<ShoppingItem | null>(null);
@@ -36,6 +37,7 @@ export default function ShoppingListScreen() {
       ? { ...plan, entries: plan.entries.filter((entry) => entry.localDate >= fromKey && entry.localDate < through) }
       : plan);
   }, [plan, isMonth, fromKey, through]);
+  const ingredients = useMemo(() => groupShoppingList(items), [items]);
   const estimate = estimateGroceries(items, prices);
   const today = localDateKey(new Date());
   const estimateDate = fromKey > today ? fromKey : today;
@@ -48,12 +50,12 @@ export default function ShoppingListScreen() {
   const [checked, setChecked] = useState<string[]>([]);
   const [openCategories, setOpenCategories] = useState<ShoppingCategory[]>(['Produce']);
   const sections = categories
-    .map((title) => ({ title, data: items.filter((item) => item.category === title) }))
+    .map((title) => ({ title, data: ingredients.filter((item) => item.category === title) }))
     .filter((section) => section.data.length);
   return (
     <MealScreen
       title="Shopping list"
-      subtitle={plan ? `${plan.title} · ${items.length} ingredients` : 'Build a meal plan first'}
+      subtitle={plan ? `${plan.title} · ${ingredients.length} ingredients` : 'Build a meal plan first'}
     >
       {isMonth && from ? (
         <View style={styles.stats}>
@@ -67,7 +69,7 @@ export default function ShoppingListScreen() {
           <View style={styles.categoryHeader}>
             <View style={styles.copy}>
               <Text style={[type.titleMd, styles.title]}>{formatRand(estimate.knownCents)} in known pack costs</Text>
-              {estimate.missing ? <Text style={[type.bodySm, styles.muted]}>{estimate.missing} items need prices</Text> : null}
+              {estimate.missing ? <Text style={[type.bodySm, styles.muted]}>{estimate.missing} quantities need prices</Text> : null}
               {available != null ? <Text style={[type.bodySm, styles.muted]}>
                 {formatRand(available)} {estimateDate > today ? 'planned' : 'left'} for this {allowance?.period}
               </Text> : null}
@@ -78,8 +80,8 @@ export default function ShoppingListScreen() {
       {items.length ? (
         <>
           <View style={styles.stats}>
-            <ShoppingStat value={`${items.length}`} label="items" />
-            <ShoppingStat value={`${Math.max(0, items.length - checked.length)}`} label="left" />
+            <ShoppingStat value={`${ingredients.length}`} label="items" />
+            <ShoppingStat value={`${ingredients.filter((item) => !checked.includes(item.id)).length}`} label="left" />
             <ShoppingStat value={`${sections.length}`} label="sections" />
           </View>
           <View style={styles.categories}>
@@ -113,42 +115,45 @@ export default function ShoppingListScreen() {
                         const done = checked.includes(item.id);
                         return (
                           <View key={item.id}>
-                          <Pressable
-                            onPress={() =>
-                              setChecked((current) =>
-                                current.includes(item.id)
-                                  ? current.filter((id) => id !== item.id)
-                                  : [...current, item.id],
-                              )
-                            }
-                            style={styles.row}
-                            accessibilityRole="checkbox"
-                            accessibilityState={{ checked: done }}
-                          >
-                            <View style={[styles.check, done && styles.checkDone]}>
-                              {done ? (
-                                <Icon name="check" size={16} color={palette.onPrimary} />
-                              ) : null}
-                            </View>
-                            <View style={styles.copy}>
-                              <Text style={[type.titleMd, done ? styles.done : styles.title]}>
-                                {item.name}
-                              </Text>
-                              <Text style={[type.bodySm, styles.muted]}>
-                                {formatQuantity(item.quantity, item.unit)} · {item.mealCount} meal
-                                {item.mealCount === 1 ? '' : 's'}
-                              </Text>
-                            </View>
-                          </Pressable>
-                          <View style={styles.priceButton}>
-                            <GoalButton label={prices[item.id] ? 'Edit pack price' : 'Add pack price'} onPress={() => {
-                              const existing = prices[item.id];
-                              setPriceDraft(existing
-                                ? { pack: String(existing.packQuantity), rand: String(existing.priceCents / 100), pantry: String(existing.onHand) }
-                                : { pack: '', rand: '', pantry: '' });
-                              setPricing(item);
-                            }} />
-                          </View>
+                            <Pressable
+                              onPress={() =>
+                                setChecked((current) =>
+                                  current.includes(item.id)
+                                    ? current.filter((id) => id !== item.id)
+                                    : [...current, item.id],
+                                )
+                              }
+                              style={styles.row}
+                              accessibilityRole="checkbox"
+                              aria-checked={done}
+                              accessibilityState={{ checked: done }}
+                            >
+                              <View style={[styles.check, done && styles.checkDone]}>
+                                {done ? (
+                                  <Icon name="check" size={16} color={palette.onPrimary} />
+                                ) : null}
+                              </View>
+                              <View style={styles.copy}>
+                                <Text style={[type.titleMd, done ? styles.done : styles.title]}>
+                                  {item.name}
+                                </Text>
+                                <Text style={[type.bodySm, styles.muted]}>
+                                  {item.quantities.map((part) => formatQuantity(part.quantity, part.unit)).join(' + ')}
+                                  {item.quantities.length === 1 && ' · ' + item.quantities[0].mealCount +
+                                    (item.quantities[0].mealCount === 1 ? ' meal' : ' meals')}
+                                </Text>
+                              </View>
+                            </Pressable>
+                            {item.quantities.map((part) => <View key={part.id} style={styles.priceButton}>
+                              <GoalButton label={(prices[part.id] ? 'Edit pack price' : 'Add pack price') +
+                                (item.quantities.length > 1 ? ' (' + part.unit + ')' : '')} onPress={() => {
+                                const existing = prices[part.id];
+                                setPriceDraft(existing
+                                  ? { pack: String(existing.packQuantity), rand: String(existing.priceCents / 100), pantry: String(existing.onHand) }
+                                  : { pack: '', rand: '', pantry: '' });
+                                setPricing(part);
+                              }} />
+                            </View>)}
                           </View>
                         );
                       })
@@ -166,7 +171,7 @@ export default function ShoppingListScreen() {
           </Text>
         </View>
       )}
-      <ActionSheet visible={!!pricing} title={pricing?.name ?? 'Pack price'} onClose={() => setPricing(null)}>
+      <ActionSheet visible={!!pricing} title={pricing ? pricing.name + ' · ' + pricing.unit : 'Pack price'} onClose={() => setPricing(null)}>
         <NumberField label="Pack size" value={priceDraft.pack} onChangeText={(pack) => setPriceDraft({ ...priceDraft, pack })}
           min={0} unit={pricing?.unit} showStepper={false} />
         <NumberField label="Price per pack" value={priceDraft.rand} onChangeText={(rand) => setPriceDraft({ ...priceDraft, rand })}
@@ -193,7 +198,9 @@ function ShoppingStat({ value, label }: { value: string; label: string }) {
 }
 
 function formatQuantity(quantity: number, unit: string) {
-  return quantity ? `${quantity} ${unit}` : unit === 'item' ? 'As needed' : unit;
+  if (!quantity) return unit === 'item' ? 'As needed' : unit;
+  const plural = quantity > 1 && ['cup', 'can', 'item', 'slice', 'clove'].includes(unit);
+  return String(quantity) + ' ' + unit + (plural ? 's' : '');
 }
 const styles = StyleSheet.create({
   priceButton: { paddingHorizontal: spacing.md, paddingBottom: spacing.xs, alignItems: 'flex-start' },

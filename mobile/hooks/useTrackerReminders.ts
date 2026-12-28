@@ -5,7 +5,8 @@ import * as Notifications from 'expo-notifications';
 import { useProductionStore } from '@/stores/useProductionStore';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { localDateKey } from '@/lib/meals/dates';
-import { mealTimes, workoutTime } from '@/lib/agenda';
+import { plannedTime } from '@/lib/meals/planPresentation';
+import { workoutTime } from '@/lib/agenda';
 import { windowGroups } from '@/lib/dayWindows';
 import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { habitDayLog } from '@/lib/habits';
@@ -24,6 +25,7 @@ export function useTrackerReminders(owner: string | null, restoring: boolean) {
   const tasks = useProductionStore((s) => s.dailyTasks);
   const bills = useProductionStore((s) => s.monthlyBills);
   const payments = useProductionStore((s) => s.billPayments);
+  const mealTimes = useTrackerPreferences((s) => s.values.meals?.mealTimes);
   const schedule = useTrackerPreferences((s) => s.values.work);
   const habits = useProductionStore((s) => s.habits);
   const workout = useProductionStore((s) => s.workoutPlans[0]);
@@ -60,7 +62,7 @@ export function useTrackerReminders(owner: string | null, restoring: boolean) {
           const month = date.slice(0, 7);
           if (settings.enabled.meals) for (const entry of mealPlans?.flatMap((plan) => plan.entries) ?? []) {
             if (entry.localDate === date && !meals?.some((meal) => meal.planEntryId === entry.id)) {
-              items.push({ id: entry.id, tracker: 'meals', date, time: mealTimes[entry.mealType] });
+              items.push({ id: entry.id, tracker: 'meals', date, time: plannedTime(entry.mealType, mealTimes) });
             }
           }
           const groups = windowGroups(schedule, date);
@@ -104,5 +106,5 @@ export function useTrackerReminders(owner: string | null, restoring: boolean) {
       }
     }).catch((error) => console.warn('[reminders] Could not update reminders', error instanceof Error ? error.message : error));
     return () => { cancelled = true; };
-  }, [owner, restoring, settings, tasks, bills, payments, habits, schedule, workout, workouts, mealPlans, meals, tick]);
+  }, [owner, restoring, settings, tasks, bills, payments, habits, schedule, workout, workouts, mealPlans, mealTimes, meals, tick]);
 }

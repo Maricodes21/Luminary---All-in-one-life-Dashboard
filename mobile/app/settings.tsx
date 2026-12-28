@@ -41,7 +41,9 @@ export function ProfileSettingsScreen() {
   const profileSettings = useProductionStore((s) => s.profileSettings);
   const updateProfileSettings = useProductionStore((s) => s.updateProfileSettings);
   const [displayName, setDisplayNameInput] = useState(
-    authDisplayName ?? profileSettings.displayName,
+    authDisplayName?.trim() || profileSettings.displayName ||
+      (authDisplayName == null && typeof session?.user.user_metadata?.display_name === 'string'
+        ? session.user.user_metadata.display_name.trim() : ''),
   );
   const [reminderHour, setReminderHour] = useState(profileSettings.reminderHour);
   const [reminderMinute, setReminderMinute] = useState(profileSettings.reminderMinute);
@@ -144,7 +146,7 @@ export function ProfileSettingsScreen() {
         <TextInput
           value={displayName}
           onChangeText={setDisplayNameInput}
-          placeholder="Display name"
+          placeholder="Preferred name"
           accessibilityLabel="Display name"
           placeholderTextColor={palette.onSurfaceVariant}
           style={styles.input}

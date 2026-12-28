@@ -22,7 +22,7 @@ import { useGrowth } from '@/hooks/useGrowth';
 import { useSpotifyAuth } from '@/hooks/useSpotifyAuth';
 import { formatHomeDate, isRitualCompletedForDate, selectDailyRitualSignals } from '@/lib/dailyRitual';
 import { habitDayLog } from '@/lib/habits';
-import { nextPlannedMeal } from '@/lib/meals/planPresentation';
+import { nextPlannedMeal, plannedTime } from '@/lib/meals/planPresentation';
 import { localDateKey } from '@/lib/meals/dates';
 import { calculateMealTotals } from '@/lib/meals/totals';
 import { mergeTransactions, transactionsForMonth } from '@/lib/monthlySpending';
@@ -48,7 +48,11 @@ export default function TodayScreen() {
   const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
   const due = nextBill && Math.min(lastDay, nextBill.dueDay);
   const owner = useAuthStore((s) => s.user?.id);
-  const displayName = useAuthStore((s) => s.displayName);
+  const identity = useProductionStore((s) => s.profileSettings.displayName);
+  const profileName = useAuthStore((s) => s.displayName);
+  const preferred = useAuthStore((s) => s.user?.user_metadata?.display_name);
+  const displayName = profileName?.trim() || identity?.trim() ||
+    (profileName == null && typeof preferred === 'string' ? preferred.trim() : '');
   const workoutPlan = useProductionStore((s) => s.workoutPlans[0]);
   const workoutAdjustment = useProductionStore((s) => s.workoutAdjustments?.[today]);
   const adjustWorkoutDay = useProductionStore((s) => s.adjustWorkoutDay);
@@ -91,7 +95,7 @@ export default function TodayScreen() {
   const calories = Math.round(calculateMealTotals(mealsToday).calories);
   const foodPreferences = useTrackerPreferences((state) => state.values.meals);
   const caloriesTarget = dailyGoalsFor(foodPreferences, mealsUser?.targets[today] ?? null)?.calories;
-  const upcomingMeal = nextPlannedMeal(mealsUser?.plans ?? [], mealsUser?.meals ?? [], today, now);
+  const upcomingMeal = nextPlannedMeal(mealsUser?.plans ?? [], mealsUser?.meals ?? [], today, now, foodPreferences?.mealTimes);
   const moneyHistory = mergeTransactions(
     expenses.map(({ id, transactionDate, amount }) => ({ id, date: transactionDate, amount })),
     wallet.transactions.map(({ id, transaction_date, amount }) => ({ id, date: transaction_date, amount: Number(amount) })),
@@ -125,7 +129,7 @@ export default function TodayScreen() {
       action={
       <Pressable accessibilityRole="button" accessibilityLabel="Profile" style={styles.avatar}
         onPress={() => router.push('/(tabs)/profile')}>
-        <Text style={[type.titleMd, styles.title]}>{displayName?.trim()[0]?.toUpperCase() ?? '•'}</Text>
+        <Text style={[type.titleMd, styles.title]}>{displayName[0]?.toUpperCase() ?? '•'}</Text>
       </Pressable>
     }>
       <DayArc now={now} />
@@ -134,7 +138,7 @@ export default function TodayScreen() {
         <View style={styles.captureRow}>
           <Capture icon="meals" label="Meal" featured onPress={() => router.navigate({ pathname: '/(tabs)/meals', params: { capture: '1', mode: 'today' } })} />
           <Capture icon="money" label="Expense" onPress={() => router.navigate({ pathname: '/(tabs)/money', params: { capture: '1' } })} />
-          <Capture icon="edit" label="Node" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'note' } })} />
+          <Capture icon="edit" label="Note" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'note' } })} />
           <Capture icon="check" label="Task" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'task' } })} />
         </View>
         <Text accessibilityRole="header" style={[type.headlineSm, styles.sectionTitle]}>My trackers</Text>
@@ -153,7 +157,7 @@ export default function TodayScreen() {
           {caloriesTarget ? <ProgressBar value={calories} max={caloriesTarget} style={styles.calorieTrack} /> : null}
           {upcomingMeal ? (
             <Text style={[type.bodySm, styles.muted]}>
-              Next planned · <Text style={styles.title}>{upcomingMeal.name}</Text>
+              Next planned · {plannedTime(upcomingMeal.mealType, foodPreferences?.mealTimes)} · <Text style={styles.title}>{upcomingMeal.name}</Text>
             </Text>
           ) : null}
         </DashboardCard>
@@ -188,8 +192,8 @@ export default function TodayScreen() {
           </DashboardCard>
         </View>
 
-        <DashboardCard icon="journal" label="Tasks and Nodes" onPress={() => router.push('/tasks-notes')}>
-          <Text style={[type.bodyMd, styles.muted]}>{nextTask?.title ?? 'Open your tasks and nodes'}</Text>
+        <DashboardCard icon="journal" label="Tasks and Notes" onPress={() => router.push('/tasks-notes')}>
+          <Text style={[type.bodyMd, styles.muted]}>{nextTask?.title ?? 'Open your tasks and notes'}</Text>
         </DashboardCard>
 
       </View>
@@ -243,7 +247,7 @@ export default function TodayScreen() {
 function greeting(now: Date, name: string | null) {
   const hour = now.getHours();
   const part = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
-  const preferred = name?.trim().split(/\s+/)[0];
+  const preferred = name?.trim();
   return 'Good ' + part + (preferred ? ', ' + preferred : '');
 }
 

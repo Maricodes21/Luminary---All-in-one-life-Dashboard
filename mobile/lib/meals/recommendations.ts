@@ -94,6 +94,7 @@ type PlanOptions = {
   mealTypes: MealType[];
   /** Kept for older callers; nutrition-balancing snacks are now automatic. */
   includeSnack?: boolean;
+  snackLimit?: 0 | 1;
   highProtein?: boolean;
   preparationMethods?: PreparationMethod[];
   preparationBalance?: PreparationBalance;
@@ -218,6 +219,7 @@ export function buildCatalogPlan({
         };
       }
     }
+    if (options.snackLimit === 0) continue;
     let dayEntries = entries.filter((entry) => entry.localDate === localDate);
     let additions = completeDayNutrition(
       dayEntries,
@@ -244,7 +246,7 @@ export function buildCatalogPlan({
         additions = repaired.additions;
       }
     }
-    for (const addition of additions) {
+    for (const addition of additions.slice(0, options.snackLimit)) {
       entries.push(recipeToPlanEntry(addition.recipe, localDate, addition.servings, 'snack'));
       used.set(addition.recipe.id, (used.get(addition.recipe.id) ?? 0) + 1);
     }

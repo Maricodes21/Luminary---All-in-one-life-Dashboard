@@ -41,6 +41,7 @@ export default function PlanScreen() {
   const localLogs = useProductionStore((s) => s.workoutLogs);
   const bills = useProductionStore((s) => s.monthlyBills);
   const payments = useProductionStore((s) => s.billPayments);
+  const mealTimes = useTrackerPreferences((s) => s.values.meals?.mealTimes);
   const schedule = useTrackerPreferences((s) => s.values.work);
   const { progress, remoteWorkouts } = useGrowth();
   const localIds = new Set(localLogs.map((item) => item.id));
@@ -51,7 +52,7 @@ export default function PlanScreen() {
   const checkToday = useGrowthStore((s) => s.checkToday);
   const goals = progress.filter(({ plan }) => plan.source === 'manual' && !plan.habitId && !plan.paused && plan.action)
     .map(({ goal, plan, completed }): AgendaRow => ({ id: goal.id, kind: 'goal', title: plan.action, done: completed.includes(today) }));
-  const data = { today, schedule, habits, tasks, workouts, logs, adjustments, bills, payments, goals,
+  const data = { today, schedule, mealTimes, habits, tasks, workouts, logs, adjustments, bills, payments, goals,
     meals: user?.meals ?? [], plans: user?.plans ?? [] };
   const parsed = new Date(date + 'T12:00:00');
   const monday = weekStart(parsed);
@@ -66,6 +67,10 @@ export default function PlanScreen() {
     setExpanded({});
   };
   const hours = () => { setSheet(null); router.push({ pathname: '/tracker-preferences', params: { section: 'work', date } }); };
+  const addHabit = (windowId?: string) => {
+    setSheet(null);
+    router.push({ pathname: '/habits/new', params: { effectiveDate: date, from: 'plan', ...(windowId && { windowId }) } });
+  };
   const mealPlan = () => { setSheet(null); router.navigate({ pathname: '/(tabs)/meals', params: { mode: 'plan', selectedDate: date } }); };
   function open(row: AgendaRow) {
     if (row.kind === 'task') router.push({ pathname: '/tasks-notes', params: { taskId: row.id } });
@@ -155,6 +160,12 @@ export default function PlanScreen() {
                 : !meal && item.time ? <Text style={[type.bodyMd, styles.muted]}>{item.time}</Text> : null}
             </View>;
           })}
+          {isOpen && !group.entries.length && !isWork && group.id !== 'carry' && date >= today && (
+            <Pressable accessibilityRole="button" accessibilityLabel={'Add habit to ' + group.name}
+              style={styles.row} onPress={() => addHabit(group.id)}>
+              <Icon name="plus" size={17} /><Text style={[type.titleMd, styles.ink]}>Add habit</Text>
+            </Pressable>
+          )}
           {isWork && isOpen && <Pressable accessibilityRole="button" accessibilityLabel={'Work hours ' + group.start + ' ' + group.end} style={styles.row} onPress={hours}>
             <Icon name="edit" size={16} /><Text style={[type.titleMd, styles.ink]}>Edit work hours</Text>
           </Pressable>}
@@ -173,8 +184,9 @@ export default function PlanScreen() {
       </> : <>
         <QuickActionTile icon="tasks" label="Add task" detail={date} onPress={() => { setSheet(null); router.push({ pathname: '/tasks-notes', params: { capture: 'task', date } }); }} />
         <QuickActionTile icon="meals" label="Meal plan" onPress={mealPlan} />
+        <QuickActionTile icon="clock" label="Meal times" onPress={() => { setSheet(null); router.push('/tracker-preferences?section=meals&times=1'); }} />
         <QuickActionTile icon="gym" label="Workout plan" onPress={() => { setSheet(null); router.navigate('/(tabs)/health'); }} />
-        {date >= today && <QuickActionTile icon="check" label="Add habit" onPress={() => { setSheet(null); router.push({ pathname: '/habits/new', params: { effectiveDate: date, from: 'plan' } }); }} />}
+        {date >= today && <QuickActionTile icon="check" label="Add habit" onPress={() => addHabit()} />}
         <QuickActionTile icon="briefcase" label="Work hours" detail={date} onPress={hours} />
         <QuickActionTile icon="clock" label="Edit windows" onPress={() => { setSheet(null); router.push('/tracker-preferences?section=work&windows=1'); }} />
       </>}

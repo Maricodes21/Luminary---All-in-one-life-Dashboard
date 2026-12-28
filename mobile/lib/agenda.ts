@@ -1,12 +1,11 @@
 import type { Habit, DailyTask, WorkoutPlan, LocalWorkoutLog, DailyWorkoutAdjustment } from '../stores/useProductionStore';
 import type { MealLogRecord, MealPlan } from './meals/types';
-import { currentMealPlan, loggedMealForEntry } from './meals/planPresentation';
+import { currentMealPlan, loggedMealForEntry, plannedTime } from './meals/planPresentation';
 import { billKey, type BillPayment, type MonthlyBill } from './budgetLedger';
 import { assignedWindow, windowAt, windowGroups } from './dayWindows';
 import { habitDayLog, shiftLocalDate } from './habits';
-import { workHoursOn, type WorkSchedule } from './trackerPreferences';
+import { workHoursOn, type WorkSchedule, type MealTimes } from './trackerPreferences';
 
-export const mealTimes = { breakfast: '07:30', lunch: '12:30', dinner: '18:30', snack: '15:30' } as const;
 export const workoutTime = '17:30';
 
 export type AgendaRow = {
@@ -16,7 +15,7 @@ export type AgendaRow = {
 };
 
 interface AgendaData {
-  today: string; schedule?: WorkSchedule; habits: Habit[]; tasks: DailyTask[];
+  today: string; schedule?: WorkSchedule; mealTimes?: MealTimes; habits: Habit[]; tasks: DailyTask[];
   plans: MealPlan[]; meals: MealLogRecord[]; workouts: WorkoutPlan[]; logs: LocalWorkoutLog[];
   adjustments?: Record<string, DailyWorkoutAdjustment>;
   bills: MonthlyBill[]; payments: BillPayment[]; goals?: AgendaRow[];
@@ -45,7 +44,7 @@ export function dayAgenda(date: string, data: AgendaData) {
     if (logged) shown.add(logged.id);
     rows.push({ kind: 'meal', id: entry.id, title: logged?.name ?? entry.name, done: !!logged,
       detail: logged ? 'Logged · ' + Math.round(logged.nutrition.calories) + ' kcal' : entry.mealType[0].toUpperCase() + entry.mealType.slice(1),
-      recipeId: entry.recipeId, imageUri: entry.imageUri ?? entry.recipeSnapshot?.imageUri, time: mealTimes[entry.mealType] });
+      recipeId: entry.recipeId, imageUri: entry.imageUri ?? entry.recipeSnapshot?.imageUri, time: plannedTime(entry.mealType, data.mealTimes) });
   }
   for (const meal of data.meals.filter((item) => item.localDate === date && !shown.has(item.id))) {
     rows.push({ kind: 'meal', id: meal.id, title: meal.name, done: true,
@@ -75,6 +74,6 @@ export function dayAgenda(date: string, data: AgendaData) {
     const total = entries.filter((entry) => !entry.skipped).length;
     const done = entries.filter((entry) => entry.done).length;
     return { ...item, entries, total, done };
-  }).filter((section) => section.entries.length || section.id === 'work' || section.id === 'carry');
+  }).filter((section) => section.entries.length || section.id !== 'anytime');
   return { sections, done: rows.filter((item) => item.done).length, total: rows.filter((item) => !item.skipped).length };
 }

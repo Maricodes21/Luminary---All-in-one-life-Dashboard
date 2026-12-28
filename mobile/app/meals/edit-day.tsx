@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { confirmDestructiveAction } from '@/lib/forms/confirmDestructiveAction';
+import { mealsForDate, plannedTime } from '@/lib/meals/planPresentation';
 import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { dailyGoalsFor, mealSettingsFor, unresolvedFoodExclusion } from '@/lib/trackerPreferences';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -25,8 +26,8 @@ export default function EditPlanDayScreen() {
   const deletePlanEntry = useMealsStore((state) => state.deletePlanEntry);
   const [mealType, setMealType] = useState<MealType>('breakfast');
   const plan = user?.plans.find((item) => item.id === planId);
-  const entries = useMemo(() => plan?.entries.filter((entry) => entry.localDate === localDate) ?? [], [localDate, plan?.entries]);
   const food = useTrackerPreferences((s) => s.values.meals);
+  const entries = useMemo(() => mealsForDate(plan ?? null, localDate, food?.mealTimes), [localDate, plan, food?.mealTimes]);
   const target = plan?.targets === undefined ? dailyGoalsFor(food, user?.targets[localDate] ?? null) : plan.targets;
   const blocked = unresolvedFoodExclusion(food);
   const usedCalories = entries.reduce((sum, entry) => sum + (entry.nutrition?.calories ?? 0), 0);
@@ -62,7 +63,7 @@ export default function EditPlanDayScreen() {
     <MealScreen title={`Edit ${formatDay(localDate)}`} subtitle="Shape this day without rebuilding the week">
       <View style={styles.section}>
         <Text style={[type.headlineSm, { color: palette.onSurface }]}>Planned meals</Text>
-        {entries.map((entry) => <DynamicMealCard key={entry.id} title={entry.name} recipeId={entry.recipeId} imageUri={entry.imageUri ?? recipeImageUri(entry)} nutrition={entry.nutrition} detail={titleCase(entry.mealType)} onPress={() => router.push({ pathname: '/meals/recipe', params: { id: entry.recipeId ?? 'missing', entryId: entry.id } })} onEdit={() => router.push({ pathname: '/meals/substitute', params: { id: entry.id } })} onDelete={() => removeEntry(entry.id, entry.name)} />)}
+        {entries.map((entry) => <DynamicMealCard key={entry.id} title={entry.name} recipeId={entry.recipeId} imageUri={entry.imageUri ?? recipeImageUri(entry)} nutrition={entry.nutrition} detail={titleCase(entry.mealType) + ' · ' + plannedTime(entry.mealType, food?.mealTimes)} onPress={() => router.push({ pathname: '/meals/recipe', params: { id: entry.recipeId ?? 'missing', entryId: entry.id } })} onEdit={() => router.push({ pathname: '/meals/substitute', params: { id: entry.id } })} onDelete={() => removeEntry(entry.id, entry.name)} />)}
         {!entries.length ? <View style={styles.notice}><Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>This day is open. Add only the meals that would genuinely help.</Text></View> : null}
       </View>
 

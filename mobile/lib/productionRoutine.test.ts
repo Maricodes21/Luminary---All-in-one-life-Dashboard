@@ -105,9 +105,20 @@ test('mixed agenda counts a linked meal and completed session once and preserves
     bills: [], payments: [],
   };
   const agenda = dayAgenda(today, data);
+  assert.deepEqual(agenda.sections.map((group) => group.name), ['Morning','Work','Afternoon','Evening']);
+  assert.equal(agenda.sections.find((section) => section.name === 'Afternoon')?.total, 0);
+  const earlyLunch = dayAgenda(today, { ...data, meals: [], mealTimes: { lunch: '08:45' } });
+  assert.equal(earlyLunch.sections[0].entries[0].time, '08:45');
+  assert.equal(earlyLunch.sections[0].entries[0].id, 'e');
+  assert.equal(earlyLunch.sections.find((section) => section.id === 'work')?.entries.length, 2);
+  const shifted = dayAgenda(today, { ...data, meals: [], schedule: {
+    ...emptyWork, days: [1], shared: { start: '13:00', end: '18:30' },
+    windows: defaultWindows.map((item) => item.id === 'day' ? { ...item, name: 'After lunch' } : item),
+  } });
+  assert.equal(shifted.sections.find((section) => section.name === 'After lunch')?.entries[0]?.id, 'e');
   assert.equal(agenda.total, 4);
   assert.equal(agenda.done, 3);
-  assert.deepEqual(agenda.sections.map((section) => section.entries.map((row) => row.kind)), [['habit','meal','task'], ['workout']]);
+  assert.deepEqual(agenda.sections.filter((section) => section.entries.length).map((section) => section.entries.map((row) => row.kind)), [['habit','meal','task'], ['workout']]);
   const undone = dayAgenda(today, { ...data, meals: [] });
   assert.equal(undone.done, 2);
   assert.equal(undone.total, 4);
@@ -124,7 +135,7 @@ test('overnight carryover uses the prior shift and does not assign tomorrow morn
   const agenda = dayAgenda(today, data);
   assert.equal(agenda.sections[0].id, 'carry');
   assert.equal(agenda.sections[0].entries[0].id, 't');
-  assert.equal(agenda.sections[1].id, 'work');
+  assert.equal(agenda.sections.find((section) => section.id === 'work')?.start, '20:00');
 });
 
 test('legacy bill drafts, categorized bills and short months share the same due dates', () => {

@@ -9,7 +9,7 @@ import { DateField } from '@/components/ui/DateField';
 import { Icon } from '@/components/ui/Icon';
 import { habitCategories } from '../../lib/habitPresets';
 import { isHabitActiveOn, localDateFromKey, localDateKey, nextLocalDate } from '@/lib/habits';
-import { usualWorkdays } from '@/lib/dayWindows';
+import { assignedWindow, usualWorkdays, windowGroups } from '@/lib/dayWindows';
 import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { useProductionStore, type HabitSchedule } from '@/stores/useProductionStore';
 
@@ -27,7 +27,7 @@ const categoryChoices = habitCategories.map((item) => ({ value: item, label: ite
 export default function NewHabit() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { replaceId, effectiveDate, from } = useLocalSearchParams<{ from?: string; replaceId?: string; effectiveDate?: string }>();
+  const { replaceId, effectiveDate, from, windowId } = useLocalSearchParams<{ from?: string; windowId?: string; replaceId?: string; effectiveDate?: string }>();
   const existing = useProductionStore((state) => state.habits.find((habit) => habit.id === replaceId));
   const addHabit = useProductionStore((state) => state.addHabit);
   const substituteHabit = useProductionStore((state) => state.substituteHabit);
@@ -36,8 +36,14 @@ export default function NewHabit() {
   const [name, setName] = useState('');
   const [category, setCategory] = useState(existing?.category ?? 'Mind');
   const work = useTrackerPreferences((state) => state.values.work);
-  const [timeWindow, setTimeWindow] = useState<HabitSchedule['timeWindow']>(existing?.schedule?.timeWindow ?? 'anytime');
-  const [days, setDays] = useState<number[]>(existing?.schedule?.days ?? [1, 2, 3, 4, 5]);
+  const [timeWindow, setTimeWindow] = useState<HabitSchedule['timeWindow']>(() =>
+    existing?.schedule?.timeWindow ?? assignedWindow(windowGroups(work), windowId));
+  const [days, setDays] = useState<number[]>(() => {
+    if (existing?.schedule) return existing.schedule.days;
+    const usual = windowId === 'work' ? usualWorkdays(work) : [1, 2, 3, 4, 5];
+    const initialDay = localDateFromKey(effectiveDate && effectiveDate >= earliestDate ? effectiveDate : today).getDay();
+    return windowId ? [...new Set([...usual, initialDay])] : usual;
+  });
   const [weeklyTarget, setWeeklyTarget] = useState(existing?.schedule?.weeklyTarget ?? 5);
   const [activeFrom, setActiveFrom] = useState(() => effectiveDate && effectiveDate >= earliestDate ? effectiveDate : earliestDate);
   const [error, setError] = useState('');

@@ -24,6 +24,10 @@ export const workScheduleSchema = z.object({
   overrides: z.record(workHours.nullable()),
 });
 export const foodPreferencesSchema = z.object({
+  timesOnly: z.boolean().optional(),
+  mealTimes: z.object({
+    breakfast: clock.optional(), lunch: clock.optional(), dinner: clock.optional(), snack: clock.optional(),
+  }).optional(),
   diet: z.array(diet),
   exclusions: z.array(z.string().trim().min(1).max(80)).max(24).nullable(),
   servings: z.number().int().min(1).max(12),
@@ -46,6 +50,7 @@ export type TrackerPreferences = { [K in keyof typeof preferenceSchemas]?: z.inf
 export type PreferenceKey = keyof TrackerPreferences;
 export type WorkSchedule = z.infer<typeof workScheduleSchema>;
 export type WorkHours = z.output<typeof workHours>;
+export type MealTimes = NonNullable<z.infer<typeof foodPreferencesSchema>['mealTimes']>;
 export type FoodPreferences = z.infer<typeof foodPreferencesSchema>;
 export type WorkoutPreferences = z.infer<typeof workoutPreferencesSchema>;
 
@@ -65,7 +70,7 @@ export function workHoursOn(schedule: WorkSchedule | undefined, date: string): W
 }
 
 export function mealSettingsFor(food: FoodPreferences | undefined, legacy: NutritionProfile | null | undefined) {
-  if (!food) return legacy ?? {};
+  if (!food || food.timesOnly) return legacy ?? {};
   return {
     ...(legacy ?? {}),
     ...(food.targetGoal && { goal: food.targetGoal === 'lean' ? 'gain' as const : food.targetGoal }),
@@ -87,7 +92,7 @@ export const reviewedFoodExclusions = [
 ] as const;
 
 export function unresolvedFoodExclusion(food: FoodPreferences | undefined) {
-  if (!food) return null;
+  if (!food || food.timesOnly) return null;
   if (food.exclusions === null) return 'Confirm your foods to avoid to get personalised recipes.';
   const known = new Set<string>(reviewedFoodExclusions);
   const unresolved = food.exclusions.find((name) => !known.has(name.toLowerCase()));
