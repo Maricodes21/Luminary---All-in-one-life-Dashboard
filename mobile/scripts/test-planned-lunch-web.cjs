@@ -328,15 +328,6 @@ async function run() {
       await page.getByText(/Workout completed/).first().waitFor();
       await page.clock.setFixedTime(new Date(today + 'T12:30:00+02:00'));
 
-      await page.goto(origin + '/habits/library');
-      await page.getByRole('button', { name: 'Evening', exact: true }).click();
-      await page.getByRole('button', { name: /Add Prepare breakfast/ }).click();
-      await page.getByRole('button', { name: 'Afternoon', exact: true }).click();
-      await page.getByRole('button', { name: /Add Take a short walk after lunch/ }).click();
-      await page.goto(origin + '/plan');
-      await page.getByText('Prepare breakfast the night before', { exact: true }).first().waitFor();
-      await page.getByText('Take a short walk after lunch', { exact: true }).first().waitFor();
-
       await page.goto(origin + '/grocery-budget');
       await page.getByRole('textbox', { name: 'Amount' }).fill('500');
       await page.getByText('Weekly', { exact: true }).click();
@@ -413,6 +404,15 @@ async function run() {
       await page.getByRole('button', { name: 'Remove from plan', exact: true }).waitFor();
       await page.getByRole('button', { name: 'Go back', exact: true }).first().click();
       await page.getByText('11:06 · Lunch', { exact: true }).waitFor();
+      await page.goto(origin + '/habits/library');
+      await page.getByRole('button', { name: 'Evening', exact: true }).click();
+      await page.getByRole('button', { name: /Add Prepare breakfast/ }).click();
+      await page.getByRole('button', { name: 'Afternoon', exact: true }).click();
+      await page.getByRole('button', { name: /Add Take a short walk after lunch/ }).click();
+      await page.goto(origin + '/plan');
+      await page.getByText('Prepare breakfast the night before', { exact: true }).first().waitFor();
+      await page.getByText('Take a short walk after lunch', { exact: true }).first().waitFor();
+
       // Two entries can share a meal type and a date. Delete just one and
       // verify the surviving entry, its diary neighbours and the other dates.
       for (const key of ['one', 'two']) {
