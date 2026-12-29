@@ -1,8 +1,9 @@
+import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { estimateGroceries, formatRand, groceryRemaining } from '@/lib/groceryBudget';
-import { shiftDay, weekStart } from '@/lib/growth';
+import { shiftDay } from '@/lib/growth';
 import { localDateKey } from '@/lib/meals/dates';
 import { useProductionStore } from '@/stores/useProductionStore';
 import { ActionSheet } from '@/components/ui/ActionSheet';
@@ -17,17 +18,18 @@ const categories: ShoppingCategory[] = ['Produce', 'Protein', 'Dairy', 'Pantry',
 
 export default function ShoppingListScreen() {
   const user = useMealsStore(activeMealsUser);
-  const plan = user?.plans[0] ?? null;
+  const { id, week } = useLocalSearchParams<{ id?: string; week?: string }>();
+  const plan = (id ? user?.plans.find((plan) => plan.id === id) : user?.plans[0]) ?? null;
   const allowance = useProductionStore((state) => state.groceryAllowance);
   const expenses = useProductionStore((state) => state.expenses);
   const savedPrices = useProductionStore((state) => state.groceryPrices);
   const prices = useMemo(() => shoppingPrices(savedPrices), [savedPrices]);
   const setPrice = useProductionStore((state) => state.setGroceryPrice);
-  const [weekOffset, setWeekOffset] = useState(0);
+  const [weekOffset, setWeekOffset] = useState(() => Math.min(Math.ceil((plan?.periodDays ?? 7) / 7) - 1, Math.max(0, Number.parseInt(week ?? '0', 10) || 0)));
   const [pricing, setPricing] = useState<ShoppingItem | null>(null);
   const [priceDraft, setPriceDraft] = useState({ pack: '', rand: '', pantry: '' });
   const isMonth = (plan?.periodDays ?? 0) > 7;
-  const from = plan ? shiftDay(weekStart(new Date(plan.weekOf + 'T12:00:00')), weekOffset * 7) : null;
+  const from = plan ? shiftDay(new Date(plan.weekOf + 'T12:00:00'), weekOffset * 7) : null;
   const fromKey = from ? localDateKey(from) : '';
   const through = from ? localDateKey(shiftDay(from, 7)) : '';
   const lastDay = plan ? localDateKey(shiftDay(new Date(plan.weekOf + 'T12:00:00'), (plan.periodDays ?? 7) - 1)) : '';

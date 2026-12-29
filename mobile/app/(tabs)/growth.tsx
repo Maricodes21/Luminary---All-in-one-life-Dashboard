@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { GrowthOverview } from '@/components/growth/GrowthOverview';
+import { Icon } from '@/components/ui/Icon';
 import { GoalButton } from '@/components/growth/GoalButton';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Card } from '@/components/ui/Card';
@@ -24,6 +25,8 @@ const daysLabel = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;
 export default function GrowthScreen() {
   const router = useRouter();
   const { edit } = useLocalSearchParams<{ edit?: string }>();
+  const [compare, setCompare] = useState(false);
+  const [goalsOpen, setGoalsOpen] = useState(false);
   const [weeksBack, setWeeksBack] = useState(0);
   const { date, today, week, progress, habitProgress, goals, habits, pending, records } = useGrowth(edit ? 0 : weeksBack);
   const [editing, setEditing] = useState<Goal | 'new' | null>(null);
@@ -34,7 +37,6 @@ export default function GrowthScreen() {
   const currentWeek = edit ? true : weeksBack === 0;
   const weekEnd = shiftDay(week, 6);
   const weekKey = localDateKey(week);
-  const mealDays = [...records.meals].filter((day) => day >= weekKey && day <= localDateKey(weekEnd) && day <= today).sort();
   const olderAvailable = [...records.meals].some((day) => day < weekKey) || goals.some((goal) => goal.plans.some((plan) => plan.action.trim() && plan.from < weekKey)) ||
     habits.some((habit) => (habit.activeFrom && habit.activeFrom < weekKey) || habit.completedOn.some((day) => day < weekKey));
   const activeGoals = progress.filter(({ plan }) => plan.action.trim());
@@ -52,8 +54,13 @@ export default function GrowthScreen() {
   };
 
   return (
-    <WorkspaceScreen title="Growth">
-      <GrowthOverview today={today} />
+    <WorkspaceScreen key={compare ? 'compare' : 'report'} compact title={compare ? 'Compare periods' : 'Growth'}
+      masthead={compare ? <Pressable accessibilityRole="button" accessibilityLabel="Back to Growth" style={{ minWidth: 44, minHeight: 44, justifyContent: 'center' }} onPress={() => setCompare(false)}>
+        <Icon name="chevron" size={20} />
+      </Pressable> : null}>
+      <GrowthOverview today={today} compare={compare} onCompare={() => setCompare(true)} />
+      {!compare && <GoalButton label={goalsOpen ? 'Hide weekly goals' : 'Weekly goals'} onPress={() => setGoalsOpen(!goalsOpen)} />}
+      {!compare && (goalsOpen || edit) ? <>
       <View style={styles.weekNav}>
         <GoalButton label="Earlier" onPress={() => setWeeksBack((back) => back + 1)} disabled={!olderAvailable} />
         <View style={styles.range}>
@@ -67,15 +74,6 @@ export default function GrowthScreen() {
         <Text accessibilityLiveRegion="polite" style={[type.bodyMd, styles.muted]}>
           {targetCount ? `${reached} of ${targetCount} weekly targets reached${currentWeek ? ' so far' : ''}.` : 'Add a habit to start tracking your week.'}
         </Text>
-      </Card>
-      <Card style={styles.stack}>
-        <Text accessibilityRole="header" style={[type.titleMd, styles.title]}>Meal logging</Text>
-        <Text accessibilityLiveRegion="polite" style={[type.bodyMd, styles.muted]}>
-          {daysLabel(mealDays.length)} with meals logged
-        </Text>
-        {mealDays.length ? <GoalButton label="Meal records" onPress={() => router.push({
-          pathname: '/history', params: { date: mealDays.at(-1) },
-        })} /> : null}
       </Card>
       <View style={styles.stack}>
         {activeGoals.map(({ goal, plan, habit, completed, target, partial }) => (
@@ -131,6 +129,7 @@ export default function GrowthScreen() {
         </Card>) : null}
         {upcoming.length ? <Text style={[type.bodySm, styles.muted]}>Changes for {upcoming.map((goal) => goalPlanOn(goal, nextWeek)?.title).join(', ')} start {dateLabel(nextWeek)}.</Text> : null}
       </View>
+      </> : null}
       {selected ? <GoalEditor
         key={selected === 'new' ? 'new' : selected.id}
         goal={selected}

@@ -1,7 +1,7 @@
 import type { IconName } from '@/components/ui/Icon';
 import type { HabitSchedule } from '@/stores/useProductionStore';
 
-export const habitCategories = ['Morning', 'Body', 'Mind', 'Home', 'Money', 'Sleep', 'Social'] as const;
+export const habitCategories = ['Morning', 'Afternoon', 'Evening', 'Work', 'Body', 'Mind', 'Home', 'Money', 'Sleep', 'Social'] as const;
 export type HabitCategory = typeof habitCategories[number];
 
 type PresetGroup = {
@@ -17,7 +17,6 @@ export const habitPresets: Record<HabitCategory, PresetGroup> = {
     names: [
       'Spend 10 minutes outside before checking your phone',
       'Drink a glass of water after waking',
-      'Prepare breakfast the night before',
       'Plan one priority',
       'Eat breakfast',
       'Step outside for daylight',
@@ -26,7 +25,42 @@ export const habitPresets: Record<HabitCategory, PresetGroup> = {
       'Fill a water bottle',
       'Keep the phone away until breakfast',
       'Write a short to-do list',
+    ],
+  },
+  Afternoon: {
+    icon: 'sun',
+    timeWindow: 'day',
+    names: [
+      'Take a short walk after lunch',
+      'Refill your water bottle at lunch',
+      'Eat a piece of fruit',
+      'Take a screen break',
+      'Check in on your top priority',
+      'Stretch your hips and neck',
+    ],
+  },
+  Evening: {
+    icon: 'moon',
+    timeWindow: 'evening',
+    names: [
+      'Prepare breakfast the night before',
+      'Pack lunch for tomorrow',
+      'Lay out tomorrow’s clothes',
+      'Write down tomorrow’s first task',
+      'Note one thing that went well',
+      'Put screens away before bed',
+    ],
+  },
+  Work: {
+    icon: 'briefcase',
+    timeWindow: 'work',
+    names: [
       'Start work with one task',
+      'Block 25 minutes for your most important task',
+      'Take a screen break',
+      'Stand up between meetings',
+      'Clear your desk before finishing work',
+      'Write down the next step before signing off',
     ],
   },
   Body: {

@@ -78,7 +78,7 @@ export default function PlanScreen() {
     else if (row.kind === 'goal') router.push('/habits');
     else if (row.kind === 'bill') router.navigate('/(tabs)/money');
     else if (row.done) router.push({ pathname: '/history', params: { date, filter: row.kind === 'meal' ? 'meals' : 'workouts' } });
-    else if (row.kind === 'workout') router.navigate({ pathname: '/(tabs)/health', params: { session: row.id } });
+    else if (row.kind === 'workout') router.navigate({ pathname: '/(tabs)/health', params: { session: row.id, date } });
     else router.push({ pathname: '/meals/recipe', params: { id: row.recipeId ?? 'missing', entryId: row.id } });
   }
   return <WorkspaceScreen title="Plan" masthead={<View style={styles.row}>

@@ -25,7 +25,7 @@ test('home Spotify recap matches the Luminary editorial card and keeps four trac
 test('Today leads with its clock and quick actions and links Habits between Meals and Workouts', () => {
   const source = fs.readFileSync(path.join(mobileRoot, 'app/(tabs)/index.tsx'), 'utf8');
   assert.match(source, /isRitualCompletedForDate\(ritualSession, today\)/);
-  assert.match(source, /<WorkspaceScreen title={greeting/);
+  assert.match(source, /<WorkspaceScreen compact title={greeting/);
   const sections = ['<DayArc', '>Quick log<', '>My trackers<', 'label="Meals"', 'label="Habits"', 'label="Workouts"', 'label="Budget"', 'label="Tasks and Notes"', 'label="Mood & music"', '>Listening today<', '>Evening check-in<'];
   let previous = -1;
   for (const section of sections) {
@@ -34,7 +34,7 @@ test('Today leads with its clock and quick actions and links Habits between Meal
     previous = position;
   }
   assert.match(source, /Next planned/);
-  assert.match(source, /Change workout time/);
+  assert.doesNotMatch(source, /Change workout time|Log planned meal/);
   assert.match(source, /habitDayLog\(habits, today\)/);
   assert.match(source, /label="Habits" onPress=\{\(\) => router\.push\('\/habits'\)/);
   assert.doesNotMatch(source, /Choose an action|scheduled\.slice/);

@@ -83,7 +83,7 @@ export default function TasksNotesScreen() {
             <Pressable style={styles.taskBody} accessibilityRole="button"
               onPress={() => setDraft({ kind: 'task', id: task.id, title: task.title, detail: task.dueDate ?? '', reminder: task.reminderTime ?? '' })}>
               <Text style={[type.titleLg, styles.title, task.completedOn && { textDecorationLine: 'line-through' }]}>{task.title}</Text>
-              <Text style={[type.bodyMd, styles.muted]}>{task.completedOn ? 'Completed' : [task.dueDate === today ? 'Today' : task.dueDate ?? 'No due date', task.reminderTime].filter(Boolean).join(' · ')}</Text>
+              <Text style={[type.bodyMd, styles.muted]}>{task.completedOn ? 'Completed' : [task.dueDate ? 'Due ' + (task.dueDate === today ? 'today' : task.dueDate) : 'No due date', task.reminderTime].filter(Boolean).join(' · ')}</Text>
             </Pressable>
           </View>)}
         </Card>

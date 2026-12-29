@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { palette, spacing, type } from '@luminary/design-system';
+import { palette, type } from '@luminary/design-system';
 
 export function useLocalClock() {
   const [now, setNow] = useState(() => new Date());
@@ -19,7 +19,7 @@ export function DayArc({ now }: { now: Date }) {
   const clock = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return (
     <View style={styles.arc} accessible accessibilityLabel={'Local time ' + clock}>
-      <Svg accessibilityElementsHidden viewBox="0 0 320 58" width="100%" height={spacing['3xl']}>
+      <Svg accessibilityElementsHidden viewBox="0 0 320 58" width="100%" height={45}>
         <Path d="M16 42 Q160 -14 304 42" stroke={palette.outline} strokeWidth={1.3} strokeDasharray="3 5" fill="none" />
         <Path d={'M16 42 Q' + (16 + 144 * fraction) + ' ' + (42 - 56 * fraction) + ' ' + x + ' ' + y}
           stroke={palette.primaryDim} strokeWidth={1.8} fill="none" />
@@ -35,6 +35,6 @@ export function DayArc({ now }: { now: Date }) {
   );
 }
 const styles = StyleSheet.create({
-  arc: { marginVertical: spacing.sm, alignItems: 'center' },
+  arc: { alignItems: 'center' },
   time: { color: palette.onSurface },
 });

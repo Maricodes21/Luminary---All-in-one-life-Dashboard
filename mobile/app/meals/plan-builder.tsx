@@ -3,6 +3,8 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 
+import { PlannedMealRow } from '@/components/meals/PlannedMealRow';
+import { shiftDay } from '@/lib/growth';
 import { MealTimesEditor } from '@/components/onboarding/MealTimesEditor';
 import { mealsForDate, plannedTime } from '@/lib/meals/planPresentation';
 import { estimateGroceries, formatRand, groceryRemaining } from '@/lib/groceryBudget';
@@ -13,12 +15,12 @@ import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Icon } from '@/components/ui/Icon';
-import { GoalButton } from '@/components/growth/GoalButton';
+import { recipeImageUri } from '@/lib/meals/recipeImages';
 import { planningRecipes, type PreparationMethod } from '@/lib/meals/catalog';
 import { localDateKey } from '@/lib/meals/dates';
 import { mealAiAvailable, rankWithMealAi } from '@/lib/meals/localMealAi';
-import { buildCatalogPlan, isRecipeAllowed, planNutritionGaps, type PreparationBalance } from '@/lib/meals/recommendations';
-import type { MealPlan, MealType } from '@/lib/meals/types';
+import { buildCatalogPlan, catalogSubstitutions, isRecipeAllowed, planNutritionGaps, type PreparationBalance } from '@/lib/meals/recommendations';
+import type { MealPlan, MealPlanEntry, MealType } from '@/lib/meals/types';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
 const planMealTypes = ['breakfast', 'lunch', 'dinner'] as const;
@@ -60,12 +62,14 @@ export default function PlanBuilderScreen() {
     note?: string;
   } | null>(null);
   const [previewDay, setPreviewDay] = useState(0);
+  const [swapId, setSwapId] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   const owner = useMealsStore((state) => state.activeUserId);
   const [preparationMethods, setPreparationMethods] = useState<PreparationMethod[]>([]);
   const [preparationBalance, setPreparationBalance] = useState<PreparationBalance>('spread');
   const today = localDateKey(new Date());
-  const requestedDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
+  const initialDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
+  const [requestedDate, setRequestedDate] = useState(initialDate);
   const requestedDay = new Date(requestedDate + 'T12:00:00');
   const start = period === 'month' ? requestedDate.slice(0, 7) + '-01' : requestedDate;
   const days = period === 'month'
@@ -73,6 +77,18 @@ export default function PlanBuilderScreen() {
     : 7;
   const savedProfile = user?.profile;
   const foodDefaults = useTrackerPreferences((state) => state.values.meals);
+  const [portions, setPortions] = useState<number>();
+  const [prep, setPrep] = useState<number>();
+  const servings = portions ?? foodDefaults?.servings ?? 1;
+  const minutes = prep ?? (foodDefaults && !foodDefaults.timesOnly ? foodDefaults.minutes : savedProfile?.maxPrepMinutes ?? 60);
+  const end = shiftDay(new Date(start + 'T12:00:00'), days - 1);
+  const move = (step: number) => {
+    const next = new Date(start + 'T12:00:00');
+    if (period === 'month') next.setMonth(next.getMonth() + step);
+    else next.setDate(next.getDate() + step * 7);
+    const key = localDateKey(next);
+    setRequestedDate(key < initialDate ? initialDate : key);
+  };
   const [editedTimes, setEditedTimes] = useState<typeof emptyFood.mealTimes | null>(null);
   const times = editedTimes === null ? foodDefaults?.mealTimes : editedTimes;
   const unresolved = unresolvedFoodExclusion(foodDefaults);
@@ -80,7 +96,7 @@ export default function PlanBuilderScreen() {
   const target = totalsOnly ? null : savedTarget ?? null;
   const preview = draft?.owner === owner ? draft : null;
   const estimate = preview ? estimateGroceries(buildShoppingList(preview.plan), prices) : null;
-  const available = allowance && !ignoreAllowance ? groceryRemaining(allowance, expenses, today) : null;
+  const available = allowance && !ignoreAllowance ? groceryRemaining(allowance, expenses, start > today ? start : today) : null;
   const previewDate = preview ? new Date(`${preview.plan.weekOf}T12:00:00`) : null;
   previewDate?.setDate(previewDate.getDate() + previewDay);
   const previewMeals = preview && previewDate
@@ -93,6 +109,9 @@ export default function PlanBuilderScreen() {
 
   useEffect(() => {
     setPreview(null);
+    setSwapId(null);
+    setPortions(undefined);
+    setPrep(undefined);
     setEditedTimes(null);
     setSnackLimit(undefined);
     setIsGenerating(false);
@@ -101,6 +120,25 @@ export default function PlanBuilderScreen() {
     setTotalsOnly(false);
     return () => request.current?.abort();
   }, [owner]);
+
+  const profile = { ...mealSettingsFor(foodDefaults, savedProfile), maxPrepMinutes: minutes };
+  const swapping = previewMeals.find((entry) => entry.id === swapId);
+  const alternatives = swapping && !unresolved ? catalogSubstitutions(planningRecipes, swapping, profile)
+    .filter((recipe) => !previewMeals.some((entry) => entry.recipeId === recipe.id)).slice(0, 6) : [];
+  const changePreview = (meal: MealPlanEntry, recipe?: typeof alternatives[number]) => {
+    setSwapId(null);
+    setPreview((current) => {
+      if (!current) return null;
+      const replacement: MealPlanEntry | null = recipe ? {
+        ...meal, name: recipe.name, recipeId: recipe.id, providerId: recipe.providerId, nutrition: recipe.nutrition,
+        recipeSnapshot: recipe, imageUri: recipeImageUri(recipe), servingQuantity: 1, servingUnit: 'serving',
+      } : null;
+      const entries = current.plan.entries.flatMap((entry) => entry.id !== meal.id ? [entry] : replacement ? [replacement] : []);
+      const plan = { ...current.plan, entries };
+      const gaps = plan.targets ? planNutritionGaps(plan, plan.targets, current.days).length : 0;
+      return { ...current, plan, gaps };
+    });
+  };
 
   const toggleMeal = (mealType: MealType) => setMealTypes((current) => current.includes(mealType) ? current.filter((item) => item !== mealType) : [...current, mealType]);
   const toggleMethod = (method: PreparationMethod) => setPreparationMethods((current) => current.includes(method) ? current.filter((item) => item !== method) : [...current, method]);
@@ -118,7 +156,6 @@ export default function PlanBuilderScreen() {
       setPlanError(unresolved);
       return;
     }
-    const profile = mealSettingsFor(foodDefaults, user.profile);
     const controller = new AbortController();
     request.current = controller;
     setPlanError('');
@@ -176,10 +213,9 @@ export default function PlanBuilderScreen() {
         }
       }
       if (plan.entries.length === 0) { setPlanError('No recipes fit these choices. Try changing the meals or preferences.'); return; }
+      setSwapId(null);
       setPreviewDay(0);
-      if (foodDefaults?.servings) {
-        plan = { ...plan, entries: plan.entries.map((entry) => ({ ...entry, cookServings: foodDefaults.servings })) };
-      }
+      plan = { ...plan, entries: plan.entries.map((entry) => ({ ...entry, cookServings: servings })) };
       setPreview({ owner, plan, days, gaps, note });
     } catch {
       if (!controller.signal.aborted) setPlanError('Couldn’t build a plan. Try again.');
@@ -189,16 +225,28 @@ export default function PlanBuilderScreen() {
   };
 
   return (
-    <MealScreen title="Build a meal plan">
-      <View style={styles.group}>
-        <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Plan period</Text>
-        <View style={styles.row}>
-          <Toggle label="Week" selected={period === 'week'} onPress={() => setPeriod('week')} />
-          <Toggle label="Month" selected={period === 'month'} onPress={() => setPeriod('month')} />
-        </View>
+    <MealScreen title="Create meal plan">
+      <View style={styles.period} accessibilityRole="radiogroup" accessibilityLabel="Plan length">
+        <Toggle segment label="Week" selected={period === 'week'} onPress={() => setPeriod('week')} />
+        <Toggle segment label="Month" selected={period === 'month'} onPress={() => setPeriod('month')} />
+      </View>
+      <View style={styles.dateNav}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Previous plan period" style={styles.previewArrow}
+          disabled={requestedDate <= initialDate} onPress={() => move(-1)}>
+          {requestedDate > initialDate && <Icon name="chevron" size={18} />}
+        </Pressable>
+        <Icon name="calendar" size={18} />
+        <Text style={[type.titleMd, styles.previewDate]}>
+          {period === 'month' ? end.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) :
+            requestedDay.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' – ' +
+              end.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
+        </Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Next plan period" style={[styles.previewArrow, styles.previewNext]} onPress={() => move(1)}>
+          <Icon name="chevron" size={18} />
+        </Pressable>
       </View>
       <View style={styles.group}>
-        <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Meals to plan</Text>
+        <Text style={[type.titleLg, { color: palette.primary }]}>Meals to plan</Text>
         <View style={styles.row}>{planMealTypes.map((mealType) => <Toggle key={mealType} label={mealType} selected={mealTypes.includes(mealType)} onPress={() => toggleMeal(mealType)} />)}</View>
       </View>
       {target && <View style={styles.group}>
@@ -209,9 +257,31 @@ export default function PlanBuilderScreen() {
           <Toggle label="None" selected={snackLimit === 0} onPress={() => setSnackLimit(0)} />
         </View>
       </View>}
+      <View style={styles.group}>
+        <Text style={[type.titleLg, { color: palette.primary }]}>Dietary preferences</Text>
+        <View style={styles.methodRow}>
+          {foodDefaults?.diet.map((item) => <Text key={item} style={[type.labelMd, styles.chip]}>{item}</Text>)}
+          <Pressable style={styles.preference} accessibilityRole="button" onPress={() => router.push('/tracker-preferences?section=meals')}>
+            <Text style={[type.titleSm, { color: palette.primary }]}>＋ Add preference</Text>
+          </Pressable>
+        </View>
+      </View>
+      <View style={styles.row}>
+        {([['Servings per recipe', servings, setPortions, 1, 12, 1], ['Max prep time', minutes, setPrep, 5, 240, 5]] as const)
+          .map(([name, value, set, min, max, step]) => <View key={name} style={{ flex: 1 }}>
+            <Text style={[type.titleSm, { color: palette.primary }]}>{name}</Text>
+            <View style={styles.counter}>
+              <Pressable accessibilityRole="button" accessibilityLabel={'Decrease ' + name} disabled={value <= min}
+                style={styles.sign} onPress={() => set(Math.max(min, value - step))}><Text style={type.titleLg}>−</Text></Pressable>
+              <Text style={[type.titleMd, { color: palette.primary }]}>{value}{step === 5 ? ' min' : ''}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={'Increase ' + name} disabled={value >= max}
+                style={styles.sign} onPress={() => set(Math.min(max, value + step))}><Icon name="plus" size={16} /></Pressable>
+            </View>
+          </View>)}
+      </View>
       <MealTimesEditor times={times} onChange={setEditedTimes} />
       {editedTimes !== null && <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
-        Your schedule updates when you choose Use this plan.
+        Meal times update when you save the plan.
       </Text>}
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: adjustOpen }} style={styles.editProfile}
         onPress={() => setAdjustOpen(!adjustOpen)}>
@@ -250,14 +320,10 @@ export default function PlanBuilderScreen() {
         {savedTarget ? (
           <Setting label="Plan without targets" selected={totalsOnly} onPress={() => setTotalsOnly(!totalsOnly)} />
         ) : null}
-        <Text style={[type.bodySm, { color: palette.onSurfaceVariant, marginTop: spacing.xs }]}>
-          {foodDefaults && !foodDefaults.timesOnly ? `${foodDefaults.servings} ${foodDefaults.servings === 1 ? 'serving' : 'servings'} per recipe · Up to ${foodDefaults.minutes} min`
-            : user?.profile ? `Up to ${user.profile.maxPrepMinutes ?? 60} min per recipe` : 'Browse catalogue recipes. Check the ingredients before cooking.'}
-        </Text>
         <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/tracker-preferences', params: { section: 'meals' } })} style={styles.editProfile}><Text style={[type.titleMd, { color: palette.primary }]}>Edit preferences</Text></Pressable>
       </View>
       <View style={styles.profileSummary}>
-        <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Groceries</Text>
+        <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Grocery budget</Text>
         <Text style={[type.bodyMd, { color: palette.onSurface }]}>
           {available == null ? 'Plan without a grocery limit' : formatRand(available) + ' left this ' + allowance?.period}
         </Text>
@@ -268,10 +334,10 @@ export default function PlanBuilderScreen() {
       </View>
       {planError ? <Text style={[type.bodySm, { color: palette.error }]}>{planError}</Text> : null}
       <Pressable onPress={() => void generate()} disabled={isGenerating} style={styles.generate} accessibilityRole="button" accessibilityLabel={isGenerating ? 'Building your plan' : 'Build my plan'}>
-        {isGenerating ? <ActivityIndicator color={palette.onPrimary} /> : null}
-        <Text style={[type.titleMd, { color: palette.onPrimary }]}>{isGenerating ? 'Building your plan…' : 'Build my plan'}</Text>
+        {isGenerating ? <ActivityIndicator color={palette.onAction} /> : null}
+        <Text style={[type.titleMd, { color: palette.onAction }]}>{isGenerating ? 'Building your plan…' : 'Build my plan'}</Text>
       </Pressable>
-      {preview && previewDate ? <ActionSheet visible title="Preview meal plan" onClose={() => setPreview(null)}>
+      {preview && previewDate ? <ActionSheet visible title={period === 'month' ? 'Review monthly plan' : 'Review weekly plan'} onClose={() => { setSwapId(null); setPreview(null); }}>
         <Text style={[type.bodyMd, { color: palette.onSurface }]}>
           {preview.plan.entries.length === 1 ? '1 meal' : preview.plan.entries.length + ' meals and snacks'}
           {preview.plan.targets
@@ -280,68 +346,74 @@ export default function PlanBuilderScreen() {
         </Text>
         {preview.plan.entries.length === 1 && <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>Keep at least one meal or close the preview to start again.</Text>}
         {preview.gaps ? <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>You can save this and adjust the days with gaps.</Text> : null}
-        {estimate ? (
-          <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
-            {formatRand(estimate.knownCents)} in known grocery costs
-            {estimate.missing ? ' · ' + estimate.missing + ' items need pack prices' : ''}
-          </Text>
-        ) : null}
+        {estimate && <View style={styles.profileSummary}>
+          <Text style={[type.titleMd, { color: palette.primary }]}>Groceries</Text>
+          {estimate.missing && !estimate.knownCents ? null : <Text style={[type.headlineMd, { color: palette.primary }]}>
+            {formatRand(estimate.knownCents)} {estimate.missing ? 'in priced items' : 'estimated'}
+          </Text>}
+          {available != null && <Text style={[type.bodyMd, { color: palette.primary }]}>{formatRand(available)} available this {allowance?.period}</Text>}
+          {estimate.missing > 0 && <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
+            {estimate.missing} {estimate.missing === 1 ? 'item needs' : 'items need'} pack prices in the shopping list.
+          </Text>}
+        </View>}
         {preview.note ? <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>{preview.note}</Text> : null}
         <View style={styles.previewDay}>
           <Pressable accessibilityRole="button" accessibilityLabel="Previous plan day" disabled={previewDay === 0}
-            style={[styles.previewArrow, previewDay === 0 && styles.disabled]} onPress={() => setPreviewDay((day) => Math.max(0, day - 1))}>
+            style={[styles.previewArrow, previewDay === 0 && styles.disabled]} onPress={() => { setSwapId(null); setPreviewDay((day) => Math.max(0, day - 1)); }}>
             <Icon name="back" size={18} />
           </Pressable>
           <Text accessibilityLiveRegion="polite" style={[type.titleMd, styles.previewDate]}>{previewDayFormat.format(previewDate)}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Next plan day" disabled={previewDay === preview.days - 1}
-            style={[styles.previewArrow, styles.previewNext, previewDay === preview.days - 1 && styles.disabled]} onPress={() => setPreviewDay((day) => Math.min(preview.days - 1, day + 1))}>
+            style={[styles.previewArrow, styles.previewNext, previewDay === preview.days - 1 && styles.disabled]} onPress={() => { setSwapId(null); setPreviewDay((day) => Math.min(preview.days - 1, day + 1)); }}>
             <Icon name="back" size={18} />
           </Pressable>
         </View>
         <View style={styles.previewMeals}>
           {previewMeals.map((meal) => (
-            <View key={meal.id} style={styles.previewMeal}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Text style={[type.labelSm, { flex: 1, color: palette.onSurfaceVariant }]}>
-                  {meal.mealType[0].toUpperCase() + meal.mealType.slice(1)} · {plannedTime(meal.mealType, times)}
-                </Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={'Remove ' + meal.mealType + ' ' + meal.name}
-                  style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}
-                  disabled={preview.plan.entries.length === 1}
-                  accessibilityState={{ disabled: preview.plan.entries.length === 1 }}
-                  onPress={() => setPreview((current) => {
-                    if (!current) return null;
-                    const plan = { ...current.plan, entries: current.plan.entries.filter((entry) => entry.id !== meal.id) };
-                    const gaps = plan.targets ? planNutritionGaps(plan, plan.targets, current.days).length : 0;
-                    return { ...current, plan, gaps };
-                  })}>
-                  <Icon name="trash" size={19} color={preview.plan.entries.length === 1 ? palette.outline : palette.error} />
-                </Pressable>
-              </View>
-              <Text style={[type.titleMd, { color: palette.onSurface }]}>{meal.name}</Text>
-              {meal.nutrition && <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
-                {Math.round(meal.nutrition.calories)} kcal · {Math.round(meal.nutrition.proteinG ?? 0)} g protein
-              </Text>}
-            </View>
+            <PlannedMealRow key={meal.id} entry={meal}
+              detail={meal.mealType[0].toUpperCase() + meal.mealType.slice(1) + ' · ' + plannedTime(meal.mealType, times)}
+              disabled={preview.plan.entries.length === 1}
+              onSwap={() => setSwapId(swapId === meal.id ? null : meal.id)}
+              onRemove={() => changePreview(meal)}
+            />
           ))}
+          {swapping && <View style={styles.profileSummary}>
+            <Text style={[type.titleMd, { color: palette.primary }]}>Swap {swapping.name}</Text>
+            {alternatives.map((recipe) => <Pressable key={recipe.id} accessibilityRole="button"
+              style={styles.alternative} onPress={() => changePreview(swapping, recipe)}>
+              <Text style={[type.titleMd, { flex: 1, color: palette.primary }]}>{recipe.name}</Text>
+              <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>{Math.round(recipe.nutrition.calories)} kcal</Text>
+            </Pressable>)}
+            {!alternatives.length && <Text style={type.bodyMd}>No other recipes fit these preferences.</Text>}
+          </View>}
           {previewMeals.length === 0 ? <Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>No meals planned for this day.</Text> : null}
         </View>
-        <GoalButton label="Use this plan" primary disabled={!preview.plan.entries.length} onPress={() => {
+        <Pressable style={styles.generate} accessibilityRole="button" disabled={!preview.plan.entries.length} onPress={() => {
           if (useMealsStore.getState().activeUserId !== preview.owner) return;
           if (editedTimes !== null) {
             const settings = useTrackerPreferences.getState();
             settings.apply({ meals: { ...(settings.values.meals ?? { ...emptyFood, timesOnly: true }), mealTimes: editedTimes } });
           }
           replacePlans([preview.plan]);
-          router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan', selectedDate: requestedDate } });
-        }} />
+          router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan', selectedDate: localDateKey(previewDate) } });
+        }}><Text style={[type.titleLg, { color: palette.onAction }]}>{period === 'month' ? 'Save monthly plan' : 'Save weekly plan'}</Text></Pressable>
       </ActionSheet> : null}
     </MealScreen>
   );
 }
 
-function Toggle({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
-  return <Pressable onPress={onPress} style={[styles.toggle, selected && styles.selected]} accessibilityRole="checkbox" accessibilityState={{ checked: selected }}><Text style={[type.labelSm, { color: selected ? palette.onPrimary : palette.onSurfaceVariant }]}>{label}</Text></Pressable>;
+function Toggle({ label, selected, onPress, segment = false }: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  segment?: boolean;
+}) {
+  const activeColor = segment ? palette.onAction : palette.onPrimary;
+  return <Pressable onPress={onPress} style={[styles.toggle, selected && (segment ? styles.periodSelected : styles.selected)]}
+    accessibilityRole={segment ? 'radio' : 'checkbox'}
+    accessibilityState={segment ? { selected } : { checked: selected }}>
+    <Text style={[segment ? type.titleMd : type.labelSm, { color: selected ? activeColor : palette.onSurfaceVariant }]}>{label}</Text>
+  </Pressable>;
 }
 
 function MethodToggle({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
@@ -353,11 +425,18 @@ function Setting({ label, detail, selected, onPress }: { label: string; detail?:
 }
 
 const styles = StyleSheet.create({
+  period: { flexDirection: 'row', backgroundColor: palette.surfaceContainer, borderRadius: radii.md },
+  dateNav: { flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: palette.surfaceContainer, borderRadius: radii.md },
+  counter: { marginTop: 5, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' },
+  sign: { width: 36, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: radii.sm, backgroundColor: palette.surfaceContainer },
+  preference: { minHeight: 44, borderWidth: 1, borderColor: palette.primary, justifyContent: 'center', paddingHorizontal: 12, borderRadius: radii.sm },
+  chip: { color: palette.primary, backgroundColor: palette.surfaceContainer, padding: 12, borderRadius: radii.md },
   group: { gap: spacing.sm },
   row: { flexDirection: 'row', gap: spacing.sm },
   methodRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   methodToggle: { width: '48%', minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm, backgroundColor: palette.surfaceContainer, borderRadius: radii.sm },
   toggle: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surfaceContainer, borderRadius: radii.sm },
+  periodSelected: { backgroundColor: palette.action },
   selected: { backgroundColor: palette.primary },
   setting: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: palette.surfaceContainer, borderRadius: radii.sm, padding: spacing.md },
   switch: { width: 46, height: 26, borderRadius: 13, backgroundColor: palette.surfaceContainerHighest, padding: 3 },
@@ -365,13 +444,13 @@ const styles = StyleSheet.create({
   knob: { width: 20, height: 20, borderRadius: 10, backgroundColor: palette.onSurfaceVariant },
   knobOn: { alignSelf: 'flex-end', backgroundColor: palette.onPrimary },
   profileSummary: { backgroundColor: palette.surfaceContainerLow, borderRadius: radii.sm, padding: spacing.md },
+  alternative: { minHeight: 48, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
   previewDay: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   previewArrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surfaceContainer, borderRadius: radii.sm },
   previewNext: { transform: [{ rotate: '180deg' }] },
   previewDate: { flex: 1, textAlign: 'center', color: palette.onSurface },
   disabled: { opacity: 0.4 },
   previewMeals: { gap: spacing.sm },
-  previewMeal: { gap: spacing.xs, padding: spacing.sm, borderRadius: radii.sm, backgroundColor: palette.surfaceContainer },
   editProfile: { minHeight: 38, alignSelf: 'flex-start', justifyContent: 'center', marginTop: spacing.xs },
-  generate: { minHeight: spacing['2xl'] + spacing.xs, flexDirection: 'row', gap: spacing.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.primary, borderRadius: radii.sm },
+  generate: { minHeight: 50, flexDirection: 'row', gap: spacing.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.action, borderRadius: radii.md },
 });

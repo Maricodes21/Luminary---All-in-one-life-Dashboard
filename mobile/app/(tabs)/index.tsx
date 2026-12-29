@@ -1,13 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import type { ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { GoalButton } from '@/components/growth/GoalButton';
 import { SpotifyDailyRecap } from '@/components/spotify/SpotifyDailyRecap';
-import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Card } from '@/components/ui/Card';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { ProgressBar } from '@/components/ui/ProgressBar';
@@ -23,7 +21,6 @@ import { useSpotifyAuth } from '@/hooks/useSpotifyAuth';
 import { formatHomeDate, isRitualCompletedForDate, selectDailyRitualSignals } from '@/lib/dailyRitual';
 import { habitDayLog } from '@/lib/habits';
 import { nextPlannedMeal, plannedTime } from '@/lib/meals/planPresentation';
-import { localDateKey } from '@/lib/meals/dates';
 import { calculateMealTotals } from '@/lib/meals/totals';
 import { mergeTransactions, transactionsForMonth } from '@/lib/monthlySpending';
 import { fetchRecap } from '@/lib/spotify';
@@ -37,9 +34,13 @@ export default function TodayScreen() {
   const router = useRouter();
   const now = useLocalClock();
   const groceryAllowance = useProductionStore((state) => state.groceryAllowance);
-  const nextTask = useProductionStore((state) => state.dailyTasks.find((task) => !task.completedOn && task.dueDate === localDateKey(now)));
-  const { width, fontScale } = useWindowDimensions();
-  const sideBySide = width / fontScale >= 350;
+  const tasks = useProductionStore((s) => s.dailyTasks);
+  const notes = useProductionStore((s) => s.quickNotes);
+  const nextTask = tasks.filter((task) => !task.completedOn).sort((a, b) =>
+    (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') ||
+    (a.reminderTime ?? '24:00').localeCompare(b.reminderTime ?? '24:00'))[0];
+  const recentNote = notes.reduce<typeof notes[number] | undefined>((latest, note) =>
+    !latest || note.updatedAt > latest.updatedAt ? note : latest, undefined);
   const { date, today, progress, records, expenses, habits, wallet } = useGrowth();
   const bills = useProductionStore((s) => s.monthlyBills);
   const payments = useProductionStore((s) => s.billPayments);
@@ -55,8 +56,6 @@ export default function TodayScreen() {
     (profileName == null && typeof preferred === 'string' ? preferred.trim() : '');
   const workoutPlan = useProductionStore((s) => s.workoutPlans[0]);
   const workoutAdjustment = useProductionStore((s) => s.workoutAdjustments?.[today]);
-  const adjustWorkoutDay = useProductionStore((s) => s.adjustWorkoutDay);
-  const [workoutMinutes, setWorkoutMinutes] = useState<number | null>(null);
   const mealsUser = useMealsStore(activeMealsUser);
   const ensureNutritionTarget = useMealsStore((s) => s.ensureTarget);
   const ritualSession = useRitualStore((s) => s.session);
@@ -124,8 +123,8 @@ export default function TodayScreen() {
   }
 
   return (
-    <WorkspaceScreen title={greeting(now, displayName)} description={formatHomeDate(date)}
-      masthead={<Text style={[type.headlineSm, styles.title]}>Luminary</Text>}
+    <WorkspaceScreen compact title={greeting(now, displayName)} description={formatHomeDate(date)}
+      masthead={<View style={styles.spread}><Icon name="sun" size={24} /><Text style={[type.headlineSm, styles.title]}>Luminary</Text></View>}
       action={
       <Pressable accessibilityRole="button" accessibilityLabel="Profile" style={styles.avatar}
         onPress={() => router.push('/(tabs)/profile')}>
@@ -139,61 +138,57 @@ export default function TodayScreen() {
           <Capture icon="meals" label="Meal" featured onPress={() => router.navigate({ pathname: '/(tabs)/meals', params: { capture: '1', mode: 'today' } })} />
           <Capture icon="money" label="Expense" onPress={() => router.navigate({ pathname: '/(tabs)/money', params: { capture: '1' } })} />
           <Capture icon="edit" label="Note" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'note' } })} />
-          <Capture icon="check" label="Task" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'task' } })} />
+          <Capture icon="tasks" label="Task" onPress={() => router.push({ pathname: '/tasks-notes', params: { capture: 'task' } })} />
         </View>
         <Text accessibilityRole="header" style={[type.headlineSm, styles.sectionTitle]}>My trackers</Text>
-        <DashboardCard icon="meals" label="Meals" featured onPress={() => router.navigate('/(tabs)/meals')}
-          footer={upcomingMeal ? <GoalButton label="Log planned meal" onPress={() => router.push({
-            pathname: '/meals/recipe',
-            params: { id: upcomingMeal.recipeId ?? 'missing', entryId: upcomingMeal.id },
-          })} /> : null}>
-          {caloriesTarget || mealsToday.length ? (
-            <Text style={[type.displaySm, styles.metric]}>
-              {calories.toLocaleString()} <Text style={[type.bodyMd, styles.muted]}>
-                {caloriesTarget ? `/ ${caloriesTarget.toLocaleString()} kcal` : 'kcal logged'}
-              </Text>
-            </Text>
-          ) : <Text style={[type.bodyMd, styles.muted]}>No meals logged today</Text>}
-          {caloriesTarget ? <ProgressBar value={calories} max={caloriesTarget} style={styles.calorieTrack} /> : null}
-          {upcomingMeal ? (
+        <DashboardCard icon="meals" label="Meals" onPress={() => router.navigate({ pathname: '/(tabs)/meals', params: { mode: 'today' } })}>
+          <View style={styles.spread}>
             <Text style={[type.bodySm, styles.muted]}>
-              Next planned · {plannedTime(upcomingMeal.mealType, foodPreferences?.mealTimes)} · <Text style={styles.title}>{upcomingMeal.name}</Text>
+              {calories.toLocaleString()}{caloriesTarget ? ' / ' + caloriesTarget.toLocaleString() : ''} kcal
+            </Text>
+            {caloriesTarget ? <ProgressBar value={calories} max={caloriesTarget} height={5} style={styles.calorieTrack} /> : null}
+          </View>
+          {upcomingMeal ? (
+            <Text numberOfLines={1} style={[type.bodySm, styles.muted]}>
+              Next planned · {plannedTime(upcomingMeal.mealType, foodPreferences?.mealTimes)} · {upcomingMeal.name}
             </Text>
           ) : null}
         </DashboardCard>
 
         <DashboardCard icon="check" label="Habits" onPress={() => router.push('/habits')}>
-          <Text accessibilityLiveRegion="polite" style={[type.bodyMd, styles.muted]}>
+          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[type.bodySm, styles.muted]}>
             {totalHabits ? `${doneHabits} of ${totalHabits} done` : 'No habits scheduled today'}
             {nextHabit ? ` · ${nextHabit.name} next` : nextCheckoff ? ` · ${nextCheckoff.plan.action} next` : ''}
           </Text>
         </DashboardCard>
 
-        <View style={[styles.stack, sideBySide && styles.tilePair]}>
-          <DashboardCard icon="health" label="Workouts" style={sideBySide ? styles.pairedTile : undefined}
-            onPress={() => router.navigate('/(tabs)/health')}
-            footer={plannedWorkout ? <GoalButton label="Change workout time" onPress={() => setWorkoutMinutes(currentMinutes)} /> : null}>
-            {plannedWorkout ? <>
-              <Text style={[type.headlineSm, styles.metric]}>{currentMinutes} min</Text>
-              <Text style={[type.bodySm, styles.muted]}>{workout.title}</Text>
-            </> : <Text style={[type.bodyMd, styles.muted]}>{workoutLogged ? 'Workout logged today' : 'No workout scheduled today'}</Text>}
-          </DashboardCard>
-          <DashboardCard icon="money" label="Budget" style={sideBySide ? styles.pairedTile : undefined}
-            onPress={() => router.navigate('/(tabs)/money')}>
-            {nextBill && due ? <>
-              <Text style={[type.titleLg, styles.title]}>{nextBill.name}</Text>
-              <Text style={[type.bodySm, styles.muted]}>{formatRand(nextBill.amountCents)} · {due === date.getDate() ? 'Due today' : (due < date.getDate() ? 'Overdue · ' : 'Due ') + due + ' ' + date.toLocaleDateString(undefined, { month: 'short' })}</Text>
-            </> : groceryAllowance ? <Text style={[type.bodyMd, styles.muted]}>{formatRand(groceryRemaining(groceryAllowance, expenses, today))} left for groceries</Text> : spendingLoading ? <Text style={[type.bodyMd, styles.muted]}>Loading spending…</Text> : <>
-              <Text style={[type.headlineSm, styles.metric]}>
-                {monthLogged.toLocaleString('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 })}
-              </Text>
-              <Text style={[type.bodySm, styles.muted]}>Logged this month</Text>
-            </>}
-          </DashboardCard>
-        </View>
-
-        <DashboardCard icon="journal" label="Tasks and Notes" onPress={() => router.push('/tasks-notes')}>
-          <Text style={[type.bodyMd, styles.muted]}>{nextTask?.title ?? 'Open your tasks and notes'}</Text>
+        <DashboardCard icon="gym" label="Workouts" onPress={() => router.navigate('/(tabs)/health')}>
+          <Text numberOfLines={1} style={[type.bodySm, styles.muted]}>
+            {plannedWorkout ? workout.title + ' · ' + currentMinutes + ' min' :
+              workoutLogged ? 'Workout logged today' : 'No workout scheduled today'}
+          </Text>
+        </DashboardCard>
+        <DashboardCard icon="money" label="Budget" onPress={() => router.navigate('/(tabs)/money')}>
+          <Text numberOfLines={1} style={[type.bodySm, styles.muted]}>
+            {nextBill && due ? [nextBill.name, formatRand(nextBill.amountCents), due === date.getDate() ? 'Due today' :
+              (due < date.getDate() ? 'Overdue · ' : 'Due ') + due + ' ' + date.toLocaleDateString(undefined, { month: 'short' })].join(' · ')
+              : groceryAllowance ? formatRand(groceryRemaining(groceryAllowance, expenses, today)) + ' left for groceries'
+              : spendingLoading ? 'Loading spending…'
+              : monthLogged.toLocaleString('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }) + ' logged this month'}
+          </Text>
+        </DashboardCard>
+        <DashboardCard icon="edit" label="Tasks and Notes" onPress={() => router.push('/tasks-notes')}>
+          <View style={styles.spread}>
+            <Text style={[type.bodySm, styles.muted, styles.summary]} numberOfLines={1}>
+              {nextTask?.title || recentNote?.title || recentNote?.body || 'Open your tasks and notes'}
+            </Text>
+            {nextTask?.dueDate ? <Text style={[type.labelMd, styles.muted]}>
+              Due {nextTask.dueDate === today ? 'today' : new Date(nextTask.dueDate + 'T12:00').toLocaleDateString(undefined, {
+                day: 'numeric', month: 'short', year: nextTask.dueDate.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric',
+              })}
+              {nextTask.reminderTime ? ' · ' + nextTask.reminderTime : ''}
+            </Text> : null}
+          </View>
         </DashboardCard>
 
       </View>
@@ -225,20 +220,6 @@ export default function TodayScreen() {
           : <GoalButton label={ritualStarted ? 'Resume' : 'Start'} onPress={startCheckIn} />}
       </Card>
 
-      {workout && workoutPlan && workoutMinutes != null ? (
-        <ActionSheet title="Time for today’s workout" visible onClose={() => setWorkoutMinutes(null)}>
-          {[...new Set([15, 25, 40, 55, 60, workout.durationMinutes, workoutMinutes])].sort((a, b) => a - b).map((minutes) => (
-            <GoalButton key={minutes} label={`${minutes} min`} primary={minutes === workoutMinutes}
-              onPress={() => setWorkoutMinutes(minutes)} />
-          ))}
-          <GoalButton label="Save for today" onPress={() => {
-            adjustWorkoutDay(today, { planId: workoutPlan.id, sessionId: workout.id, durationMinutes: workoutMinutes,
-              intensity: activeAdjustment?.intensity ?? workoutPlan.intensity ?? 'standard', reason: 'time' });
-            setWorkoutMinutes(null);
-          }} />
-        </ActionSheet>
-      ) : null}
-
       <InstallLuminaryCard />
     </WorkspaceScreen>
   );
@@ -262,50 +243,40 @@ function Capture({ icon, label, featured, onPress }: { icon: IconName; label: st
   );
 }
 
-function DashboardCard({ icon, label, onPress, children, featured, footer, style }: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-  children: ReactNode;
-  featured?: boolean;
-  footer?: ReactNode;
-  style?: ViewStyle;
+function DashboardCard({ icon, label, onPress, children, footer }: {
+  icon: IconName; label: string; onPress: () => void; children: ReactNode; footer?: ReactNode;
 }) {
   return (
-    <Card variant={featured ? 'featured' : 'default'} style={[styles.tile, style]}>
+    <View style={styles.tile}>
       <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.tileLink, pressed && styles.pressed]}>
-        <View style={styles.tileHeader}>
-          <Icon name={icon} color={palette.primary} size={18} />
-          <Text style={[type.titleLg, styles.sectionTitle]}>{label}</Text>
-          <View style={styles.forward}><Icon name="back" size={16} color={palette.onSurfaceVariant} /></View>
+        <Icon name={icon} color={palette.primary} size={22} />
+        <View style={styles.summary}>
+          <Text style={[type.titleMd, styles.title]}>{label}</Text>
+          {children}
         </View>
-        {children}
+        <View style={styles.forward}><Icon name="back" size={17} color={palette.primary} /></View>
       </Pressable>
-      {footer ? <View style={styles.tileFooter}>{footer}</View> : null}
-    </Card>
+      {footer}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  capture: { flex: 1, minWidth: 64, alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs },
-  captureIcon: { width: 62, height: 62, borderRadius: radii.pill, backgroundColor: palette.surfaceContainer,
+  capture: { flex: 1, minWidth: 60, alignItems: 'center', gap: 4, paddingVertical: 6 },
+  captureIcon: { width: 50, height: 50, borderRadius: radii.pill, backgroundColor: palette.surfaceContainer,
     alignItems: 'center', justifyContent: 'center' },
   captureFeatured: { backgroundColor: palette.action },
-  avatar: { width: 48, height: 48, borderRadius: radii.pill, backgroundColor: palette.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' },
+  avatar: { width: 40, height: 40, borderRadius: radii.pill, backgroundColor: palette.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' },
   captureRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
-  stack: { gap: spacing.sm },
+  stack: { gap: 0 },
   spread: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   title: { color: palette.onSurface },
-  sectionTitle: { color: palette.onSurface, flex: 1 },
+  sectionTitle: { color: palette.onSurface, flex: 1, marginTop: 4 },
   muted: { color: palette.onSurfaceVariant },
-  tile: { padding: 0, minWidth: 0 },
-  tilePair: { flexDirection: 'row' },
-  pairedTile: { flex: 1 },
-  tileHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  tileLink: { flexGrow: 1, minHeight: spacing['3xl'], padding: spacing.md, gap: spacing.sm },
-  tileFooter: { paddingHorizontal: spacing.xs, paddingBottom: spacing.xs },
-  metric: { color: palette.onSurface, fontVariant: ['tabular-nums'] },
-  calorieTrack: { backgroundColor: palette.surfaceContainerHighest },
+  tile: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.outlineVariant },
+  summary: { flex: 1, minWidth: 0 },
+  tileLink: { minHeight: 54, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 4 },
+  calorieTrack: { flex: 1, backgroundColor: palette.surfaceContainerHighest },
   pressed: { opacity: 0.7 },
   forward: { transform: [{ rotate: '180deg' }] },
 });

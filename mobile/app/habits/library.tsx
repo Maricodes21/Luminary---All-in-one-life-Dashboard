@@ -5,6 +5,8 @@ import { useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
+import { usualWorkdays } from '@/lib/dayWindows';
+import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { habitCategories, habitPresets, type HabitCategory } from '@/lib/habitPresets';
 import { DEFAULT_HABIT_SCHEDULE, isHabitActiveOn, localDateKey } from '@/lib/habits';
 import { useProductionStore, type Habit } from '@/stores/useProductionStore';
@@ -17,10 +19,17 @@ export default function HabitLibrary() {
   const addHabit = useProductionStore((state) => state.addHabit);
   const today = localDateKey(new Date());
   const group = habitPresets[category];
+  const workdays = usualWorkdays(useTrackerPreferences((s) => s.values.work));
+  const needsWorkHours = category === 'Work' && !workdays.length;
 
   function add(name: string) {
     if (isAdded(useProductionStore.getState().habits, name, today)) return;
-    addHabit(name, { category, schedule: { ...DEFAULT_HABIT_SCHEDULE, timeWindow: group.timeWindow } });
+    const schedule = { ...DEFAULT_HABIT_SCHEDULE, timeWindow: group.timeWindow };
+    if (category === 'Work') {
+      schedule.days = workdays;
+      schedule.weeklyTarget = workdays.length;
+    }
+    addHabit(name, { category, schedule });
   }
 
   return (
@@ -35,7 +44,7 @@ export default function HabitLibrary() {
         <Text accessibilityRole="header" style={[type.displaySm, styles.title]}>Add habit</Text>
       </View>
 
-      <Pressable onPress={() => router.push('/habits/new')} style={styles.custom} accessibilityRole="button">
+      <Pressable onPress={() => router.push({ pathname: '/habits/new', params: { windowId: group.timeWindow } })} style={styles.custom} accessibilityRole="button">
         <Icon name="edit" size={spacing.md} color={palette.primary} />
         <Text style={[type.titleMd, styles.accent]}>Add your own</Text>
       </Pressable>
@@ -46,6 +55,12 @@ export default function HabitLibrary() {
         ))}
       </View>
 
+      {needsWorkHours && (
+        <Pressable accessibilityRole="button" style={styles.custom} onPress={() => router.push('/tracker-preferences?section=work')}>
+          <Icon name="clock" color={palette.primary} />
+          <Text style={[type.titleMd, styles.accent]}>Set work hours to add work habits</Text>
+        </Pressable>
+      )}
       <View style={styles.list}>
         {group.names.map((name) => {
           const added = isAdded(habits, name, today);
@@ -53,14 +68,14 @@ export default function HabitLibrary() {
             <Pressable
               key={name}
               onPress={() => add(name)}
-              disabled={added}
+              disabled={added || needsWorkHours}
               style={styles.suggestion}
               accessibilityRole="button"
               accessibilityLabel={added ? `${name}, added` : `Add ${name}`}
-              accessibilityState={{ disabled: added }}
+              accessibilityState={{ disabled: added || needsWorkHours }}
             >
               <Icon name={group.icon} color={palette.primary} size={spacing.md} />
-              <Text style={[type.titleMd, styles.suggestionName, added ? styles.muted : styles.title]}>{name}</Text>
+              <Text style={[type.titleMd, styles.suggestionName, added || needsWorkHours ? styles.muted : styles.title]}>{name}</Text>
               <View style={[styles.suggestionAction, added && styles.suggestionAdded]}>
                 <Icon name={added ? 'check' : 'plus'} size={spacing.md} color={added ? palette.onSurfaceVariant : palette.primary} />
               </View>

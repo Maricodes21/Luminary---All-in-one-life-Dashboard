@@ -19,13 +19,14 @@ import { makeUuid } from '@/lib/meals/state';
 import { emptyFood, emptyWork, emptyWorkout, preferenceSchemas, type PreferenceKey } from '@/lib/trackerPreferences';
 import { BillFields } from '@/components/onboarding/BillFields';
 import { WindowEditor } from '@/components/onboarding/WindowEditor';
+import { habitCategories, habitPresets } from '@/lib/habitPresets';
 import { windowGroups, usualWorkdays, windowTime } from '@/lib/dayWindows';
 import { setupBills, type BillType, type BudgetSetup, type StarterHabit } from '@/lib/budgetLedger';
 
 const steps = ['work', 'meals', 'workouts', 'habits', 'budget', 'review'] as const;
 const headings = { ...sectionTitle, meals: 'Meals & nutrition', workouts: 'Workouts', habits: 'Habits', budget: 'Plan your month', review: 'Review your setup' };
 const defaults = { work: emptyWork, meals: { ...emptyFood, targets: null }, workouts: emptyWorkout };
-const starterHabits = ['Drink water', 'Take a walk', 'Read', 'Journal', 'Stretch', 'Read 10 pages', 'Morning walk', 'Take a screen break'];
+const starterHabits = ['Drink water', 'Take a walk', 'Read', 'Journal', 'Stretch', 'Read 10 pages', 'Take a screen break'];
 function budgetFields(source?: BudgetSetup) {
   return {
     income: source?.incomeCents == null ? '' : String(source.incomeCents / 100),
@@ -237,7 +238,10 @@ export default function SetupScreen() {
         <SelectField label="Time window" value={window} options={windows} onChange={chooseWindow} />
         <WeekdayChoices selected={habitDays} onChange={setHabitDays} />
         {!habitDays.length && <PreferenceNote>Choose at least one day.</PreferenceNote>}
-        {panel === 'pick' ? <ChoiceRow>{starterHabits.map((name) => <GoalButton key={name} label={name}
+        {panel === 'pick' ? <ChoiceRow>{[...new Set([...habitCategories.flatMap((category) => {
+          const group = habitPresets[category];
+          return group.timeWindow === window ? group.names.slice(0, 4) : [];
+        }), ...starterHabits])].map((name) => <GoalButton key={name} label={name}
           disabled={!habitDays.length || habits.some((habit) => habit.name.toLowerCase() === name.toLowerCase())}
           onPress={() => addHabit(name)} />)}</ChoiceRow> : panel === 'custom' ? <>
           <PreferenceText label="Custom habit" value={habitName} onChange={setHabitName} />

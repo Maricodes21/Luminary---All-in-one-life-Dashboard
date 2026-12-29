@@ -20,7 +20,7 @@ import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
 const filters = [
   { value: 'all', label: 'All' }, { value: 'meals', label: 'Meals' }, { value: 'workouts', label: 'Workouts' },
-  { value: 'habits', label: 'Habits' }, { value: 'budget', label: 'Budget' }, { value: 'tasks', label: 'Tasks and Notes' },
+  { value: 'habits', label: 'Habits' }, { value: 'budget', label: 'Budget' }, { value: 'savings', label: 'Savings' }, { value: 'tasks', label: 'Tasks and Notes' },
   { value: 'mood', label: 'Mood' },
 ] as const;
 type Filter = typeof filters[number]['value'];
@@ -47,6 +47,7 @@ export default function HistoryScreen() {
   const notes = useProductionStore((state) => state.quickNotes);
   const habits = useProductionStore((state) => state.habits);
   const localWorkouts = useProductionStore((state) => state.workoutLogs);
+  const contributions = useProductionStore((state) => state.savingContributions);
   const expenses = useProductionStore((state) => state.expenses);
   const mood = useProductionStore((state) => state.moodCheckins);
   const health = useHealthMetrics();
@@ -89,7 +90,10 @@ export default function HistoryScreen() {
   const searchTerm = search.trim().toLowerCase();
   const matches = (day: string, title: string) => searchTerm ? title.toLowerCase().includes(searchTerm)
     : periodView && params.from && params.to ? day >= params.from && day <= params.to : day === date;
-  const filteredItems = items.filter((item) => filter === 'all' || item.type === filter);
+  const filteredItems = filter === 'savings' ? contributions.map((entry): Activity => ({
+    id: 'savings:' + entry.id, day: entry.date, type: 'savings', title: 'Savings contribution',
+    detail: formatRand(entry.amountCents), open: () => router.push('/savings'),
+  })) : items.filter((item) => filter === 'all' || item.type === filter);
   const visible = filteredItems.filter((item) => matches(item.day, item.title))
     .sort((a, b) => b.day.localeCompare(a.day) || (b.at ?? '').localeCompare(a.at ?? ''));
   const eligibleMeals = filter === 'all' || filter === 'meals' ? diary : [];
@@ -131,7 +135,7 @@ export default function HistoryScreen() {
         </Card>
       ))}
       {visible.map((item) => <QuickActionTile key={item.id}
-        icon={item.type === 'workouts' ? 'health' : item.type === 'budget' ? 'money' : item.type === 'mood' ? 'heart' : 'check'}
+        icon={item.type === 'workouts' ? 'health' : item.type === 'budget' || item.type === 'savings' ? 'money' : item.type === 'mood' ? 'heart' : 'check'}
         label={item.title} detail={(searchTerm || periodView ? item.day + ' · ' : '') + item.detail}
         onPress={item.open} />)}
       {user?.undo?.kind === 'meal' && user.undo.record.localDate === date ? (

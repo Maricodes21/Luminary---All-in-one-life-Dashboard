@@ -4,6 +4,10 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 
+import { TrackerTitle } from '@/components/ui/TrackerTitle';
+import { PlannedMealRow } from '@/components/meals/PlannedMealRow';
+import { WeekDateStrip } from '@/components/meals/WeekDateStrip';
+import { PlanGroceries } from '@/components/meals/PlanGroceries';
 import { CalorieRing } from '@/components/meals/CalorieRing';
 import { DynamicMealCard } from '@/components/meals/DynamicMealCard';
 import { MacroProgress } from '@/components/meals/MacroProgress';
@@ -13,7 +17,7 @@ import { QuickActionTile } from '@/components/ui/QuickActionTile';
 import { Icon } from '@/components/ui/Icon';
 import { SectionLabel } from '@/components/ui/SectionLabel';
 import { localDateKey, mealWindowFor } from '@/lib/meals/dates';
-import { getRecipeById, recipeCatalog } from '@/lib/meals/catalog';
+import { recipeCatalog } from '@/lib/meals/catalog';
 import { planDayMeetsTarget, planDayTotals, recommendForNow } from '@/lib/meals/recommendations';
 import { recipeImageUri } from '@/lib/meals/recipeImages';
 import { calculateMealTotals } from '@/lib/meals/totals';
@@ -21,7 +25,7 @@ import type { DailyNutritionTarget, MealLogRecord, MealPlan, MealPlanEntry, Meal
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 import { buildDailyDecisionContext } from '@/lib/dailyDecisionSystem';
 import { confirmDestructiveAction } from '@/lib/forms/confirmDestructiveAction';
-import { currentMealPlan, loggedMealForEntry, mealPlanDates, mealsForDate, nextPlannedMeal, plannedTime, recipeTotalMinutes } from '@/lib/meals/planPresentation';
+import { currentMealPlan, loggedMealForEntry, mealPlanDates, mealsForDate, nextPlannedMeal, plannedTime } from '@/lib/meals/planPresentation';
 import { dailyGoalsFor, mealSettingsFor, unresolvedFoodExclusion } from '@/lib/trackerPreferences';
 import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { useDecisionStore } from '@/stores/useDecisionStore';
@@ -94,7 +98,7 @@ export default function MealsScreen() {
     if (mode !== 'plan') return;
     const requested = params.selectedDate;
     setSelectedDate((previous) => requested && dates.includes(requested) ? requested :
-      dates.includes(previous) ? previous : dates.includes(today) ? today : '');
+      dates.includes(previous) ? previous : dates.includes(today) ? today : dates[0] ?? '');
   }, [dates, mode, params.selectedDate, today]);
 
   const confirmMealDelete = (meal: MealLogRecord) => {
@@ -118,31 +122,7 @@ export default function MealsScreen() {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.header}>
-          <View style={styles.headerCopy}>
-            <Text accessibilityRole="header" style={[type.displayMd, { color: palette.primary }]}>
-              Meals
-            </Text>
-          </View>
-          <View style={styles.headerActions}>
-            {mode === 'plan' && <Pressable style={[styles.secondaryIconButton, { paddingHorizontal: 7 }]} onPress={() => setCaptureOpen(true)}
-              accessibilityRole="button" accessibilityLabel="Log a meal"><Icon name="plus" size={22} /></Pressable>}
-            {mode === 'plan' && plan ? (
-              <Pressable
-                onPress={() => router.push('/meals/shopping-list')}
-                style={[styles.secondaryIconButton, { paddingHorizontal: 8 }]}
-                accessibilityRole="button"
-                accessibilityLabel="Open shopping list"
-              >
-                <Icon name="receipt" color={palette.primary} size={20} />
-              </Pressable>
-            ) : null}
-            <Pressable style={styles.secondaryIconButton} accessibilityRole="button" accessibilityLabel="All trackers" onPress={() => router.navigate('/(tabs)/log')}>
-              <Icon name="grid" size={18} /><Text style={[type.titleMd, { color: palette.primary }]}>All trackers</Text>
-            </Pressable>
-          </View>
-        </View>
-
+        <TrackerTitle title="Meals" />
         <MealsSegmentedControl value={mode} onChange={setMode} />
         {mode === 'today' && diaryDate !== today ? (
           <QuickActionTile icon="calendar" label={diaryDate} detail="Return to today" onPress={() => router.setParams({ date: today })} />
@@ -583,69 +563,42 @@ function PlanMode({
   const removeEntry = useMealsStore((s) => s.deletePlanEntry);
   const entries = mealsForDate(plan, selectedDate, times);
   const plannedTotals = planDayTotals(entries);
+  const defaults = useTrackerPreferences((s) => s.values.meals);
+  const selected = new Date(selectedDate + 'T12:00:00');
   return (
     <>
       {plan ? (
         <>
-          <View style={styles.planHeader}>
-            <Text accessibilityRole="header" style={[type.headlineMd, { color: palette.onSurface }]}>{plan.title}</Text>
-          </View>
-          <View style={styles.planHeaderActions}>
-            <Pressable onPress={onCreatePlan} style={styles.textButton} accessibilityRole="button">
-              <Text style={[type.titleMd, { color: palette.primary }]}>New plan</Text>
-            </Pressable>
-            <Pressable onPress={() => setOptionsOpen(true)} style={styles.textButton} accessibilityRole="button">
-              <Text style={[type.titleMd, { color: palette.onSurface }]}>Plan options</Text>
-            </Pressable>
+          <WeekDateStrip dates={dates} date={selectedDate || dates[0]} onChange={onSelectDate} showRange />
+          <PlanGroceries plan={plan} weekIndex={Math.max(0, Math.floor(dates.indexOf(selectedDate) / 7))} />
+          <View>
+            <View style={styles.dayHeading}>
+              <Text accessibilityRole="header" style={[type.headlineSm, styles.dayTitle]}>
+                {selectedDate ? selected.toLocaleDateString(undefined, { weekday: 'long' }) + '’s meals' : plan.title}
+              </Text>
+              <Pressable onPress={() => setOptionsOpen(true)} style={styles.options} accessibilityRole="button">
+                <Icon name="settings" size={17} /><Text style={[type.titleSm, styles.ink]}>Plan options</Text>
+              </Pressable>
+            </View>
+            {defaults && !defaults.timesOnly && <Text style={[type.bodySm, styles.muted]}>
+              {[...defaults.diet, defaults.servings + (defaults.servings === 1 ? ' serving' : ' servings'), defaults.minutes + ' min or less'].join(' · ')}
+            </Text>}
           </View>
           <ActionSheet title="Plan options" visible={optionsOpen} onClose={() => setOptionsOpen(false)}>
             <QuickActionTile label="Meal times" icon="clock" onPress={() => {
               setOptionsOpen(false);
               router.push('/tracker-preferences?section=meals&times=1');
             }} />
-            <QuickActionTile label="Edit day" icon="edit" disabled={!selectedDate} onPress={() => { setOptionsOpen(false); onEditDay(); }} />
+            <QuickActionTile label="New plan" icon="calendar" onPress={() => { setOptionsOpen(false); onCreatePlan(); }} />
+            <QuickActionTile label="Preferences" icon="settings" onPress={() => { setOptionsOpen(false); router.push('/tracker-preferences?section=meals'); }} />
+            <QuickActionTile label="Log a meal" icon="plus" onPress={() => { setOptionsOpen(false); router.push('/meals/search'); }} />
+            <QuickActionTile label="Adjust this day" icon="swap" disabled={!entries.length} onPress={() => { setOptionsOpen(false); onAdjustDay(); }} />
             <QuickActionTile label="Clear day" icon="calendar" disabled={!entries.length} onPress={() => { setOptionsOpen(false); onClearDay(); }} />
             <QuickActionTile label="Delete plan" icon="trash" accent={palette.error} onPress={() => { setOptionsOpen(false); onDeletePlan(); }} />
           </ActionSheet>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.dateStrip}
-          >
-            {dates.map((date) => {
-              const active = date === selectedDate;
-              const parsed = new Date(`${date}T12:00:00`);
-              return (
-                <Pressable
-                  key={date}
-                  onPress={() => onSelectDate(date)}
-                  style={[styles.dateButton, active && styles.dateButtonActive]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                >
-                  <Text
-                    style={[
-                      type.labelSm,
-                      { color: active ? palette.onPrimary : palette.onSurfaceVariant },
-                    ]}
-                  >
-                    {parsed.toLocaleDateString(undefined, { weekday: 'short' })}
-                  </Text>
-                  <Text
-                    style={[
-                      type.titleMd,
-                      { color: active ? palette.onPrimary : palette.onSurface },
-                    ]}
-                  >
-                    {parsed.getDate()}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          {selectedDate ? (
+          {selectedDate && entries.length ? (
             <View style={styles.planNutrition}>
-              <Text accessibilityRole="header" style={[type.titleMd, { color: palette.onSurface }]}>Planned nutrition</Text>
+              <Text accessibilityRole="header" style={[type.titleMd, { color: palette.primary }]}>Planned nutrition</Text>
               <MacroProgress label="Calories" value={plannedTotals.calories} target={target?.calories ?? null} color={palette.primary} unit="kcal" />
               <MacroProgress label="Protein" value={plannedTotals.proteinG} target={target?.proteinG ?? null} color={palette.primary} />
               <MacroProgress label="Carbs" value={plannedTotals.carbsG} target={target?.carbsG ?? null} color={palette.tertiary} />
@@ -655,42 +608,14 @@ function PlanMode({
               ) : null}
             </View>
           ) : null}
-          {entries.length ? (
-            <Pressable
-              onPress={onAdjustDay}
-              style={({ pressed }) => [styles.adjustDayCard, pressed && styles.pressed]}
-              accessibilityRole="button"
-            >
-              <View style={styles.adjustDayIcon}>
-                <Icon name="swap" size={spacing.lg} color={palette.primary} />
-              </View>
-              <View style={styles.adjustDayCopy}>
-                <Text style={[type.titleMd, { color: palette.onSurface }]}>Adjust this day</Text>
-              </View>
-            </Pressable>
-          ) : null}
           <View style={styles.timeline}>
             {entries.map((entry) => {
               const log = loggedMealForEntry(entry, meals);
-              if (log) return (
-                <QuickActionTile key={entry.id} icon="check" label={log.name}
-                  detail={titleCase(entry.mealType) + ' logged · ' + Math.round(log.nutrition.calories) + ' kcal'}
-                  onPress={() => onOpenLog(log)} />
-              );
-              const recipe = getRecipeById(entry.recipeId ?? '') ?? entry.recipeSnapshot;
-              const minutes = recipeTotalMinutes(recipe);
-              const timeLabel = [minutes ? `${minutes} min total` : '', recipe?.prepMinutes ? `${recipe.prepMinutes} min prep` : ''].filter(Boolean).join(' · ');
-              return <DynamicMealCard
-                key={entry.id}
-                title={entry.name}
-                recipeId={entry.recipeId}
-                imageUri={entry.imageUri ?? recipeImageUri(entry)}
-                nutrition={entry.nutrition}
-                detail={`${titleCase(entry.mealType)} · ${plannedTime(entry.mealType, times)} · ${entry.servingQuantity} ${entry.servingQuantity === 1 ? 'serving' : 'servings'}`}
-                timeLabel={timeLabel}
-                onPress={() => onOpenRecipe(entry)}
-                onEdit={() => onEditEntry(entry)}
-                onDelete={() => confirmDestructiveAction(
+              return <PlannedMealRow key={entry.id} entry={entry} logged={!!log}
+                detail={titleCase(entry.mealType) + ' · ' + plannedTime(entry.mealType, times)}
+                onOpen={() => log ? onOpenLog(log) : onOpenRecipe(entry)}
+                onSwap={() => onEditEntry(entry)}
+                onRemove={() => confirmDestructiveAction(
                   'Remove ' + entry.mealType + '?',
                   entry.name + ' will be removed from ' + selectedDate + ' only.',
                   'Remove', () => removeEntry(plan.id, entry.id),
@@ -703,6 +628,9 @@ function PlanMode({
               />
             ) : null}
           </View>
+          <Pressable style={styles.editDay} accessibilityRole="button" disabled={!selectedDate} onPress={onEditDay}>
+            <Icon name="edit" size={20} /><Text style={[type.titleLg, styles.ink]}>Edit day</Text>
+          </Pressable>
         </>
       ) : (
         <View style={styles.planEmpty}>
@@ -780,20 +708,9 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.surface },
   pressed: { opacity: 0.74 },
   content: { width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: 18, gap: 12 },
-  header: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between' },
-  headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 },
   diaryHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   captureBar: { flexDirection: 'row', backgroundColor: palette.surfaceContainer, borderRadius: radii.md, paddingVertical: 9 },
   captureItem: { flex: 1, alignItems: 'center', gap: 5, minHeight: 50, justifyContent: 'center' },
-  secondaryIconButton: {
-    flexDirection: 'row', gap: 6, paddingHorizontal: 10,
-    height: 44,
-    borderRadius: radii.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.surfaceContainer,
-  },
-  headerCopy: { flexGrow: 1, minWidth: 105 },
   nutritionCard: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 8, borderBottomWidth: 1, borderColor: palette.outlineVariant },
   macroColumn: { flex: 1, minWidth: 0, gap: spacing.sm },
   reminder: {
@@ -842,45 +759,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
   },
   undoDismiss: { width: 36, height: 40, alignItems: 'center', justifyContent: 'center' },
-  planHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: spacing.sm },
-  planHeaderActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-  },
+  ink: { color: palette.primary },
+  muted: { color: palette.onSurfaceVariant },
+  dayHeading: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 },
+  dayTitle: { flexGrow: 1, color: palette.primary },
+  options: { minHeight: 44, flexDirection: 'row', gap: 6, alignItems: 'center' },
+  editDay: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', minHeight: 50, borderRadius: radii.md, backgroundColor: palette.action },
   textButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
-  dateStrip: { gap: spacing.sm, paddingRight: spacing.md },
-  planNutrition: { gap: spacing.sm, padding: spacing.md, backgroundColor: palette.surfaceContainer, borderRadius: radii.md },
-  dateButton: {
-    width: 54,
-    height: 60,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    backgroundColor: palette.surfaceContainer,
-    borderRadius: radii.sm,
-  },
-  dateButtonActive: { backgroundColor: palette.primary },
-  adjustDayCard: {
-    minHeight: spacing['3xl'] + spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radii.md,
-    backgroundColor: palette.surfaceContainerHigh,
-  },
-  adjustDayIcon: {
-    width: spacing.xl + spacing.sm,
-    height: spacing.xl + spacing.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.md,
-    backgroundColor: palette.surfaceContainerHighest,
-  },
-  adjustDayCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
-  timeline: { gap: spacing.sm },
+  planNutrition: { gap: 5, padding: 12, backgroundColor: palette.surfaceContainerLow, borderRadius: radii.md },
+  timeline: { gap: 0 },
   planEmpty: {
     minHeight: 300,
     alignItems: 'center',

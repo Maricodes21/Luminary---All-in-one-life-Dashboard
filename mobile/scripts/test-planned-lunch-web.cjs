@@ -210,7 +210,7 @@ async function run() {
     await page.getByRole('checkbox', { name: 'dinner' }).click();
     await page.getByRole('button', { name: 'Build my plan' }).click();
     await page.getByText('7 meals and snacks', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Use this plan' }).click();
+    await page.getByRole('button', { name: 'Save weekly plan' }).click();
     await waitUntil(() => entries.size === 7, 'Week did not sync');
     const planned = [...entries.values()].find((entry) => entry.local_date === today);
     assert.ok(planned);
@@ -225,7 +225,9 @@ async function run() {
     await page.getByRole('button', { name: 'Review portion for ' + lunch, exact: true }).waitFor();
     assert.equal(await page.getByText(lunch, { exact: true }).filter({ visible: true }).count(), 1);
     await page.goto(origin + '/');
-    await page.getByRole('button', { name: 'Log planned meal' }).click();
+    assert.equal(await page.getByRole('button', { name: 'Log planned meal' }).count(), 0);
+    await page.getByRole('button', { name: /^Meals.*Next planned/ }).click();
+    await page.getByRole('button', { name: 'Review portion for ' + lunch, exact: true }).click();
     await page.getByRole('heading', { name: lunch, exact: true }).waitFor();
     const confirm = page.getByRole('button', { name: 'Log this portion' });
     disconnected = true;
@@ -239,17 +241,21 @@ async function run() {
     await page.getByRole('button', { name: /Afternoon.*done/ }).click();
     await page.getByText(lunch, { exact: true }).filter({ visible: true }).first().waitFor();
     await page.locator('a[role=tab][href="/"]').click();
-    await page.getByText('kcal logged', { exact: true }).waitFor();
+    await page.getByRole('button', { name: /^Meals.*kcal/ }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Log planned meal' }).count(), 0);
     await page.getByRole('tab', { name: 'Growth', exact: true }).click();
-    await page.getByText('1 day with meals logged', { exact: true }).filter({ visible: true }).first().waitFor();
-    await page.getByRole('button', { name: 'Meal records' }).click();
+    await page.getByRole('button', { name: /Meal logging.*1 day/ }).waitFor();
+    await page.getByRole('button', { name: 'Compare periods' }).click();
+    await page.getByRole('heading', { name: 'Compare periods' }).waitFor();
+    await page.getByRole('button', { name: 'Back to Growth' }).click();
+    await page.getByRole('button', { name: /Meal logging.*1 day/ }).click();
     try {
       await page.getByRole('heading', { name: 'History', exact: true }).waitFor({ timeout: 5000 });
     } catch (error) {
       console.error(page.url(), (await page.locator('body').innerText()).slice(-1500), errors);
       throw error;
     }
+    await page.getByRole('button', { name: 'Show selected day' }).click();
     await page.getByText(lunch, { exact: true }).filter({ visible: true }).waitFor();
     await page.getByRole('button', { name: 'Apple snack snack · 100 kcal' }).waitFor();
 
@@ -273,7 +279,7 @@ async function run() {
     await page.getByText(lunch, { exact: true }).filter({ visible: true }).waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Apple snack snack · 100 kcal' }).waitFor();
     await page.reload();
-    await page.getByRole('button', { name: 'Apple snack snack · 100 kcal' }).waitFor();
+    await page.getByRole('button', { name: /^Apple snack .*snack .*100 kcal/ }).waitFor();
     assert.equal(await page.getByText(lunch, { exact: true }).filter({ visible: true }).count(), 0);
     disconnected = false;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -284,18 +290,26 @@ async function run() {
     await page.getByText('12:30 · Lunch', { exact: true }).waitFor();
     if (process.argv.includes('--pilot')) {
       await page.goto(origin + '/meals/plan-builder');
-      await page.getByRole('checkbox', { name: 'Month', exact: true }).click();
+      await page.getByRole('radio', { name: 'Month', exact: true }).click();
       await page.getByRole('checkbox', { name: 'breakfast', exact: true }).click();
       await page.getByRole('checkbox', { name: 'lunch', exact: true }).click();
       await page.getByRole('button', { name: 'Build my plan' }).click();
       const days = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0).getDate();
       await page.getByText(days + ' meals and snacks', { exact: true }).waitFor();
 
+      const swapMeal = page.getByRole('button', { name: /^Swap / }).first();
+      const originalMeal = await swapMeal.getAttribute('aria-label');
+      await swapMeal.click();
+      const alternative = page.getByRole('button', { name: /kcal$/ }).filter({ visible: true }).first();
+      await alternative.click();
+      assert.notEqual(await swapMeal.getAttribute('aria-label'), originalMeal);
       const remove = page.getByRole('button', { name: /^Remove dinner / }).first();
       await remove.click();
       await page.getByText((days - 1) + ' meals and snacks', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Next plan day' }).click();
       await remove.waitFor();
+      // Start on Monday, a scheduled day, so the same flow runs on weekends.
+      await page.clock.setFixedTime(new Date('2026-12-14T12:30:00+02:00'));
       await page.goto(origin + '/health');
       await page.getByRole('button', { name: /Plan your first week/ }).click();
       await page.getByRole('button', { name: /Gym Machines and weights/ }).click();
@@ -304,6 +318,24 @@ async function run() {
       await page.getByText('140 minutes this week', { exact: true }).waitFor();
       await page.getByText('Save workout plan', { exact: true }).click();
       await page.getByText('Mixed sessions', { exact: true }).waitFor();
+      await page.getByText('Keep this plan', { exact: true }).click();
+      await page.getByRole('button', { name: 'Edit plan' }).waitFor();
+      await page.getByRole('button', { name: /View session/ }).click();
+      await page.getByRole('button', { name: 'Next workout week', exact: true }).click();
+      assert.equal(await page.getByRole('button', { name: 'Mark workout done' }).count(), 0);
+      await page.getByRole('button', { name: 'Previous workout week' }).click();
+      await page.getByRole('button', { name: 'Mark workout done' }).click();
+      await page.getByText(/Workout completed/).first().waitFor();
+      await page.clock.setFixedTime(new Date(today + 'T12:30:00+02:00'));
+
+      await page.goto(origin + '/habits/library');
+      await page.getByRole('button', { name: 'Evening', exact: true }).click();
+      await page.getByRole('button', { name: /Add Prepare breakfast/ }).click();
+      await page.getByRole('button', { name: 'Afternoon', exact: true }).click();
+      await page.getByRole('button', { name: /Add Take a short walk after lunch/ }).click();
+      await page.goto(origin + '/plan');
+      await page.getByText('Prepare breakfast the night before', { exact: true }).first().waitFor();
+      await page.getByText('Take a short walk after lunch', { exact: true }).first().waitFor();
 
       await page.goto(origin + '/grocery-budget');
       await page.getByRole('textbox', { name: 'Amount' }).fill('500');
@@ -321,6 +353,9 @@ async function run() {
       await page.getByRole('textbox', { name: 'Title' }).fill('Collect parcel');
       await page.locator('input[type=date]').fill(today);
       await page.getByRole('button', { name: 'Save task' }).click();
+      await page.getByText('Due today', { exact: true }).waitFor();
+      await page.goto(origin + '/');
+      await page.getByRole('button', { name: /Tasks and Notes.*Collect parcel.*Due today/ }).waitFor();
       await page.goto(origin + '/plan');
       await page.getByRole('checkbox', { name: 'Mark Collect parcel done' }).click();
       await page.goto(origin + '/history');
@@ -330,6 +365,8 @@ async function run() {
       await page.getByRole('textbox', { name: 'Title' }).fill('Book idea');
       await page.getByRole('textbox', { name: 'Note body' }).fill('Private test note content');
       await page.getByRole('button', { name: 'Save note' }).click();
+      await page.goto(origin + '/');
+      await page.getByRole('button', { name: /Tasks and Notes.*Book idea/ }).waitFor();
       await page.goto(origin + '/history');
       await page.getByRole('button', { name: 'Book idea Note' }).waitFor();
       assert.equal(await page.getByText('Private test note content', { exact: true }).count(), 0);
@@ -401,6 +438,12 @@ async function run() {
       if (process.env.LUMINARY_QA_PHOTOS) await page.screenshot({ path: path.join(process.env.LUMINARY_QA_PHOTOS, 'groceries.png'), fullPage: true });
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(origin + '/meals?mode=plan');
+      await page.getByRole('button', { name: 'Edit day', exact: true }).click();
+      await page.getByText('Add a meal', { exact: true }).waitFor();
+      await page.goto(origin + '/meals?mode=plan');
+      await page.getByRole('button', { name: 'Plan options', exact: true }).click();
+      await page.getByRole('button', { name: /Meal times/ }).waitFor();
+      await page.getByRole('button', { name: 'Close' }).last().click();
       await page.getByText(/Lunch · 11:06/).waitFor();
       if (process.env.LUMINARY_QA_PHOTOS) await page.screenshot({ path:path.join(process.env.LUMINARY_QA_PHOTOS,'twosnacks.png'), fullPage:true });
       await page.getByRole('button', { name: 'Delete Fruit snack one', exact: true }).click();
