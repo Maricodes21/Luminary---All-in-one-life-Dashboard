@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, type ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 
 import { PlannedMealRow } from '@/components/meals/PlannedMealRow';
 import { shiftDay } from '@/lib/growth';
-import { MealTimesEditor } from '@/components/onboarding/MealTimesEditor';
+import { TrackerEditor } from '@/components/onboarding/TrackerEditors';
+import { NutritionTargets } from '@/components/onboarding/NutritionTargets';
+import { GoalButton } from '@/components/growth/GoalButton';
+import { GroceryBudgetFields, groceryLimit } from '@/components/meals/GroceryBudgetFields';
+import { foodRegion } from '@/lib/meals/foodRegion';
 import { mealsForDate, plannedTime } from '@/lib/meals/planPresentation';
 import { estimateGroceries, formatRand, groceryRemaining } from '@/lib/groceryBudget';
 import { useProductionStore } from '@/stores/useProductionStore';
 import { shoppingPrices, buildShoppingList } from '@/lib/meals/shoppingList';
-import { dailyGoalsFor, emptyFood, mealSettingsFor, unresolvedFoodExclusion } from '@/lib/trackerPreferences';
+import { dailyGoalsFor, emptyFood, foodPreferencesSchema, type FoodPreferences, mealSettingsFor, unresolvedFoodExclusion } from '@/lib/trackerPreferences';
 import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { ActionSheet } from '@/components/ui/ActionSheet';
@@ -20,7 +24,7 @@ import { planningRecipes, type PreparationMethod } from '@/lib/meals/catalog';
 import { localDateKey } from '@/lib/meals/dates';
 import { mealAiAvailable, rankWithMealAi } from '@/lib/meals/localMealAi';
 import { buildCatalogPlan, catalogSubstitutions, isRecipeAllowed, planNutritionGaps, type PreparationBalance } from '@/lib/meals/recommendations';
-import type { MealPlan, MealPlanEntry, MealType } from '@/lib/meals/types';
+import type { NutritionProfile, MealPlan, MealPlanEntry, MealType } from '@/lib/meals/types';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
 const planMealTypes = ['breakfast', 'lunch', 'dinner'] as const;
@@ -36,7 +40,14 @@ const preparationChoices: { value: PreparationMethod; label: string }[] = [
 
 export default function PlanBuilderScreen() {
   const router = useRouter();
-  const { date } = useLocalSearchParams<{ date?: string }>();
+  const { date, profile: editProfile, times: editTimes } = useLocalSearchParams<{ date?: string; profile?: string; times?: string }>();
+  const scroll = useRef<ScrollView>(null);
+  const focusEditor = useRef(editProfile === '1' || editTimes === '1');
+  const jumpToEditor = (y: number) => {
+    if (!focusEditor.current || !scroll.current) return;
+    focusEditor.current = false;
+    scroll.current.scrollTo({ y: Math.max(0, y - spacing.md), animated: false });
+  };
   const user = useMealsStore(activeMealsUser);
   const ensureTarget = useMealsStore((state) => state.ensureTarget);
   const replacePlans = useMealsStore((state) => state.replacePlans);
@@ -47,7 +58,14 @@ export default function PlanBuilderScreen() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [planError, setPlanError] = useState('');
   const [adjustOpen, setAdjustOpen] = useState(false);
-  const allowance = useProductionStore((state) => state.groceryAllowance);
+  const savedAllowance = useProductionStore((state) => state.groceryAllowance);
+  const setAllowance = useProductionStore((state) => state.setGroceryAllowance);
+  const [budget, setBudget] = useState<string>();
+  const [draftPeriod, setDraftPeriod] = useState<'week' | 'month'>();
+  const amount = budget ?? (savedAllowance ? String(savedAllowance.limitCents / 100) : '');
+  const budgetPeriod = draftPeriod ?? savedAllowance?.period ?? 'month';
+  const limitCents = groceryLimit(amount);
+  const allowance = limitCents === null ? null : { limitCents, period: budgetPeriod };
   const expenses = useProductionStore((state) => state.expenses);
   const savedPrices = useProductionStore((state) => state.groceryPrices);
   const prices = useMemo(() => shoppingPrices(savedPrices), [savedPrices]);
@@ -76,11 +94,54 @@ export default function PlanBuilderScreen() {
     ? new Date(requestedDay.getFullYear(), requestedDay.getMonth() + 1, 0).getDate()
     : 7;
   const savedProfile = user?.profile;
-  const foodDefaults = useTrackerPreferences((state) => state.values.meals);
-  const [portions, setPortions] = useState<number>();
-  const [prep, setPrep] = useState<number>();
-  const servings = portions ?? foodDefaults?.servings ?? 1;
-  const minutes = prep ?? (foodDefaults && !foodDefaults.timesOnly ? foodDefaults.minutes : savedProfile?.maxPrepMinutes ?? 60);
+  const storedFood = useTrackerPreferences((state) => state.values.meals);
+  const [foodDraft, setFoodDraft] = useState<FoodPreferences>();
+  const [profileDraft, setProfileDraft] = useState<NutritionProfile>();
+  const updateProfile = useMealsStore((state) => state.updateProfile);
+  const foodDefaults = foodDraft ?? storedFood;
+  const currentProfile = profileDraft ?? savedProfile;
+  const defaults = foodDefaults && !foodDefaults.timesOnly ? foodDefaults : {
+    ...emptyFood, minutes: currentProfile?.maxPrepMinutes ?? 60, mealTimes: foodDefaults?.mealTimes, timesOnly: true,
+  };
+  const food = {
+    ...defaults,
+    diet: defaults.replacesProfileDiet ? defaults.diet : [...new Set([...(currentProfile?.dietaryPreferences ?? []), ...defaults.diet])],
+    allergies: defaults.allergies ?? currentProfile?.foodAllergies,
+    dislikes: defaults.dislikes ?? currentProfile?.dislikedIngredients,
+  };
+  const { servings, minutes, mealTimes: times } = food;
+  const updateFood = (next: FoodPreferences) => {
+    setPlanError('');
+    setFoodDraft(next);
+  };
+  const saveSettings = () => {
+    if (!owner || useMealsStore.getState().activeUserId !== owner) {
+      setPlanError('Please reopen Meals once your account is ready.');
+      return false;
+    }
+    if (amount.trim() && limitCents === null) {
+      setPlanError('Enter a grocery amount from R0 to R1 000 000 or leave it blank.');
+      return false;
+    }
+    if (foodDraft && !foodPreferencesSchema.safeParse(foodDraft).success) {
+      setPlanError('Review your daily targets and foods to avoid.');
+      return false;
+    }
+    if (currentProfile && (profileDraft || (foodDraft && !foodDraft.timesOnly))) {
+      updateProfile({
+        ...currentProfile,
+        dietaryPreferences: food.diet,
+        foodAllergies: food.allergies,
+        dislikedIngredients: food.dislikes,
+        maxPrepMinutes: minutes,
+        countryCode: foodRegion(),
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    if (foodDraft) useTrackerPreferences.getState().apply({ meals: foodDraft });
+    if (budget !== undefined || draftPeriod) setAllowance(allowance);
+    return true;
+  };
   const end = shiftDay(new Date(start + 'T12:00:00'), days - 1);
   const move = (step: number) => {
     const next = new Date(start + 'T12:00:00');
@@ -89,8 +150,6 @@ export default function PlanBuilderScreen() {
     const key = localDateKey(next);
     setRequestedDate(key < initialDate ? initialDate : key);
   };
-  const [editedTimes, setEditedTimes] = useState<typeof emptyFood.mealTimes | null>(null);
-  const times = editedTimes === null ? foodDefaults?.mealTimes : editedTimes;
   const unresolved = unresolvedFoodExclusion(foodDefaults);
   const savedTarget = dailyGoalsFor(foodDefaults, user?.targets[today] ?? null);
   const target = totalsOnly ? null : savedTarget ?? null;
@@ -109,10 +168,10 @@ export default function PlanBuilderScreen() {
 
   useEffect(() => {
     setPreview(null);
-    setSwapId(null);
-    setPortions(undefined);
-    setPrep(undefined);
-    setEditedTimes(null);
+    setFoodDraft(undefined);
+    setProfileDraft(undefined);
+    setBudget(undefined);
+    setDraftPeriod(undefined);
     setSnackLimit(undefined);
     setIsGenerating(false);
     setPlanError('');
@@ -121,7 +180,7 @@ export default function PlanBuilderScreen() {
     return () => request.current?.abort();
   }, [owner]);
 
-  const profile = { ...mealSettingsFor(foodDefaults, savedProfile), maxPrepMinutes: minutes };
+  const profile = { ...mealSettingsFor(foodDefaults, currentProfile), maxPrepMinutes: minutes };
   const swapping = previewMeals.find((entry) => entry.id === swapId);
   const alternatives = swapping && !unresolved ? catalogSubstitutions(planningRecipes, swapping, profile)
     .filter((recipe) => !previewMeals.some((entry) => entry.recipeId === recipe.id)).slice(0, 6) : [];
@@ -150,6 +209,10 @@ export default function PlanBuilderScreen() {
     }
     if (!mealTypes.length) {
       setPlanError('Choose at least one meal.');
+      return;
+    }
+    if (amount.trim() && limitCents === null) {
+      setPlanError('Enter a grocery amount from R0 to R1 000 000 or leave it blank.');
       return;
     }
     if (unresolved) {
@@ -225,7 +288,7 @@ export default function PlanBuilderScreen() {
   };
 
   return (
-    <MealScreen title="Create meal plan">
+    <MealScreen title="Create meal plan" scrollRef={scroll}>
       <View style={styles.period} accessibilityRole="radiogroup" accessibilityLabel="Plan length">
         <Toggle segment label="Week" selected={period === 'week'} onPress={() => setPeriod('week')} />
         <Toggle segment label="Month" selected={period === 'month'} onPress={() => setPeriod('month')} />
@@ -257,32 +320,25 @@ export default function PlanBuilderScreen() {
           <Toggle label="None" selected={snackLimit === 0} onPress={() => setSnackLimit(0)} />
         </View>
       </View>}
-      <View style={styles.group}>
-        <Text style={[type.titleLg, { color: palette.primary }]}>Dietary preferences</Text>
-        <View style={styles.methodRow}>
-          {foodDefaults?.diet.map((item) => <Text key={item} style={[type.labelMd, styles.chip]}>{item}</Text>)}
-          <Pressable style={styles.preference} accessibilityRole="button" onPress={() => router.push('/tracker-preferences?section=meals')}>
-            <Text style={[type.titleSm, { color: palette.primary }]}>＋ Add preference</Text>
-          </Pressable>
-        </View>
+      <TrackerEditor section="meals" values={{ meals: food }} expandTimes={editTimes === '1'}
+        onMealTimesLayout={editTimes === '1' ? jumpToEditor : undefined}
+        onChange={({ meals }) => { if (meals) updateFood(meals); }}
+        nutritionEditor={<View onLayout={editProfile === '1' ? (event) => jumpToEditor(event.nativeEvent.layout.y) : undefined}>
+          <NutritionTargets targets={food.targets} targetGoal={food.targetGoal}
+            editor={{ expanded: editProfile === '1', profile: currentProfile, onApply: setProfileDraft }}
+            onChange={(targets, targetGoal) => updateFood({ ...food, targets, targetGoal })} />
+        </View>}
+      />
+      {savedTarget ? <Setting label="Plan without targets" selected={totalsOnly} onPress={() => setTotalsOnly(!totalsOnly)} /> : null}
+      <View style={[styles.profileSummary, { gap: spacing.sm }]}>
+        <Text style={[type.titleLg, { color: palette.primary }]}>Grocery budget</Text>
+        <GroceryBudgetFields amount={amount} period={budgetPeriod} setAmount={setBudget} setPeriod={setDraftPeriod} />
+        {allowance && available !== null && <Text style={[type.bodyMd, { color: palette.onSurface }]}>
+          {formatRand(available)} left this {allowance.period}
+        </Text>}
+        {allowance && <Setting label="Plan without a limit" selected={ignoreAllowance} onPress={() => setIgnoreAllowance(!ignoreAllowance)} />}
+        {savedAllowance && <GoalButton label="Remove allowance" onPress={() => setBudget('')} />}
       </View>
-      <View style={styles.row}>
-        {([['Servings per recipe', servings, setPortions, 1, 12, 1], ['Max prep time', minutes, setPrep, 5, 240, 5]] as const)
-          .map(([name, value, set, min, max, step]) => <View key={name} style={{ flex: 1 }}>
-            <Text style={[type.titleSm, { color: palette.primary }]}>{name}</Text>
-            <View style={styles.counter}>
-              <Pressable accessibilityRole="button" accessibilityLabel={'Decrease ' + name} disabled={value <= min}
-                style={styles.sign} onPress={() => set(Math.max(min, value - step))}><Text style={type.titleLg}>−</Text></Pressable>
-              <Text style={[type.titleMd, { color: palette.primary }]}>{value}{step === 5 ? ' min' : ''}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel={'Increase ' + name} disabled={value >= max}
-                style={styles.sign} onPress={() => set(Math.min(max, value + step))}><Icon name="plus" size={16} /></Pressable>
-            </View>
-          </View>)}
-      </View>
-      <MealTimesEditor times={times} onChange={setEditedTimes} />
-      {editedTimes !== null && <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
-        Meal times update when you save the plan.
-      </Text>}
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: adjustOpen }} style={styles.editProfile}
         onPress={() => setAdjustOpen(!adjustOpen)}>
         <Text style={[type.titleMd, { color: palette.primary }]}>{adjustOpen ? 'Hide options' : 'More options'}</Text>
@@ -314,25 +370,12 @@ export default function PlanBuilderScreen() {
       <Setting label="Prefer higher-protein recipes" selected={highProtein} onPress={() => setHighProtein((value) => !value)} />
       {mealAiAvailable() ? <Setting label="Use AI to rank meals" detail="Uses a shortlist of eligible recipes." selected={useAi} onPress={() => setUseAi(!useAi)} /> : null}
       </> : null}
-      <View style={styles.profileSummary}>
-        <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Your settings</Text>
-        <Text style={[type.bodyMd, { color: palette.onSurface, marginTop: spacing.xs }]}>{target?.calories ? `${target.calories} calories a day` : target ? 'Use your selected nutrient goals' : 'Show nutrition totals'}</Text>
-        {savedTarget ? (
-          <Setting label="Plan without targets" selected={totalsOnly} onPress={() => setTotalsOnly(!totalsOnly)} />
-        ) : null}
-        <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/tracker-preferences', params: { section: 'meals' } })} style={styles.editProfile}><Text style={[type.titleMd, { color: palette.primary }]}>Edit preferences</Text></Pressable>
-      </View>
-      <View style={styles.profileSummary}>
-        <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Grocery budget</Text>
-        <Text style={[type.bodyMd, { color: palette.onSurface }]}>
-          {available == null ? 'Plan without a grocery limit' : formatRand(available) + ' left this ' + allowance?.period}
-        </Text>
-        <Pressable accessibilityRole="button" style={styles.editProfile} onPress={() => router.push('/grocery-budget')}>
-          <Text style={[type.titleMd, { color: palette.primary }]}>{allowance ? 'Change grocery allowance' : 'Set grocery allowance'}</Text>
-        </Pressable>
-        {allowance ? <Setting label="Plan without a limit" selected={ignoreAllowance} onPress={() => setIgnoreAllowance(!ignoreAllowance)} /> : null}
-      </View>
       {planError ? <Text style={[type.bodySm, { color: palette.error }]}>{planError}</Text> : null}
+      <GoalButton label="Save preferences" disabled={isGenerating} onPress={() => {
+        if (!saveSettings()) return;
+        if (router.canGoBack()) router.back();
+        else router.replace(editTimes === '1' ? '/(tabs)/plan' : '/(tabs)/meals');
+      }} />
       <Pressable onPress={() => void generate()} disabled={isGenerating} style={styles.generate} accessibilityRole="button" accessibilityLabel={isGenerating ? 'Building your plan' : 'Build my plan'}>
         {isGenerating ? <ActivityIndicator color={palette.onAction} /> : null}
         <Text style={[type.titleMd, { color: palette.onAction }]}>{isGenerating ? 'Building your plan…' : 'Build my plan'}</Text>
@@ -390,10 +433,7 @@ export default function PlanBuilderScreen() {
         </View>
         <Pressable style={styles.generate} accessibilityRole="button" disabled={!preview.plan.entries.length} onPress={() => {
           if (useMealsStore.getState().activeUserId !== preview.owner) return;
-          if (editedTimes !== null) {
-            const settings = useTrackerPreferences.getState();
-            settings.apply({ meals: { ...(settings.values.meals ?? { ...emptyFood, timesOnly: true }), mealTimes: editedTimes } });
-          }
+          if (!saveSettings()) return;
           replacePlans([preview.plan]);
           router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan', selectedDate: localDateKey(previewDate) } });
         }}><Text style={[type.titleLg, { color: palette.onAction }]}>{period === 'month' ? 'Save monthly plan' : 'Save weekly plan'}</Text></Pressable>
@@ -427,10 +467,6 @@ function Setting({ label, detail, selected, onPress }: { label: string; detail?:
 const styles = StyleSheet.create({
   period: { flexDirection: 'row', backgroundColor: palette.surfaceContainer, borderRadius: radii.md },
   dateNav: { flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: palette.surfaceContainer, borderRadius: radii.md },
-  counter: { marginTop: 5, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' },
-  sign: { width: 36, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: radii.sm, backgroundColor: palette.surfaceContainer },
-  preference: { minHeight: 44, borderWidth: 1, borderColor: palette.primary, justifyContent: 'center', paddingHorizontal: 12, borderRadius: radii.sm },
-  chip: { color: palette.primary, backgroundColor: palette.surfaceContainer, padding: 12, borderRadius: radii.md },
   group: { gap: spacing.sm },
   row: { flexDirection: 'row', gap: spacing.sm },
   methodRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },

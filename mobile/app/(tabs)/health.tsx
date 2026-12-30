@@ -74,7 +74,7 @@ const dayCategories: { value: WorkoutPlan['category']; label: string }[] = [
 export default function HealthScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { workouts, latestMetric, isLoading } = useHealthMetrics();
+  const { workouts, latestMetric } = useHealthMetrics();
   const workoutPlans = useProductionStore((state) => state.workoutPlans);
   const workoutLogs = useProductionStore((state) => state.workoutLogs);
   const createWorkoutPlan = useProductionStore((state) => state.createWorkoutPlan);
@@ -393,19 +393,13 @@ export default function HealthScreen() {
             category={planCategory}
             latestMetric={latestMetric}
             loggedWorkouts={loggedWorkouts}
-            isLoading={isLoading}
             onOpenSettings={() => router.push('/settings')}
             onOpenWorkout={openWorkout}
             onOpenPlan={openPlan}
             onOpenSetup={openSetup}
             replacements={replacements}
             onComplete={onCompleteWorkout}
-            onHistory={(date) => router.push({
-              pathname: '/history',
-              params: { filter: 'workouts', date: date ?? todayKey,
-                from: date ? undefined : loggedWorkouts.map((row) => row.workoutDate).sort()[0],
-                to: date ? undefined : todayKey },
-            })}
+            onHistory={(date) => router.push({ pathname: '/history', params: { filter: 'workouts', date } })}
             onOpenLibrary={() => router.push('/health/library')}
             onAdjustToday={openTodayAdjustment}
             onConnect={() => setConnectOpen(true)}
@@ -420,9 +414,6 @@ export default function HealthScreen() {
                 <Text style={[type.bodyMd, styles.secondaryText]}>{categoryLabel(session.category ?? category)} · {session.durationMinutes} min</Text>
               </Card>
             ))}
-            <Text style={[type.bodyMd, styles.secondaryText, styles.fieldNote]}>
-              {previewSessions.reduce((total, session) => total + session.durationMinutes, 0)} minutes this week
-            </Text>
             <PrimaryButton label="Save workout plan" onPress={buildPlan} />
           </>
         ) : view === 'setup' ? (
@@ -578,7 +569,6 @@ function WorkoutWeek({
   category,
   latestMetric,
   loggedWorkouts,
-  isLoading,
   onOpenSettings,
   onOpenWorkout,
   onOpenPlan,
@@ -607,14 +597,13 @@ function WorkoutWeek({
     workoutDate: string;
     durationMinutes: number;
   }[];
-  isLoading: boolean;
   onOpenSettings: () => void;
   onOpenWorkout: (index: number, date?: string) => void;
   onOpenPlan: () => void;
   onOpenSetup: () => void;
   replacements: Record<string, PlannedExerciseAlternative>;
   onComplete: (session: WorkoutSession, date: string) => void;
-  onHistory: (date?: string) => void;
+  onHistory: (date: string) => void;
   onOpenLibrary: () => void;
   onAdjustToday: () => void;
   onConnect: () => void;
@@ -622,7 +611,6 @@ function WorkoutWeek({
   const [date, setDate] = useState(today);
   const [detail, setDetail] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [history, setHistory] = useState(false);
   const [exerciseId, setExerciseId] = useState<string>();
   const selected = new Date(date + 'T12:00:00');
   const dates = currentWeekDates(selected);
@@ -641,7 +629,6 @@ function WorkoutWeek({
   const session = item?.session;
   const exercise = session?.exercises.find((move) => move.id === exerciseId);
   const movement = session && exercise && (replacements[session.id + ':' + exercise.id] ?? exercise);
-  const total = planned.reduce((sum, row) => sum + row.session.durationMinutes, 0);
   const changeDate = (key: string) => {
     setDate(key);
     setExpanded(false);
@@ -653,7 +640,7 @@ function WorkoutWeek({
   const monthName = (day: Date) => day.toLocaleDateString(undefined, { month: 'short' });
   const range = dates[0].getDate() + (sameMonth ? '' : ' ' + monthName(dates[0])) +
     '–' + dates[6].getDate() + ' ' + monthName(dates[6]);
-  const edit = <Pressable accessibilityRole="button" style={[agenda.row, agenda.link]} onPress={onOpenPlan}>
+  const edit = <Pressable accessibilityRole="button" style={[agenda.row, agenda.link]} onPress={onOpenSetup}>
     <Icon name="edit" size={18} /><Text style={[type.titleMd, agenda.ink]}>Edit plan</Text>
   </Pressable>;
   const showDetail = detail && item && session;
@@ -689,26 +676,25 @@ function WorkoutWeek({
         </View>
       </Pressable> : <>
         <View style={[agenda.row, agenda.nav]}>
-          {showDetail ? arrow(-1) : <Text style={[type.titleMd, agenda.ink]}>{thisWeek ? 'This week' : 'Week'}</Text>}
+          {showDetail ? arrow(-1) : <Pressable accessibilityRole="button" onPress={onOpenPlan} style={[agenda.row, agenda.link]}>
+            <Icon name="calendar" size={17} /><Text style={[type.titleMd, agenda.ink]}>Plan</Text>
+          </Pressable>}
           {showDetail ? <Text style={[type.titleLg, agenda.ink, agenda.fill, agenda.centerText]}>{range}</Text> :
             <Pressable accessibilityRole="button" accessibilityLabel={thisWeek ? 'Next workout week' : 'Return to this week'}
               style={[agenda.row, agenda.center]} onPress={() => changeDate(thisWeek ? localDateKey(shiftDay(selected, 7)) : today)}>
-              <Icon name="calendar" size={17} />
-              <Text style={[type.titleMd, agenda.ink, agenda.centerText]}>{range}</Text>
+               <Text style={[type.titleMd, agenda.ink, agenda.centerText]}>{range}</Text>
             </Pressable>}
           {showDetail ? arrow(1) : <View style={agenda.pill}>{edit}</View>}
         </View>
         <WeekDateStrip date={date} onChange={changeDate} />
         {showDetail ? <>
-          <View style={[agenda.row, agenda.band, agenda.gap]}>
-            <Icon name="gym" size={28} />
-            <Text style={[type.bodyMd, agenda.total, agenda.ink]}>Total <Text style={type.titleMd}>{total} min</Text></Text>
-            {edit}
+          <View style={[agenda.row, agenda.nav]}>
+            <Pressable accessibilityRole="button" style={[agenda.row, agenda.link]} onPress={() => setDetail(false)}>
+              <Icon name="back" size={18} /><Text style={[type.titleMd, agenda.ink]}>Week overview</Text>
+            </Pressable>
+            <View style={agenda.pill}>{edit}</View>
           </View>
           <View style={agenda.heading}>
-            <Pressable accessibilityRole="button" style={agenda.row} onPress={() => setDetail(false)}>
-              <Icon name="back" size={17} /><Text style={[type.titleMd, agenda.ink]}>Week overview</Text>
-            </Pressable>
             <Text accessibilityRole="header" style={[type.displaySm, agenda.ink]}>{session.title}</Text>
             <Text style={[type.bodyLg, agenda.ink]}>{label(selected)} · {workoutTime}</Text>
             <Text style={[type.bodyLg, styles.secondaryText]}>{meta(session)}</Text>
@@ -771,40 +757,6 @@ function WorkoutWeek({
         </View>}
       </>}
       {!showDetail && <>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: history }} style={[agenda.row, agenda.band, agenda.gap]} onPress={() => setHistory(!history)}>
-          <Icon name="clock" size={22} />
-          <Text style={[type.titleMd, agenda.ink]}>Workout history</Text><ForwardIcon color={palette.primary} />
-        </Pressable>
-        {latestPlan && <Text style={[type.bodyLg, agenda.ink, styles.copyTop]}>Total <Text style={type.titleLg}>{total} min</Text></Text>}
-        {history && <>
-          <TextButton label="View all records" onPress={() => onHistory()} />
-        {isLoading ? (
-          <ActivityIndicator color={palette.primary} style={styles.loading} />
-        ) : loggedWorkouts.length ? (
-          <View style={styles.historyList}>
-            {loggedWorkouts.slice(0, 4).map((workout) => (
-              <Card key={workout.id} variant="recessed">
-                <View style={styles.dayRow}>
-                  <View style={styles.dayLabelBlock}>
-                    <Text style={[type.titleMd, styles.primaryText]}>{workout.title}</Text>
-                    <Text style={[type.bodySm, styles.secondaryText]}>
-                      {workout.workoutDate} / {workout.durationMinutes || '--'} min /{' '}
-                      {formatLabel(workout.workoutType)}
-                    </Text>
-                  </View>
-                  <Icon name="check" size={spacing.md} color={palette.tertiary} />
-                </View>
-              </Card>
-            ))}
-          </View>
-        ) : (
-          <Card variant="recessed" style={styles.copyTop}>
-            <Text style={[type.bodyMd, styles.secondaryText]}>
-              No workouts recorded yet.
-            </Text>
-          </Card>
-        )}
-        </>}
         <View style={[agenda.row, agenda.nav]}>
           <TextButton label="Movement library" onPress={onOpenLibrary} />
           <TextButton label="Settings" onPress={onOpenSettings} />
@@ -938,12 +890,6 @@ function PlanSetup({
               {durationMinutes} minutes with {focusLabel(weeklyFocus).toLowerCase()} as the lead.
             </Text>
           </View>
-          <View style={styles.totalBlock}>
-            <Text style={[type.displaySm, styles.primaryText]}>
-              {selectedWeekdays.length * durationMinutes}
-            </Text>
-            <Text style={[type.labelSm, styles.secondaryText]}>min / week</Text>
-          </View>
         </View>
       </Card>
       {canPreview
@@ -997,7 +943,7 @@ function GeneratedPlan({
   };
   return (
     <>
-      <FlowHeader eyebrow="Your training brief" title="Your week, built." onBack={onBack} />
+      <FlowHeader eyebrow="Workout plan" title="Your weekly plan" onBack={onBack} />
       <View style={styles.planMeta}>
         {[
           sessionCategories.length === 1 ? categoryLabel(sessionCategories[0]) : 'Mixed sessions',
@@ -1019,7 +965,7 @@ function GeneratedPlan({
               {planLeadTitle(weeklyFocus)}
             </Text>
           </View>
-          <TextButton label="Rebuild whole week" onPress={onAdjust} />
+          <TextButton label="Edit plan" onPress={onAdjust} />
         </View>
         <Text style={[type.bodyMd, styles.secondaryText, styles.copyTop]}>
           {planLeadCopy(weeklyFocus, sessions)}
@@ -1070,7 +1016,7 @@ function GeneratedPlan({
           {sessions[0]?.progression}
         </Text>
       </Card>
-      <PrimaryButton label="Keep this plan" onPress={onKeep} />
+      <PrimaryButton label="Week overview" onPress={onKeep} />
       <ActionSheet visible={editIndex !== null} onClose={() => setEditIndex(null)} eyebrow="Edit day" title={editIndex === null ? 'Choose this day' : `Change ${shortWeekday(dates[editIndex])}`}>
         <ChoiceGroup label="Workout" value={dayCategory} options={dayCategories} onChange={setDayCategory} />
         <ChoiceGroup label="Focus" value={dayFocus} options={focuses} onChange={setDayFocus} />
@@ -1308,12 +1254,6 @@ function formatSleep(value: number | null) {
   return `${Math.floor(value / 60)}h ${value % 60}m`;
 }
 
-function formatLabel(value: string) {
-  return value
-    .split('_')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
-}
 
 function levelLabel(level: WorkoutPlan['level']) {
   if (level === 'beginner') return 'New';
@@ -1483,8 +1423,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: palette.surfaceContainerHighest,
   },
-  historyList: { gap: spacing.sm, marginTop: spacing.md },
-  loading: { marginTop: spacing.lg },
   sheetHeroImage: {
     width: '100%',
     aspectRatio: 1.8,
@@ -1595,7 +1533,6 @@ const styles = StyleSheet.create({
   },
   fieldNote: { marginTop: spacing.xs },
   setupSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  totalBlock: { alignItems: 'flex-end' },
   planMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.lg },
   metaPill: {
     minHeight: spacing.xl,
@@ -1630,7 +1567,6 @@ const agenda = StyleSheet.create({
   link: { gap: 5, minHeight: 44, paddingHorizontal: 8 },
   pill: { borderRadius: radii.md, backgroundColor: palette.surfaceContainer },
   band: { paddingHorizontal: 11, paddingVertical: 6, minHeight: 48, borderRadius: radii.lg, backgroundColor: palette.surfaceContainer },
-  total: { flex: 1, paddingLeft: 10, borderLeftWidth: 1, borderColor: palette.outlineVariant },
   heading: { marginVertical: 10, gap: 4 },
   fill: { flex: 1, gap: 3 },
   hero: { flexDirection: 'row-reverse', overflow: 'hidden', borderRadius: radii.lg, backgroundColor: palette.surfaceContainer, minHeight: 178 },

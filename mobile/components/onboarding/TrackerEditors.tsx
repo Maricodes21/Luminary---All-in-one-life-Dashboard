@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { palette, radii, spacing, type } from '@luminary/design-system';
-import { Icon } from '@/components/ui';
+import { Icon, MultiChoiceField } from '@/components/ui';
 import { SelectField } from './SelectField';
 import { MealTimesEditor } from './MealTimesEditor';
 import { Hours } from './TimeFields';
@@ -43,13 +43,18 @@ export function WeekdayChoices({ selected, onChange }: { selected: readonly numb
 
 
 export const sectionTitle: Record<PreferenceKey, string> = { work: 'Your usual week', meals: 'Food & nutrition', workouts: 'Workout preferences' };
-const diets = ['vegetarian', 'vegan', 'dairy-free', 'gluten-free'] as const;
-export function TrackerEditor({ section, values, onChange, date }: {
+const diets = ['vegetarian', 'vegan', 'pescatarian', 'dairy-free', 'gluten-free', 'halal'];
+const allergyChoices = ['fish', 'shellfish', 'peanut', 'tree nuts', 'dairy', 'egg', 'soy', 'wheat/gluten', 'sesame'];
+export function TrackerEditor({ section, values, onChange, date, nutritionEditor, expandTimes, onMealTimesLayout }: {
+  nutritionEditor?: ReactNode; expandTimes?: boolean; onMealTimesLayout?: (y: number) => void;
   section: PreferenceKey; values: TrackerPreferences; onChange: (values: TrackerPreferences) => void; date?: string;
 }) {
   const [overridesOpen, setOverridesOpen] = useState(false);
   const [weekday, setWeekday] = useState(1);
   const [custom, setCustom] = useState('');
+  const [customDiet, setCustomDiet] = useState('');
+  const [showDietInput, setShowDietInput] = useState(false);
+  const [showAllergies, setShowAllergies] = useState(false);
   const [addingFood, setAddingFood] = useState(false);
   const [lastDays, setLastDays] = useState([1, 3, 5]);
   if (section === 'work') {
@@ -88,17 +93,49 @@ export function TrackerEditor({ section, values, onChange, date }: {
     const meals = values.meals ?? emptyFood;
     const update = (change: Partial<typeof meals>) => onChange({ ...values, meals: { ...meals, ...(Object.hasOwn(change, 'mealTimes') ? {} : { timesOnly: undefined }), ...change } });
     const exclusions = meals.exclusions ?? [];
+    const dislikes = meals.dislikes ?? [];
     const avoid = (name: string) => update({ exclusions: exclusions.includes(name) ? exclusions.filter((item) => item !== name) : [...exclusions, name] });
     return <>
-      <PreferenceField title="Dietary preferences"><ChoiceRow>{diets.map((diet) => <ToggleChoice key={diet} label={diet}
-        checked={meals.diet.includes(diet)} onPress={() => update({ diet: meals.diet.includes(diet) ? meals.diet.filter((item) => item !== diet) : [...meals.diet, diet] })} />)}</ChoiceRow></PreferenceField>
+      <PreferenceField title="Dietary preferences">
+        <ChoiceRow>{[...new Set([...diets, ...meals.diet])].map((diet) => <ToggleChoice key={diet} label={diet}
+          checked={meals.diet.includes(diet)} onPress={() => update({
+            diet: meals.diet.includes(diet) ? meals.diet.filter((item) => item !== diet) : [...meals.diet, diet],
+            replacesProfileDiet: true,
+          })} />)}
+          <Pressable style={styles.choice} accessibilityRole="button" accessibilityState={{ expanded: showDietInput }}
+            onPress={() => setShowDietInput(!showDietInput)}>
+            <Icon name={showDietInput ? 'close' : 'plus'} size={16} />
+            <Text style={[type.titleMd, styles.copy]}>{showDietInput ? 'Close' : 'Add preference'}</Text>
+          </Pressable>
+        </ChoiceRow>
+        {showDietInput && <PreferenceText label="Other dietary preference" value={customDiet} onChange={setCustomDiet} />}
+        {showDietInput && !!customDiet.trim() && <GoalButton label="Add to preferences" onPress={() => {
+          update({ diet: [...new Set([...meals.diet, customDiet.trim().toLowerCase()])], replacesProfileDiet: true });
+          setCustomDiet('');
+          setShowDietInput(false);
+        }} />}
+      </PreferenceField>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: showAllergies }} style={styles.foodToggle}
+        onPress={() => setShowAllergies(!showAllergies)}>
+        <Text style={[type.titleLg, styles.copy]}>Allergies</Text>
+        <Text style={[type.bodyMd, styles.note, { flex: 1, textAlign: 'right' }]}>
+          {showAllergies ? 'Done' : meals.allergies?.join(', ') || 'Add allergies'}
+        </Text>
+        <Icon name={showAllergies ? 'close' : 'plus'} size={16} />
+      </Pressable>
+      {showAllergies && <MultiChoiceField label="Food allergies" value={meals.allergies ?? []} suggestions={allergyChoices} allowCustom
+        customPlaceholder="Add allergy" onChange={(allergies) => update({ allergies })} />}
       <PreferenceField title="Foods to avoid">
         <ChoiceRow>
+          {dislikes.map((name) => <Pressable key={'dislike-' + name} accessibilityLabel={'Remove ingredient ' + name} accessibilityRole="button"
+            style={[styles.choice, styles.filled]} onPress={() => update({ dislikes: dislikes.filter((item) => item !== name) })}>
+            <Text style={[type.titleMd, styles.copy]}>{name}</Text><Icon name="close" size={16} />
+          </Pressable>)}
           {exclusions.map((food) => <Pressable key={food} accessibilityLabel={'Remove ' + food} accessibilityRole="button"
             style={[styles.choice, styles.filled]} onPress={() => avoid(food)}>
             <Text style={[type.titleMd, styles.copy]}>{food}</Text><Icon name="close" size={16} />
           </Pressable>)}
-          {!exclusions.length && <ToggleChoice label="None" checked={meals.exclusions?.length === 0} onPress={() => update({ exclusions: [] })} />}
+          {!exclusions.length && <ToggleChoice label={dislikes.length ? 'No other foods' : 'None'} checked={meals.exclusions?.length === 0} onPress={() => update({ exclusions: [] })} />}
           <Pressable style={styles.choice} accessibilityRole="button" onPress={() => setAddingFood(!addingFood)}>
             <Icon name={addingFood ? 'close' : 'plus'} size={16} /><Text style={[type.titleMd, styles.copy]}>{addingFood ? 'Close' : 'Add food'}</Text>
           </Pressable>
@@ -131,8 +168,10 @@ export function TrackerEditor({ section, values, onChange, date }: {
         </View>
       </View>
       <PreferenceNote>Each recipe makes {meals.servings} {meals.servings === 1 ? 'portion' : 'portions'}. Groceries cover the whole batch. Your diary counts only what you eat.</PreferenceNote>
-      <MealTimesEditor times={meals.mealTimes} onChange={(mealTimes) => update({ mealTimes })} />
-      <NutritionTargets targets={meals.targets} targetGoal={meals.targetGoal} onChange={(targets, targetGoal) => update({ targets, targetGoal })} />
+      <View onLayout={onMealTimesLayout && ((event) => onMealTimesLayout(event.nativeEvent.layout.y))}>
+        <MealTimesEditor expanded={expandTimes} times={meals.mealTimes} onChange={(mealTimes) => update({ mealTimes })} />
+      </View>
+      {nutritionEditor ?? <NutritionTargets targets={meals.targets} targetGoal={meals.targetGoal} onChange={(targets, targetGoal) => update({ targets, targetGoal })} />}
     </>;
   }
   const workout = values.workouts ?? emptyWorkout;
@@ -181,6 +220,7 @@ const styles = StyleSheet.create({
   variable: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   tick: { width: 18, height: 18, borderRadius: 5, borderWidth: 1, borderColor: palette.primary, alignItems: 'center', justifyContent: 'center' },
   filled: { backgroundColor: palette.surfaceContainer, borderColor: palette.surfaceContainer },
+  foodToggle: { flexDirection: 'row', minHeight: 48, gap: spacing.sm, alignItems: 'center' },
   split: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, paddingTop: 14, borderTopWidth: 1, borderColor: palette.outlineVariant },
   column: { flex: 1, justifyContent: 'space-between', gap: 10 },
   stepper: { flexDirection: 'row', borderWidth: 1, borderColor: palette.primary, borderRadius: radii.pill, justifyContent: 'space-between', alignItems: 'center' },

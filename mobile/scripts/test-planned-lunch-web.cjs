@@ -134,7 +134,7 @@ async function waitUntil(condition, label) {
 
 async function checkLayouts(page) {
   const routes = [
-    '/', '/plan', '/log', '/growth', '/meals', '/meals/profile', '/meals/plan-builder',
+    '/', '/plan', '/log', '/growth', '/meals', '/meals/plan-builder?profile=1', '/meals/plan-builder',
     '/health', '/habits', '/habits/new', '/money', '/grocery-budget', '/savings',
     '/tasks-notes', '/history', '/music', '/mood', '/settings', '/tracker-preferences',
     '/tracker-preferences?section=work&windows=1', '/reminders',
@@ -315,11 +315,17 @@ async function run() {
       await page.getByRole('button', { name: /Gym Machines and weights/ }).click();
       await page.getByRole('button', { name: /Cycling Indoor or outdoor/ }).click();
       await page.getByText('Preview workout plan', { exact: true }).click();
-      await page.getByText('140 minutes this week', { exact: true }).waitFor();
+      await page.getByText('Save workout plan', { exact: true }).waitFor();
+      assert.equal(await page.getByText(/minutes this week|min \/ week|Workout history/).count(), 0);
       await page.getByText('Save workout plan', { exact: true }).click();
       await page.getByText('Mixed sessions', { exact: true }).waitFor();
-      await page.getByText('Keep this plan', { exact: true }).click();
-      await page.getByRole('button', { name: 'Edit plan' }).waitFor();
+      await page.getByText('Week overview', { exact: true }).click();
+      await page.getByRole('button', { name: 'Edit plan', exact: true }).click();
+      await page.getByText('How do you like to train?', { exact: true }).waitFor();
+      await page.goto(origin + '/health');
+      await page.getByRole('button', { name: 'Plan', exact: true }).first().click();
+      await page.getByText('Your weekly plan', { exact: true }).waitFor();
+      await page.getByText('Week overview', { exact: true }).click();
       await page.getByRole('button', { name: /View session/ }).click();
       await page.getByRole('button', { name: 'Next workout week', exact: true }).click();
       assert.equal(await page.getByRole('button', { name: 'Mark workout done' }).count(), 0);
@@ -442,7 +448,7 @@ async function run() {
       await page.getByText('Add a meal', { exact: true }).waitFor();
       await page.goto(origin + '/meals?mode=plan');
       await page.getByRole('button', { name: 'Plan options', exact: true }).click();
-      await page.getByRole('button', { name: /Meal times/ }).waitFor();
+      await page.getByRole('button', { name: 'Edit plan', exact: true }).waitFor();
       await page.getByRole('button', { name: 'Close' }).last().click();
       await page.getByText(/Lunch · 11:06/).waitFor();
       if (process.env.LUMINARY_QA_PHOTOS) await page.screenshot({ path:path.join(process.env.LUMINARY_QA_PHOTOS,'twosnacks.png'), fullPage:true });
@@ -499,9 +505,10 @@ async function run() {
         await setupPage.getByRole('button', { name: new RegExp(label) }).click();
         await setupPage.getByRole('radio', { name: option }).click();
       }
-      await setupPage.getByText('BMI 24.2', { exact: true }).waitFor();
+      await setupPage.getByText('Maintenance · 2476 kcal/day', { exact: true }).waitFor();
+      assert.equal(await setupPage.getByText(/BMI/).count(), 0);
       await setupPage.getByText('350 kcal daily deficit', { exact: true }).waitFor();
-      for (const [goal, outcome] of [['Maintain weight', '2250 kcal/day'], ['Gain muscle · lean bulk', '113 kcal daily surplus'], ['Gain weight · bulk', '300 kcal daily surplus'], ['Lose weight', '350 kcal daily deficit']]) {
+      for (const [goal, outcome] of [['Maintain weight', '2476 kcal/day'], ['Gain muscle · lean bulk', '124 kcal daily surplus'], ['Gain weight · bulk', '300 kcal daily surplus'], ['Lose weight', '350 kcal daily deficit']]) {
         await setupPage.getByRole('button', { name: /Weight goal,/ }).click();
         await setupPage.getByRole('radio', { name: goal, exact: true }).click();
         await setupPage.getByText(outcome, { exact: true }).waitFor();
@@ -557,16 +564,16 @@ async function run() {
       assert.ok(onboardingComplete);
       await waitUntil(() => trackerPrefs.size === 3, 'Confirmed setup preferences did not sync');
       assert.equal(trackerPrefs.get('meals').settings.servings, 2);
-      assert.equal(trackerPrefs.get('meals').settings.targets.calories, 1900);
+      assert.equal(trackerPrefs.get('meals').settings.targets.calories, 2126);
       assert.equal(trackerPrefs.get('workouts').settings.minutes, 30);
       await setupPage.goto(origin + '/log');
       await setupPage.getByRole('button', { name: /^Meals/ }).first().click();
       await setupPage.getByRole('button', { name: /Daily targets/ }).first().click();
       await setupPage.getByText(/Each recipe makes 2 portions/).first().waitFor();
-      await setupPage.getByText(/1900 kcal.*126 g protein/).first().waitFor();
-      // Keep edits to unrelated fields when coming back from the nested profile.
+      await setupPage.getByText(/2126 kcal.*126 g protein/).first().waitFor();
+      assert.ok(setupPage.url().includes('/meals/plan-builder'));
       await setupPage.getByRole('button', { name: 'Increase servings' }).click();
-      await setupPage.getByRole('button', { name: 'Edit nutrition profile' }).click();
+      assert.equal(await setupPage.getByText('Food region', { exact: true }).count(), 0);
       await setupPage.getByLabel('Date of birth').fill((Number(today.slice(0,4)) - 30) + '-01-01');
       for (const [label, value] of [['Height (cm)', '170'], ['Weight (kg)', '70']]) {
         await setupPage.getByRole('button', { name: new RegExp('^' + label.split(' ')[0] + ' ') }).first().click();
@@ -575,16 +582,37 @@ async function run() {
       }
       await setupPage.getByRole('button', { name: /Weight goal,/ }).click();
       await setupPage.getByRole('radio', { name: /Gain muscle/ }).click();
-      await setupPage.getByRole('radio', { name: '45 min', exact: true }).click();
-      await setupPage.getByRole('button', { name: 'Save', exact: true }).click();
+      for (const [label, option] of [['Sex for calculation', 'Female'], ['Activity', 'Moderately active']]) {
+        await setupPage.getByRole('button', { name: new RegExp(label) }).click();
+        await setupPage.getByRole('radio', { name: option, exact: true }).click();
+      }
+      await setupPage.getByText('2600 kcal/day', { exact: true }).waitFor();
+      await setupPage.getByRole('button', { name: 'Use these targets' }).click();
+      await setupPage.getByRole('button', { name: /Cooking time/ }).click();
+      await setupPage.getByText('Up to 45 min', { exact: true }).click();
+      await setupPage.getByRole('textbox', { name: 'Amount' }).fill('950');
       await setupPage.getByText(/Each recipe makes 3 portions/).first().waitFor();
       await setupPage.getByRole('button', { name: 'Save preferences', exact: true }).click();
       await waitUntil(() => trackerPrefs.get('meals').settings.servings === 3, 'Servings did not persist');
       assert.equal(trackerPrefs.get('meals').settings.targetGoal, 'lean');
-      assert.equal(trackerPrefs.get('meals').settings.targets.calories, 2363);
+      assert.equal(trackerPrefs.get('meals').settings.targets.calories, 2600);
       assert.equal(trackerPrefs.get('meals').settings.minutes, 45);
       assert.equal(trackerPrefs.get('meals').settings.mealTimes.breakfast, '08:15');
-      console.log('Passed nested profile save and preference changes.');
+      await setupPage.goto(origin + '/meals/plan-builder');
+      await setupPage.getByText(/Each recipe makes 3 portions/).first().waitFor();
+      assert.equal(await setupPage.getByRole('textbox', { name: 'Amount' }).inputValue(), '950');
+      await setupPage.getByRole('button', { name: /Add preference/ }).click();
+      await setupPage.getByRole('textbox', { name: 'Other dietary preference' }).waitFor();
+      await setupPage.getByRole('textbox', { name: 'Other dietary preference' }).fill('kosher');
+      await setupPage.getByRole('button', { name: 'Add to preferences' }).click();
+      await setupPage.getByRole('checkbox', { name: 'kosher', checked: true }).waitFor();
+      assert.ok(setupPage.url().includes('/meals/plan-builder'));
+      await setupPage.getByRole('button', { name: /Add allergies/ }).click();
+      await setupPage.getByRole('button', { name: 'peanut', exact: true }).click();
+      await setupPage.getByRole('button', { name: 'Save preferences' }).click();
+      await waitUntil(() => trackerPrefs.get('meals').settings.allergies?.includes('peanut'), 'Allergy did not persist');
+      assert.ok(trackerPrefs.get('meals').settings.diet.includes('kosher'));
+      console.log('Passed inline profile, meal preferences and grocery budget persistence.');
       await setupPage.goto(origin + '/plan');
       await setupPage.getByRole('button', { name: /Work hours.*09:00/ }).waitFor();
       await setupPage.getByRole('button', { name: 'Add habit to Afternoon' }).waitFor();
@@ -631,6 +659,11 @@ async function run() {
       await setupPage.goto(origin + '/money');
       await setupPage.getByRole('button', { name: /Bus pass.*Transport.*Unpaid/ }).waitFor();
       await setupPage.getByRole('button', { name: /Internet.*Unpaid/ }).waitFor();
+      const sections = await setupPage.locator('body').innerText();
+      assert.ok(sections.includes('Recent transactions') && sections.includes('Upcoming bills'));
+      assert.ok(sections.indexOf('Recent transactions') < sections.indexOf('Upcoming bills'));
+      assert.ok(sections.indexOf('Upcoming bills') < sections.indexOf('Grocery allowance'));
+      await setupPage.getByRole('button', { name: 'Income & budget' }).click();
       await setupPage.getByText('Record income', { exact: true }).click();
       await setupPage.getByRole('textbox', { name: 'Name' }).fill('Salary');
       await setupPage.getByRole('textbox', { name: 'Amount' }).fill('6000');

@@ -4,7 +4,7 @@ import type { MealPlanTargets, NutritionProfile } from './meals/types';
 const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 const workHours = z.object({ start: clock, end: clock }).refine((hours) => hours.start !== hours.end);
 const weekdays = z.array(z.number().int().min(0).max(6)).max(7);
-const diet = z.enum(['vegetarian', 'vegan', 'dairy-free', 'gluten-free']);
+const foodName = z.string().trim().min(1).max(80);
 const targetValue = z.number().positive().max(10000).optional();
 const targets = z.object({ calories: targetValue, proteinG: targetValue, carbsG: targetValue, fatG: targetValue });
 
@@ -28,8 +28,11 @@ export const foodPreferencesSchema = z.object({
   mealTimes: z.object({
     breakfast: clock.optional(), lunch: clock.optional(), dinner: clock.optional(), snack: clock.optional(),
   }).optional(),
-  diet: z.array(diet),
-  exclusions: z.array(z.string().trim().min(1).max(80)).max(24).nullable(),
+  diet: z.array(foodName),
+  replacesProfileDiet: z.boolean().optional(),
+  allergies: z.array(foodName).optional(),
+  dislikes: z.array(foodName).optional(),
+  exclusions: z.array(foodName).max(24).nullable(),
   servings: z.number().int().min(1).max(12),
   minutes: z.number().int().min(5).max(240),
   targets: targets.nullable().optional(),
@@ -74,8 +77,9 @@ export function mealSettingsFor(food: FoodPreferences | undefined, legacy: Nutri
   return {
     ...(legacy ?? {}),
     ...(food.targetGoal && { goal: food.targetGoal === 'lean' ? 'gain' as const : food.targetGoal }),
-    dietaryPreferences: [...new Set([...(legacy?.dietaryPreferences ?? []), ...food.diet])],
-    foodAllergies: [...new Set([...(legacy?.foodAllergies ?? []), ...(food.exclusions ?? [])])],
+    dietaryPreferences: food.replacesProfileDiet ? food.diet : [...new Set([...(legacy?.dietaryPreferences ?? []), ...food.diet])],
+    foodAllergies: [...new Set([...(food.allergies ?? legacy?.foodAllergies ?? []), ...(food.exclusions ?? [])])],
+    dislikedIngredients: food.dislikes ?? legacy?.dislikedIngredients,
     maxPrepMinutes: food.minutes,
   };
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,7 +6,7 @@ import { palette, spacing, type } from '@luminary/design-system';
 
 import { Icon } from '@/components/ui/Icon';
 
-export function MealScreen({ title, subtitle, children, action, footer }: { title: string; subtitle?: string; children: ReactNode; action?: ReactNode; footer?: ReactNode }) {
+export function MealScreen({ title, subtitle, children, action, footer, scrollRef }: { scrollRef?: Ref<ScrollView>; title: string; subtitle?: string; children: ReactNode; action?: ReactNode; footer?: ReactNode }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const path = usePathname();
@@ -19,7 +19,7 @@ export function MealScreen({ title, subtitle, children, action, footer }: { titl
   };
   return (
     <View style={styles.root}>
-    <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.sm, paddingBottom: footer ? spacing.md : insets.bottom + spacing.xl }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <ScrollView ref={scrollRef} style={styles.root} contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.sm, paddingBottom: footer ? spacing.md : insets.bottom + spacing.xl }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
         <Pressable onPress={goBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back"><Icon name="back" size={20} /></Pressable>
         <View style={styles.heading}>

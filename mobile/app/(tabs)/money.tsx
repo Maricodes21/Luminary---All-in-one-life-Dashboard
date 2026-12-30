@@ -1,3 +1,5 @@
+import { GoalButton } from '@/components/growth/GoalButton';
+import { PreferenceText } from '@/components/onboarding/TrackerEditors';
 import { BudgetLedgerCard } from '@/components/ui/BudgetLedgerCard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { formatRand, groceryRemaining } from '@/lib/groceryBudget';
@@ -73,6 +75,12 @@ export default function MoneyScreen() {
   }, [capture, router]);
   const [goalOpen, setGoalOpen] = useState(false);
   const [budgetOpen, setBudgetOpen] = useState(false);
+  const recordIncome = useProductionStore((s) => s.recordIncome);
+  const [recording, setRecording] = useState(false);
+  const [source, setSource] = useState('');
+  const [receipt, setReceipt] = useState('');
+  const receiptCents = Math.round(Number(receipt.replace(',', '.')) * 100);
+  const validReceipt = source.trim() && Number.isSafeInteger(receiptCents) && receiptCents > 0;
   const [contributionOpen, setContributionOpen] = useState(false);
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [merchant, setMerchant] = useState('');
@@ -195,38 +203,48 @@ export default function MoneyScreen() {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.headerRow}>
-          <View style={styles.headerCopy}>
-            <Text accessibilityRole="header" style={[type.displayMd, { color: palette.primary }]}>
-              Budget
-            </Text>
-          </View>
-          <Pressable
-            onPress={() => setQuickAddOpen(true)}
-            style={styles.headerAction}
-            accessibilityRole="button"
-            accessibilityLabel="Add expense"
-          >
-            <Text style={[type.titleMd, { color: palette.onAction }]}>Add expense</Text>
-          </Pressable>
-        </View>
+        <Text accessibilityRole="header" style={[type.displayMd, { color: palette.primary, marginBottom: 16 }]}>Budget</Text>
 
         {isLoading ? (
           <ActivityIndicator color={palette.primary} style={{ marginTop: spacing.xl }} />
         ) : (
           <>
-            <BudgetLedgerCard transactions={history} />
+            <BudgetLedgerCard transactions={history} onBudget={() => setBudgetOpen(true)} onExpense={() => setQuickAddOpen(true)}
+              upcomingBills={bills.length ? bills.map((bill) => (
+                <Card key={bill.id} style={{ marginBottom: spacing.sm }}>
+                  <View style={styles.budgetRow}>
+                    <Text style={[type.labelMd, { color: palette.onSurface }]}>{bill.name}</Text>
+                    <Text style={[type.bodyMd, { color: palette.onSurface }]}>
+                      R{bill.amount}
+                    </Text>
+                  </View>
+                  <Text style={[type.labelSm, { color: palette.onSurfaceVariant, marginTop: 2 }]}>
+                    Due day {bill.due_day_of_month}
+                  </Text>
+                </Card>
+              )) : null}>
+              <View style={styles.spaced}>
+                <View style={styles.sectionHeader}>
+                  <Text style={[type.headlineMd, { color: palette.onSurface }]}>
+                    Recent transactions
+                  </Text>
+                </View>
+                {history.slice(0, 5).map((transaction) => (
+                  <TransactionRow key={transaction.id} transaction={transaction} />
+                ))}
+                {history.length === 0 ? (
+                  <Card variant="recessed">
+                    <Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>
+                      No transactions yet. Add a purchase to get started.
+                    </Text>
+                  </Card>
+                ) : null}
+              </View>
+            </BudgetLedgerCard>
 
             <View style={[styles.spaced, { gap: spacing.sm }]}>
               <QuickActionTile icon="receipt" label="Grocery allowance" onPress={() => router.push('/grocery-budget')}
                 detail={allowance ? formatRand(groceryRemaining(allowance, expenses, today)) + ' left this ' + allowance.period : 'Set a weekly or monthly amount'} />
-              <QuickActionTile
-                icon="trend"
-                label="Income & budget"
-                detail="Monthly plan and limits"
-                accent={palette.tertiary}
-                onPress={() => setBudgetOpen(true)}
-              />
             </View>
 
             {prompts.length > 0 ? <View style={styles.spaced}>
@@ -303,38 +321,15 @@ export default function MoneyScreen() {
                   );
                 })}
               </View>
-              <Pressable onPress={() => setBudgetOpen(true)} style={styles.secondaryFullButton}>
-                <Text style={[type.labelMd, { color: palette.primary }]}>
-                  Edit income and limits
-                </Text>
-              </Pressable>
             </View>
 
             <View style={styles.spaced}>
               <View style={styles.sectionHeader}>
-                <Text style={[type.headlineMd, { color: palette.onSurface }]}>
-                  Recent transactions
-                </Text>
-                <Pressable onPress={() => setQuickAddOpen(true)}>
-                  <Text style={[type.labelMd, { color: palette.primary }]}>Add</Text>
+                <Pressable accessibilityRole="button" onPress={() => router.push('/savings')} style={styles.goalLink}>
+                  <Text style={[type.headlineMd, { color: palette.onSurface }]}>Savings goals</Text>
+                  <Icon name="chevron" size={18} color={palette.primary} />
                 </Pressable>
-              </View>
-              {history.slice(0, 5).map((transaction) => (
-                <TransactionRow key={transaction.id} transaction={transaction} />
-              ))}
-              {history.length === 0 ? (
-                <Card variant="recessed">
-                  <Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>
-                    No transactions yet. Add a purchase to get started.
-                  </Text>
-                </Card>
-              ) : null}
-            </View>
-
-            <View style={styles.spaced}>
-              <View style={styles.sectionHeader}>
-                <Text style={[type.headlineMd, { color: palette.onSurface }]}>Saving goals</Text>
-                <Pressable onPress={() => setGoalOpen(true)}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Add savings goal" style={styles.addGoal} onPress={() => setGoalOpen(true)}>
                   <Text style={[type.labelMd, { color: palette.primary }]}>Add</Text>
                 </Pressable>
               </View>
@@ -375,28 +370,6 @@ export default function MoneyScreen() {
               ))}
             </View>
 
-            {bills.length > 0 && (
-              <View style={styles.spaced}>
-                <Text
-                  style={[type.headlineMd, { color: palette.onSurface, marginBottom: spacing.sm }]}
-                >
-                  Upcoming bills
-                </Text>
-                {bills.map((bill) => (
-                  <Card key={bill.id} style={{ marginBottom: spacing.sm }}>
-                    <View style={styles.budgetRow}>
-                      <Text style={[type.labelMd, { color: palette.onSurface }]}>{bill.name}</Text>
-                      <Text style={[type.bodyMd, { color: palette.onSurface }]}>
-                        R{bill.amount}
-                      </Text>
-                    </View>
-                    <Text style={[type.labelSm, { color: palette.onSurfaceVariant, marginTop: 2 }]}>
-                      Due on the {bill.due_day_of_month}th
-                    </Text>
-                  </Card>
-                ))}
-              </View>
-            )}
           </>
         )}
       </ScrollView>
@@ -496,62 +469,76 @@ export default function MoneyScreen() {
 
       <ActionSheet
         visible={budgetOpen}
-        onClose={() => setBudgetOpen(false)}
-        eyebrow="Monthly plan"
-        title="Income and budget"
+        onClose={() => { setBudgetOpen(false); setRecording(false); }}
+        title={recording ? 'Record income' : 'Income and budget'}
       >
-        <NumberField
-          label="Monthly income"
-          value={incomeDraft}
-          onChangeText={setIncomeDraft}
-          unit="R"
-          min={0}
-          showStepper={false}
-          placeholder="Monthly income"
-        />
-        <NumberField
-          label="Monthly budget"
-          value={monthlyBudgetDraft}
-          onChangeText={setMonthlyBudgetDraft}
-          unit="R"
-          min={0}
-          showStepper={false}
-          placeholder="Monthly budget envelope"
-        />
-        <SectionLabel>Category limits</SectionLabel>
-        <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
-          R{unallocated.toFixed(0)} is not assigned to a category yet.
-        </Text>
-        {categories.map((item) => (
-          <View key={item} style={styles.limitRow}>
-            <View
-              style={[
-                styles.categoryBubbleSmall,
-                { backgroundColor: `${categoryMeta[item].color}24` },
-              ]}
-            >
-              <Text style={[type.labelMd, { color: categoryMeta[item].color }]}>
-                {categoryMeta[item].icon}
-              </Text>
+        {recording ? <>
+          <PreferenceText label="Name" value={source} onChange={setSource} />
+          <NumberField label="Amount" value={receipt} unit="R" onChangeText={setReceipt} showStepper={false} />
+          <GoalButton label="Save income" primary disabled={!validReceipt} onPress={() => {
+            if (!validReceipt) return;
+            recordIncome(source.trim(), receiptCents, today);
+            setReceipt('');
+            setSource('');
+            setRecording(false);
+            setBudgetOpen(false);
+          }} />
+          <GoalButton label="Back to monthly plan" onPress={() => setRecording(false)} />
+        </> : <>
+          <GoalButton label="Record income" onPress={() => setRecording(true)} />
+          <NumberField
+            label="Monthly income"
+            value={incomeDraft}
+            onChangeText={setIncomeDraft}
+            unit="R"
+            min={0}
+            showStepper={false}
+            placeholder="Monthly income"
+          />
+          <NumberField
+            label="Monthly budget"
+            value={monthlyBudgetDraft}
+            onChangeText={setMonthlyBudgetDraft}
+            unit="R"
+            min={0}
+            showStepper={false}
+            placeholder="Monthly budget envelope"
+          />
+          <SectionLabel>Category limits</SectionLabel>
+          <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
+            R{unallocated.toFixed(0)} is not assigned to a category yet.
+          </Text>
+          {categories.map((item) => (
+            <View key={item} style={styles.limitRow}>
+              <View
+                style={[
+                  styles.categoryBubbleSmall,
+                  { backgroundColor: `${categoryMeta[item].color}24` },
+                ]}
+              >
+                <Text style={[type.labelMd, { color: categoryMeta[item].color }]}>
+                  {categoryMeta[item].icon}
+                </Text>
+              </View>
+              <View style={styles.limitField}>
+                <NumberField
+                  label={`${item} limit`}
+                  value={budgetDrafts[item]}
+                  onChangeText={(value) =>
+                    setBudgetDrafts((drafts) => ({ ...drafts, [item]: value }))
+                  }
+                  unit="R"
+                  min={0}
+                  showStepper={false}
+                  placeholder="0"
+                />
+              </View>
             </View>
-            <View style={styles.limitField}>
-              <NumberField
-                label={`${item} limit`}
-                value={budgetDrafts[item]}
-                onChangeText={(value) =>
-                  setBudgetDrafts((drafts) => ({ ...drafts, [item]: value }))
-                }
-                unit="R"
-                min={0}
-                showStepper={false}
-                placeholder="0"
-              />
-            </View>
-          </View>
-        ))}
-        <Pressable onPress={onSaveBudgetPlan} style={styles.primaryButton}>
-          <Text style={[type.labelMd, { color: palette.onPrimary }]}>Save monthly plan</Text>
-        </Pressable>
+          ))}
+          <Pressable onPress={onSaveBudgetPlan} style={styles.primaryButton}>
+            <Text style={[type.labelMd, { color: palette.onPrimary }]}>Save monthly plan</Text>
+          </Pressable>
+        </>}
       </ActionSheet>
 
       <ActionSheet
@@ -635,16 +622,8 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.surface },
   content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: spacing.md },
   actionGrid: { gap: spacing.sm },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, marginBottom: 16 },
-  headerCopy: { flex: 1, minWidth: 0 },
-  headerAction: {
-    minHeight: spacing['2xl'],
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.action,
-  },
+  addGoal: { alignItems: 'center', justifyContent: 'center', minWidth: 48, minHeight: 48 },
+  goalLink: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1, minHeight: 44 },
   spaced: { marginTop: spacing.xl },
   monthSummary: {
     flexDirection: 'row',

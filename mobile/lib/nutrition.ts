@@ -10,10 +10,20 @@ export type BodyProfile = {
   goal: BodyGoal;
 };
 
-const activityMultiplier: Record<ActivityLevel, number> = {
-  low: 1.35,
-  moderate: 1.55,
-  high: 1.75,
+// 2023 Dietary Reference Intakes, adult EER. Coefficients are specific to
+// activity category and sex, with height in cm and weight in kg.
+// https://www.canada.ca/en/health-canada/services/food-nutrition/healthy-eating/dietary-reference-intakes/tables/equations-estimate-energy-requirement.html
+const energyEquations = {
+  female: {
+    low:      { base: 575.77, age: 7.01, height: 6.60, weight: 12.14 },
+    moderate: { base: 710.25, age: 7.01, height: 6.54, weight: 12.34 },
+    high:     { base: 511.83, age: 7.01, height: 9.07, weight: 12.56 },
+  },
+  male: {
+    low:      { base: 581.47, age: 10.83, height: 8.30, weight: 14.94 },
+    moderate: { base: 1004.82, age: 10.83, height: 6.52, weight: 15.91 },
+    high:     { base: -517.88, age: 10.83, height: 15.61, weight: 19.11 },
+  },
 };
 
 const goalAdjustment: Record<BodyGoal, number> = {
@@ -23,9 +33,9 @@ const goalAdjustment: Record<BodyGoal, number> = {
 };
 
 export function calculateMaintenanceCalories(profile: Omit<BodyProfile, "goal">): number {
-  const sexConstant = profile.sex === 'male' ? 5 : -161;
-  const bmr = 10 * profile.weightKg + 6.25 * profile.heightCm - 5 * profile.age + sexConstant;
-  return Math.round(bmr * activityMultiplier[profile.activityLevel]);
+  const equation = energyEquations[profile.sex][profile.activityLevel];
+  return Math.round(equation.base - equation.age * profile.age +
+    equation.height * profile.heightCm + equation.weight * profile.weightKg);
 }
 
 export type EstimateGoal = BodyGoal | 'lean';

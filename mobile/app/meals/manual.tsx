@@ -1,3 +1,4 @@
+import { foodRegion } from '@/lib/meals/foodRegion';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -179,7 +180,7 @@ export default function ManualMealScreen() {
         </Text>
       ) : null}
       {!params.id && !params.source ? (
-        <MealDescriptionAssist locale={`en-${user?.profile?.countryCode ?? 'ZA'}`} initialOpen={params.describe === '1'} onFill={fill} />
+        <MealDescriptionAssist locale={`en-${foodRegion()}`} initialOpen={params.describe === '1'} onFill={fill} />
       ) : null}
       {params.source === 'grounded_web' ? (
         <View style={styles.sourceBanner}>

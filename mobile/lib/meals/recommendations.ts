@@ -130,8 +130,11 @@ export function buildCatalogPlan({
   const featuredOffset = stablePlanIndex(`${weekOf}:featured`) % Math.max(1, mealTypes.length);
   const methodOffset = stablePlanIndex(`${weekOf}:method`) % Math.max(1, preferredMethods.length);
   const completeTarget = hasCompleteTargets(target) ? target : null;
+  // Larger daily goals may need more than 1.5 portions per main meal.
+  // Keep the same upper bound when ranking recipes and sizing the actual plate.
+  const maxMainServings = 2.25;
   const projectedMainServings = completeTarget
-    ? Math.min(1.5, Math.max(1, completeTarget.calories / 2300))
+    ? Math.min(maxMainServings, Math.max(1, completeTarget.calories / 2300))
     : 1;
 
   for (let dayIndex = 0; dayIndex < Math.max(1, Math.min(31, options.days)); dayIndex += 1) {
@@ -205,7 +208,7 @@ export function buildCatalogPlan({
     }
     if (!completeTarget) continue;
     const baseServings = Math.min(
-      1.5,
+      maxMainServings,
       Math.max(1, Math.round(((completeTarget.calories - Math.min(650, completeTarget.calories * 0.23)) / Math.max(1, caloriesUsed)) * 4) / 4),
     );
     if (baseServings > 1) {
@@ -236,11 +239,12 @@ export function buildCatalogPlan({
     )) {
       const repaired = repairDayNutrition(dayEntries, recipes, profile, completeTarget, used, historyByRecipe, localDate);
       if (repaired) {
-        const originalIds = new Set(dayEntries.map((entry) => entry.recipeId));
-        const replacement = repaired.entries.find((entry) => !originalIds.has(entry.recipeId));
-        const removed = dayEntries.find((entry) => !repaired.entries.some((item) => item.recipeId === entry.recipeId));
-        if (removed?.recipeId) used.set(removed.recipeId, Math.max(0, (used.get(removed.recipeId) ?? 1) - 1));
-        if (replacement?.recipeId) used.set(replacement.recipeId, (used.get(replacement.recipeId) ?? 0) + 1);
+        for (const entry of dayEntries) {
+          if (entry.recipeId) used.set(entry.recipeId, Math.max(0, (used.get(entry.recipeId) ?? 1) - 1));
+        }
+        for (const entry of repaired.entries) {
+          if (entry.recipeId) used.set(entry.recipeId, (used.get(entry.recipeId) ?? 0) + 1);
+        }
         entries.splice(entries.length - dayEntries.length, dayEntries.length, ...repaired.entries);
         dayEntries = repaired.entries;
         additions = repaired.additions;
@@ -310,7 +314,16 @@ function repairDayNutrition(
       }
     }
   }
-  return null;
+  // A high energy target may need more than one swap. Prioritise
+  // the limiting nutrient per calorie so there is room for the other macros.
+  const balanced = dayEntries.map((entry) => {
+    const best = recipes
+      .filter((recipe) => recipe.mealType === entry.mealType && isRecipeAllowed(recipe, profile))
+      .sort((a, b) => b.nutrition[missingMacro] / b.nutrition.calories - a.nutrition[missingMacro] / a.nutrition.calories)[0];
+    return best ? recipeToPlanEntry(best, localDate, entry.servingQuantity, entry.mealType) : entry;
+  });
+  const additions = completeDayNutrition(balanced, recipes, profile, target, used, historyByRecipe, localDate);
+  return additions.length || planDayMeetsTarget(balanced, target) ? { entries: balanced, additions } : null;
 }
 
 type PlannedAddition = { recipe: CatalogRecipe; servings: number };

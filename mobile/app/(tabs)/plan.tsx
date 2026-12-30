@@ -184,7 +184,7 @@ export default function PlanScreen() {
       </> : <>
         <QuickActionTile icon="tasks" label="Add task" detail={date} onPress={() => { setSheet(null); router.push({ pathname: '/tasks-notes', params: { capture: 'task', date } }); }} />
         <QuickActionTile icon="meals" label="Meal plan" onPress={mealPlan} />
-        <QuickActionTile icon="clock" label="Meal times" onPress={() => { setSheet(null); router.push('/tracker-preferences?section=meals&times=1'); }} />
+        <QuickActionTile icon="clock" label="Meal times" onPress={() => { setSheet(null); router.push('/meals/plan-builder?times=1'); }} />
         <QuickActionTile icon="gym" label="Workout plan" onPress={() => { setSheet(null); router.navigate('/(tabs)/health'); }} />
         {date >= today && <QuickActionTile icon="check" label="Add habit" onPress={() => addHabit()} />}
         <QuickActionTile icon="briefcase" label="Work hours" detail={date} onPress={hours} />

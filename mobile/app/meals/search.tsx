@@ -1,3 +1,4 @@
+import { foodRegion } from '@/lib/meals/foodRegion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -27,7 +28,7 @@ export default function FoodSearchScreen() {
   const [loading, setLoading] = useState(false);
   const requestSequence = useRef(0);
   const user = useMealsStore(activeMealsUser);
-  const locale = `en-${user?.profile?.countryCode ?? deviceCountry()}`;
+  const locale = `en-${foodRegion()}`;
 
   const runSearch = useCallback(
     async (value: string) => {
@@ -174,10 +175,6 @@ export default function FoodSearchScreen() {
 function servingLabel(food: FoodSearchResult) {
   const portion = componentBasisForFood(food, '');
   return portion ? `${portion.quantity} ${portion.unit}` : undefined;
-}
-
-function deviceCountry() {
-  return Intl.DateTimeFormat().resolvedOptions().locale.split('-')[1]?.toUpperCase() ?? 'ZA';
 }
 
 const styles = StyleSheet.create({

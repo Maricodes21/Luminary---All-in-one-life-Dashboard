@@ -1,3 +1,4 @@
+import { foodRegion } from './meals/foodRegion';
 import { estimateDailyTargets } from './targetEstimate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -60,12 +61,13 @@ test('overnight quiet hours defer a late reminder to the next local day', () => 
 test('estimates use the chosen goal and activity, reconcile macros and reject unsuitable deficits', () => {
   const body = { age: 30, weightKg: 70, heightCm: 170, activityLevel: 'moderate', sex: 'female' } as const;
   const maintenance = estimateDailyTargets({ ...body, goal: 'maintain' });
-  assert.equal(maintenance.bmi?.toFixed(1), '24.2');
+  assert.equal(maintenance.maintenanceCalories, 2476);
+  assert.equal(estimateDailyTargets({ ...body, sex: 'male', goal: 'maintain' }).maintenanceCalories, 2902);
   assert.equal(maintenance.adjustment, 0);
   for (const goal of ['gain', 'lean', 'lose'] as const) {
     const estimate = estimateDailyTargets({ ...body, goal });
     assert.ok(estimate.targets);
-    assert.equal(estimate.adjustment, goal === 'gain' ? 300 : goal === 'lean' ? 113 : -350);
+    assert.equal(estimate.adjustment, goal === 'gain' ? 300 : goal === 'lean' ? 124 : -350);
     const { calories, proteinG, carbsG, fatG } = estimate.targets;
     assert.ok(Math.abs(calories - (proteinG + carbsG) * 4 - fatG * 9) <= 2);
   }
@@ -157,4 +159,26 @@ test('guided food defaults do not erase allergy or dietary restrictions on the s
   assert.deepEqual(merged.foodAllergies, ['peanut','soy']);
   assert.deepEqual(merged.dietaryPreferences, ['vegetarian']);
   assert.equal(merged.goal, 'gain');
+});
+
+test('editing food settings preserves other legacy restrictions and respects explicit removals', () => {
+  const profile = {
+    biologicalSex: 'female' as const, dateOfBirth: '1990-01-01', goal: 'maintain' as const, weightKg: 70, heightCm: 170,
+    updatedAt: '', activityLevel: 'low' as const, foodAllergies: ['peanut'], dietaryPreferences: ['vegetarian'],
+    dislikedIngredients: ['onion'],
+  };
+  const settings = mealSettingsFor({ ...emptyFood, exclusions: ['egg'], diet: ['vegan'], replacesProfileDiet: true }, profile);
+  assert.deepEqual(settings.dietaryPreferences, ['vegan']);
+  assert.deepEqual(settings.foodAllergies, ['peanut', 'egg']);
+  assert.deepEqual(settings.dislikedIngredients, ['onion']);
+  const cleared = mealSettingsFor({ ...emptyFood, dislikes: [], allergies: [], exclusions: [] }, profile);
+  assert.deepEqual(cleared.foodAllergies, []);
+  assert.deepEqual(cleared.dislikedIngredients, []);
+});
+
+test('food region handles South African time, regional locales and a missing country', () => {
+  assert.equal(foodRegion('en-US', 'Africa/Johannesburg'), 'ZA');
+  assert.equal(foodRegion('en_GB', 'Europe/London'), 'GB');
+  assert.equal(foodRegion('zh-Hant-TW', 'Asia/Taipei'), 'TW');
+  assert.equal(foodRegion('en', 'UTC'), 'ZA');
 });

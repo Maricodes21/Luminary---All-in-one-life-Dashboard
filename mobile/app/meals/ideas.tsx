@@ -101,7 +101,7 @@ export default function MealIdeasScreen() {
       {user?.profile ? (
         <Text style={[type.bodySm, styles.muted]}>Your saved food preferences and exclusions apply to every suggestion.</Text>
       ) : (
-        <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => router.push('/meals/profile')}>
+        <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => router.push('/meals/plan-builder')}>
           <Text style={[type.labelMd, styles.link]}>Set food preferences</Text>
         </Pressable>
       )}

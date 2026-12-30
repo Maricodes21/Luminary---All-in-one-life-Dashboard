@@ -159,8 +159,8 @@ export default function MealsScreen() {
               router.push({ pathname: meal.components?.length ? '/meals/manual-parts' : '/meals/manual', params: { id: meal.id } })
             }
             onDeleteMeal={confirmMealDelete}
-            onUpdateProfile={() => router.push('/meals/profile')}
-            onOpenProfile={() => router.push({ pathname: '/tracker-preferences', params: { section: 'meals' } })}
+            onUpdateProfile={() => router.push('/meals/plan-builder?profile=1')}
+            onOpenProfile={() => router.push('/meals/plan-builder?profile=1')}
             onOpenRecipe={(recipeId) =>
               router.push({ pathname: '/meals/recipe', params: { id: recipeId } })
             }
@@ -585,12 +585,7 @@ function PlanMode({
             </Text>}
           </View>
           <ActionSheet title="Plan options" visible={optionsOpen} onClose={() => setOptionsOpen(false)}>
-            <QuickActionTile label="Meal times" icon="clock" onPress={() => {
-              setOptionsOpen(false);
-              router.push('/tracker-preferences?section=meals&times=1');
-            }} />
-            <QuickActionTile label="New plan" icon="calendar" onPress={() => { setOptionsOpen(false); onCreatePlan(); }} />
-            <QuickActionTile label="Preferences" icon="settings" onPress={() => { setOptionsOpen(false); router.push('/tracker-preferences?section=meals'); }} />
+            <QuickActionTile label="Edit plan" icon="edit" onPress={() => { setOptionsOpen(false); onCreatePlan(); }} />
             <QuickActionTile label="Log a meal" icon="plus" onPress={() => { setOptionsOpen(false); router.push('/meals/search'); }} />
             <QuickActionTile label="Adjust this day" icon="swap" disabled={!entries.length} onPress={() => { setOptionsOpen(false); onAdjustDay(); }} />
             <QuickActionTile label="Clear day" icon="calendar" disabled={!entries.length} onPress={() => { setOptionsOpen(false); onClearDay(); }} />

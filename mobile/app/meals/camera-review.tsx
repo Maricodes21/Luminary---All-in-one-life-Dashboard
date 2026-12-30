@@ -1,3 +1,4 @@
+import { foodRegion } from '@/lib/meals/foodRegion';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -49,7 +50,7 @@ export default function CameraReviewScreen() {
     if (!ingredients.length) return;
     setResolving(true);
     try {
-      const resolutions = await resolveMealPhotoIngredients(ingredients, deviceLocale());
+      const resolutions = await resolveMealPhotoIngredients(ingredients, `en-${foodRegion()}`);
       setResolutions(resolutions);
       router.replace({ pathname: '/meals/manual-parts', params: { fromScan: '1' } });
     } catch (error) {
@@ -228,11 +229,3 @@ const styles = StyleSheet.create({
   recovery: { alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md },
   centeredCopy: { color: palette.onSurfaceVariant, textAlign: 'center' },
 });
-
-function deviceLocale() {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().locale || 'en-ZA';
-  } catch {
-    return 'en-ZA';
-  }
-}

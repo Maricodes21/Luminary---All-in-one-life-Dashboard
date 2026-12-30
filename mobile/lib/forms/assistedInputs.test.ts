@@ -124,30 +124,31 @@ test('money uses local history suggestions and non-stepping currency fields', ()
 });
 
 test('meals use assisted profile and serving controls while leaving meal details open', () => {
-  const profile = readAppSource('meals/profile.tsx');
+  const builder = readAppSource('meals/plan-builder.tsx');
+  const profile = readAppSource('../components/onboarding/NutritionTargets.tsx');
+  const food = readAppSource('../components/onboarding/TrackerEditors.tsx');
   const manual = readAppSource('meals/manual.tsx');
   const submitFood = readAppSource('meals/submit-food.tsx');
   const expectedServingUnits = ['serving', 'g', 'kg', 'ml', 'l', 'cup', 'tbsp', 'tsp', 'piece', 'slice'];
 
-  assert.match(profile, /import\s+\{[^}]*DateField[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
-  assert.match(profile, /import\s+\{[^}]*ChoiceGroup[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
-  assert.match(profile, /import\s+\{[^}]*MultiChoiceField[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
-  assert.match(profile, /import\s+\{[^}]*AutocompleteField[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
-  assert.match(profile, /<DateField[\s\S]*?label="Date of birth"/);
-  assert.match(profile, /<View style=\{styles\.measurementFields\}>/);
-  assert.match(profile, /measurementFields:\s*\{ gap:\s*spacing\.md \}/);
-  assert.doesNotMatch(profile, /row:\s*\{ flexDirection:\s*'row'/);
+  assert.match(builder, /<TrackerEditor section="meals"/);
+  assert.match(builder, /<NutritionTargets/);
+  assert.match(builder, /<GroceryBudgetFields/);
+  assert.doesNotMatch(builder, /Edit preferences|tracker-preferences/);
+  assert.match(profile, /<DateField label="Date of birth"/);
   assert.match(profile, /<BodyField field="weight" value=\{weight\}/);
   assert.match(profile, /<BodyField field="height" value=\{height\}/);
-  assert.match(profile, /<SelectField label="Weight goal" value=\{goal\} options=\{weightGoals\}/);
-  assert.match(profile, /<MultiChoiceField[\s\S]*?label="Dietary preferences"[\s\S]*?suggestions=\{dietChoices\}[\s\S]*?allowCustom/);
-  assert.match(profile, /<MultiChoiceField[\s\S]*?label="Allergies"[\s\S]*?suggestions=\{allergyChoices\}[\s\S]*?allowCustom/);
-  assert.match(profile, /<AutocompleteField[\s\S]*?label="Ingredients to avoid"[\s\S]*?suggestions=\{ingredientSuggestions\}/);
-  assert.match(profile, /<ChoiceGroup[\s\S]*?label="Maximum prep time \(minutes\)"[\s\S]*?options=\{prepTimeOptions\}/);
+  assert.match(profile, /<SelectField label="Weight goal" options=\{goals\} value=\{goal\}/);
+  assert.doesNotMatch(profile, /Food region|Cooking time|Dietary preferences|BMI/);
+  assert.match(food, /<PreferenceField title="Dietary preferences">/);
+  assert.match(food, /<PreferenceText label="Other dietary preference"/);
+  assert.match(food, /<MultiChoiceField label="Food allergies".*allowCustom/);
+  assert.match(food, /<PreferenceText label="Other food to avoid"/);
+  assert.match(food, /<SelectField stacked label="Cooking time"/);
   for (const choice of ['vegetarian', 'vegan', 'pescatarian', 'gluten-free', 'dairy-free', 'halal', 'fish', 'shellfish', 'peanut', 'tree nuts', 'dairy', 'egg', 'soy', 'wheat/gluten', 'sesame']) {
-    assert.match(profile, new RegExp(`['\"]${choice}['\"]`));
+    assert.ok(food.includes("'" + choice + "'"));
   }
-  for (const choice of [15, 30, 45, 60, 90]) assert.match(profile, new RegExp(`\\b${choice}\\b`));
+  for (const choice of [15, 30, 45, 60, 90]) assert.match(food, new RegExp(`\\b${choice}\\b`));
 
   for (const source of [manual, submitFood]) {
     assert.match(source, /import\s+\{[^}]*NumberField[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);

@@ -1,3 +1,4 @@
+import { foodRegion } from '@/lib/meals/foodRegion';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -157,7 +158,7 @@ export default function ManualMealPartsScreen() {
     requests.current.add(part.id);
     setSearchingIds((ids) => [...ids, part.id]);
     try {
-      const locale = `en-${user?.profile?.countryCode ?? 'ZA'}`;
+      const locale = `en-${foodRegion()}`;
       const results = (await searchFoods(part.matchQuery ?? part.name, locale, [], { catalogueOnly: true }))
         .filter((result) => result.source !== 'grounded_web' && result.verificationStatus !== 'sourced_unverified' && !!componentBasisForFood(result, part.unit))
         .slice(0, 4);
