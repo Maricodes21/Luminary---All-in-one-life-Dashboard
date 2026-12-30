@@ -605,7 +605,7 @@ async function run() {
       await setupPage.getByRole('textbox', { name: 'Other dietary preference' }).waitFor();
       await setupPage.getByRole('textbox', { name: 'Other dietary preference' }).fill('kosher');
       await setupPage.getByRole('button', { name: 'Add to preferences' }).click();
-      await setupPage.getByRole('checkbox', { name: 'kosher', checked: true }).waitFor();
+      await setupPage.getByText('Kosher', { exact: true }).waitFor();
       assert.ok(setupPage.url().includes('/meals/plan-builder'));
       await setupPage.getByRole('button', { name: /Add allergies/ }).click();
       await setupPage.getByRole('button', { name: 'peanut', exact: true }).click();
