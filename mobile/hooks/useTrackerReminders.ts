@@ -1,3 +1,4 @@
+import { workoutForDate } from '@/lib/workoutPlanEditing';
 import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -72,7 +73,7 @@ export function useTrackerReminders(owner: string | null, restoring: boolean) {
               id: habit.id, tracker: 'habits', date, time: group.start,
             });
           }
-          const workoutSession = workout?.sessions?.[workout.scheduledWeekdays?.indexOf(day.getDay()) ?? -1];
+          const workoutSession = workoutForDate(workout?.sessions?.[workout.scheduledWeekdays?.indexOf(day.getDay()) ?? -1], workout?.dayEdits?.[date]);
           if (settings.enabled.workouts && workoutSession && !workouts.some((log) => log.plannedSessionId === workoutSession.id && log.workoutDate === date))
             items.push({ id: workoutSession.id, tracker: 'workouts', date, time: workoutTime });
           if (settings.enabled.bills) for (const bill of bills) {

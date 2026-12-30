@@ -1,3 +1,4 @@
+import { compatibleUnits, gramsInUnit, portionFactor, portionWeights } from '@/lib/meals/foodPortions';
 import { foodRegion } from '@/lib/meals/foodRegion';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -34,6 +35,7 @@ export default function ManualMealScreen() {
     retrievedAt?: string;
     notes?: string;
     quantity?: string;
+    weights?: string;
     unit?: string;
     mealType?: string;
   }>();
@@ -45,18 +47,19 @@ export default function ManualMealScreen() {
   const addMeal = useMealsStore((state) => state.addMeal);
   const updateMeal = useMealsStore((state) => state.updateMeal);
   const [name, setName] = useState(params.name ?? existing?.name ?? '');
-  const [calories, setCalories] = useState(
+  const initialValues = [
     params.calories ?? existing?.nutrition.calories?.toString() ?? '',
-  );
-  const [protein, setProtein] = useState(
     params.protein ?? existing?.nutrition.proteinG?.toString() ?? '',
-  );
-  const [carbs, setCarbs] = useState(params.carbs ?? existing?.nutrition.carbsG?.toString() ?? '');
-  const [fat, setFat] = useState(params.fat ?? existing?.nutrition.fatG?.toString() ?? '');
+    params.carbs ?? existing?.nutrition.carbsG?.toString() ?? '',
+    params.fat ?? existing?.nutrition.fatG?.toString() ?? '',
+  ];
+  const [calories, setCalories] = useState(() => scaleNumberText(initialValues[0], 1));
+  const [protein, setProtein] = useState(() => scaleNumberText(initialValues[1], 1));
+  const [carbs, setCarbs] = useState(() => scaleNumberText(initialValues[2], 1));
+  const [fat, setFat] = useState(() => scaleNumberText(initialValues[3], 1));
   const [quantity, setQuantity] = useState(
     params.quantity ?? existing?.servingQuantity?.toString() ?? '1',
   );
-  const previousQuantity = useRef(Number(params.quantity ?? existing?.servingQuantity ?? 1) || 1);
   const portionEdited = useRef(!!params.quantity || !!params.unit);
   const lastFill = useRef<DescribedMealDetails | null>(null);
   const [unit, setUnit] = useState(params.unit ?? existing?.servingUnit ?? 'serving');
@@ -71,19 +74,41 @@ export default function ManualMealScreen() {
 
   useEffect(() => setImageFailed(false), [imageUri]);
 
-  const updateQuantity = (next: string) => {
+  const weights = useMemo(
+    () => portionWeights(params.providerId ?? existing?.providerId, params.weights),
+    [params.providerId, params.weights, existing?.providerId],
+  );
+  const sourced = Boolean((params.source && params.source !== 'manual') || existing?.providerId || Object.keys(weights).length);
+  const [editValues, setEditValues] = useState(!calories.trim());
+  const units = compatibleUnits(params.unit ?? existing?.servingUnit ?? unit, weights);
+  const amount = Number(quantity.replace(',', '.'));
+  const grams = gramsInUnit(unit, weights);
+  const equivalent = grams && amount > 0 && Number.isFinite(amount) ? amount * grams : null;
+  const original = useRef<{
+    size: number;
+    values: string[];
+  } | null>(amount > 0 ? { size: amount * portionFactor(unit, weights), values: initialValues } : null);
+
+  // Keep the unrounded input as the reference until a nutrition field is edited.
+  const changePortion = (next: string, nextUnit: string) => {
     portionEdited.current = true;
-    const parsed = Number(next.replace(',', '.'));
-    const previous = previousQuantity.current;
-    if (Number.isFinite(parsed) && parsed > 0 && Number.isFinite(previous) && previous > 0) {
-      const scale = parsed / previous;
-      setCalories((value) => scaleNumberText(value, scale));
-      setProtein((value) => scaleNumberText(value, scale));
-      setCarbs((value) => scaleNumberText(value, scale));
-      setFat((value) => scaleNumberText(value, scale));
-      previousQuantity.current = parsed;
+    if (!original.current && amount > 0 && Number.isFinite(amount)) {
+      original.current = {
+        size: amount * portionFactor(unit, weights),
+        values: [calories, protein, carbs, fat],
+      };
+    }
+    const nextAmount = Number(next.replace(',', '.'));
+    if (original.current && nextAmount > 0 && Number.isFinite(nextAmount)) {
+      const scale = nextAmount * portionFactor(nextUnit, weights) / original.current.size;
+      const [energy, p, c, f] = original.current.values.map((value) => scaleNumberText(value, scale));
+      setCalories(energy);
+      setProtein(p);
+      setCarbs(c);
+      setFat(f);
     }
     setQuantity(next);
+    setUnit(nextUnit);
   };
 
   const fill = (details: DescribedMealDetails) => {
@@ -94,7 +119,7 @@ export default function ManualMealScreen() {
     if (!portionEdited.current) {
       setQuantity(details.quantity);
       setUnit(details.unit);
-      previousQuantity.current = Number(details.quantity.replace(',', '.')) || 1;
+      original.current = null;
       setCalories((value) => filledNumber(value, previous?.nutrition?.calories, details.nutrition?.calories));
       setProtein((value) => filledNumber(value, previous?.nutrition?.proteinG, details.nutrition?.proteinG));
       setCarbs((value) => filledNumber(value, previous?.nutrition?.carbsG, details.nutrition?.carbsG));
@@ -119,6 +144,7 @@ export default function ManualMealScreen() {
       return;
     }
     if (!calories.trim() || !calorieValue.valid) {
+      setEditValues(true);
       setSaveError('Enter calories as a number between 0 and 100,000.');
       return;
     }
@@ -127,6 +153,7 @@ export default function ManualMealScreen() {
       return;
     }
     if (macros.some((macro) => !macro.valid)) {
+      setEditValues(true);
       setSaveError('Enter macros as zero or greater. Leave any unknown value blank.');
       return;
     }
@@ -167,7 +194,7 @@ export default function ManualMealScreen() {
 
   return (
     <MealScreen
-      title={existing ? 'Edit meal' : 'Enter meal details'}
+      title={existing ? 'Edit meal' : sourced ? 'Review portion' : 'Enter meal details'}
       action={
         <Pressable onPress={save} style={styles.save} accessibilityRole="button">
           <Text style={[type.labelSm, { color: palette.onPrimary }]}>Save</Text>
@@ -204,13 +231,6 @@ export default function ManualMealScreen() {
         onChangeText={setName}
         placeholder="Chicken wrap"
       />
-      <Field
-        label="Calories"
-        value={calories}
-        onChangeText={setCalories}
-        placeholder="420"
-        keyboardType="decimal-pad"
-      />
       <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Meal</Text>
       <View style={styles.typeRow}>
         {(['breakfast', 'lunch', 'dinner', 'snack'] as const).map((item) => (
@@ -232,61 +252,120 @@ export default function ManualMealScreen() {
           </Pressable>
         ))}
       </View>
-      <View style={styles.twoColumns}>
-        <View style={styles.quantityColumn}>
-          <NumberField
-            label="Portion"
-            value={quantity}
-            onChangeText={updateQuantity}
-            min={0.001}
-            max={100000}
-            step={0.25}
-            placeholder="1"
-          />
-        </View>
-        <View style={styles.unitColumn}>
-          <SelectField
-            label="Unit"
-            value={unit}
-            options={servingUnits}
-            onChange={(value) => {
-              portionEdited.current = true;
-              setUnit(value);
-            }}
-            allowCustom
-          />
-        </View>
-      </View>
-      <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Nutrition (optional)</Text>
-      <View style={styles.threeColumns}>
-        <View style={styles.flex}>
+      <NumberField
+        label="Portion"
+        value={quantity}
+        onChangeText={(next) => changePortion(next, unit)}
+        min={0.001}
+        max={100000}
+        step={unit === 'g' || unit === 'ml' ? 1 : unit === 'kg' || unit === 'l' ? 0.01 : 0.25}
+        placeholder="1"
+      />
+      {sourced ? (
+        <>
+          <View style={styles.unitRow}>
+            {units.map((option) => (
+              <Pressable
+                key={option}
+                accessibilityRole="button"
+                accessibilityState={{ selected: option === unit }}
+                onPress={() => changePortion(quantity, option)}
+                style={[styles.unitButton, option === unit && styles.active]}
+              >
+                <Text style={[type.labelMd, { color: option === unit ? palette.onPrimary : palette.onSurface }]}>
+                  {option === 'serving' && weights.serving ? 'Serving (' + weights.serving + ' g)' : option}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={styles.portionSummary} accessibilityLiveRegion="polite">
+            <Text style={[type.bodyMd, { color: palette.onSurface }]}>
+              {amount > 0 ? quantity + ' ' + unit : 'Enter a portion'}
+              {equivalent && unit !== 'g' ? ' ≈ ' + Number(equivalent.toFixed(2)) + ' g' : ''}
+            </Text>
+            <Text style={[type.headlineMd, { color: palette.onSurface }]}>
+              {amount > 0 && calories.trim() && Number.isFinite(Number(calories.replace(',', '.'))) ? Math.round(Number(calories.replace(',', '.'))) + ' kcal' : '—'}
+            </Text>
+            <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
+              {amount > 0 && [protein && macroLabel(protein, 'protein'), carbs && macroLabel(carbs, 'carbs'), fat && macroLabel(fat, 'fat')].filter(Boolean).join(' · ')}
+            </Text>
+            {equivalent && unit !== 'g' && equivalent >= 0.001 && equivalent <= 100000 ? (
+              <Pressable
+                onPress={() => changePortion(String(Number(equivalent.toFixed(6))), 'g')}
+                accessibilityRole="button"
+                style={{ minHeight: 44, justifyContent: 'center' }}
+              >
+                <Text style={[type.labelMd, { color: palette.primary }]}>Show same amount in grams</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </>
+      ) : (
+        <SelectField
+          label="Unit"
+          value={unit}
+          options={servingUnits}
+          onChange={(value) => {
+            portionEdited.current = true;
+            original.current = null;
+            setUnit(value);
+          }}
+          allowCustom
+        />
+      )}
+      {sourced && (
+        <Pressable
+          onPress={() => setEditValues(!editValues)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: editValues }}
+          style={styles.editValues}
+        >
+          <Text style={[type.labelMd, { color: palette.primary }]}>
+            {editValues ? 'Hide nutrition fields' : 'Edit nutrition'}
+          </Text>
+        </Pressable>
+      )}
+      {(!sourced || editValues) && (
+        <>
           <Field
-            label="Protein (g)"
-            value={protein}
-            onChangeText={setProtein}
-            placeholder="Unknown"
+            label="Calories"
+            value={calories}
+            onChangeText={(value) => { original.current = null; setCalories(value); }}
+            placeholder="420"
             keyboardType="decimal-pad"
           />
-        </View>
-        <View style={styles.flex}>
-          <Field
-            label="Carbs (g)"
-            value={carbs}
-            onChangeText={setCarbs}
-            placeholder="Unknown"
-            keyboardType="decimal-pad"
-          />
-        </View>
-        <View style={styles.flex}>
-          <Field
-            label="Fat (g)"
-            value={fat}
-            onChangeText={setFat}
-            placeholder="Unknown"
-            keyboardType="decimal-pad"
-          />
-        </View>
-      </View>
+          <Text style={[type.labelMd, { color: palette.onSurfaceVariant }]}>Nutrition (optional)</Text>
+          <View style={styles.threeColumns}>
+            <View style={styles.flex}>
+              <Field
+                label="Protein (g)"
+                value={protein}
+                onChangeText={(value) => { original.current = null; setProtein(value); }}
+                placeholder="Unknown"
+                keyboardType="decimal-pad"
+              />
+            </View>
+            <View style={styles.flex}>
+              <Field
+                label="Carbs (g)"
+                value={carbs}
+                onChangeText={(value) => { original.current = null; setCarbs(value); }}
+                placeholder="Unknown"
+                keyboardType="decimal-pad"
+              />
+            </View>
+            <View style={styles.flex}>
+              <Field
+                label="Fat (g)"
+                value={fat}
+                onChangeText={(value) => { original.current = null; setFat(value); }}
+                placeholder="Unknown"
+                keyboardType="decimal-pad"
+              />
+            </View>
+          </View>
+        </>
+      )}
       <Field
         label="Notes"
         value={notes}
@@ -315,6 +394,7 @@ export default function ManualMealScreen() {
                 returnFat: fat,
                 returnQuantity: quantity,
                 returnUnit: unit,
+                returnWeights: params.weights,
                 returnMealType: mealType,
                 returnNotes: [notes.trim(), descriptionNotes].filter(Boolean).join('\n'),
                 returnProviderId: params.providerId,
@@ -397,14 +477,21 @@ function nutritionText(value: number | null | undefined) {
   return value == null ? '' : String(Math.round(value * 10) / 10);
 }
 
+function macroLabel(value: string, nutrient: string) {
+  const number = Number(value.replace(',', '.'));
+  if (!Number.isFinite(number) || number < 0) return '';
+  return (number > 0 && number < 0.1 ? '<0.1' : Number(number.toFixed(1))) + ' g ' + nutrient;
+}
+
 function scaleNumberText(value: string, scale: number) {
   if (!value.trim()) return value;
   const parsed = Number(value.replace(',', '.'));
   if (!Number.isFinite(parsed)) return value;
-  return String(Math.round(parsed * scale * 10) / 10);
+  return String(Math.round(parsed * scale * 1000) / 1000);
 }
 
 const styles = StyleSheet.create({
+  portionSummary: { padding: spacing.md, borderRadius: radii.sm, backgroundColor: palette.surfaceContainer, gap: spacing.xs },
   save: {
     height: 38,
     minWidth: 58,
@@ -423,6 +510,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   notes: { minHeight: 96, paddingTop: spacing.md, textAlignVertical: 'top' },
+  editValues: { minHeight: 44, justifyContent: 'center' },
+  unitRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  unitButton: {
+    minWidth: 48, minHeight: 44, paddingHorizontal: spacing.sm, alignItems: 'center',
+    justifyContent: 'center', borderRadius: radii.sm, backgroundColor: palette.surfaceContainer,
+  },
   typeRow: { flexDirection: 'row', gap: spacing.xs },
   typeButton: {
     flex: 1,
@@ -434,9 +527,6 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surfaceContainer,
   },
   active: { backgroundColor: palette.primary },
-  twoColumns: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  quantityColumn: { flexGrow: 2, flexBasis: 180, minWidth: 0 },
-  unitColumn: { flexGrow: 1, flexBasis: 140, minWidth: 0 },
   threeColumns: { flexDirection: 'row', gap: spacing.xs },
   flex: { flex: 1, minWidth: 0 },
   cameraButton: {

@@ -8,7 +8,7 @@ import { MealScreen } from '@/components/meals/MealScreen';
 import { Icon } from '@/components/ui/Icon';
 import { NumberField, SelectField } from '@/components/ui';
 import { localDateKey, mealWindowFor } from '@/lib/meals/dates';
-import { componentBasisForFood, componentNutritionAt, ingredientPortionForFood, totalComponentNutrition, type ComponentBasis } from '@/lib/meals/componentNutrition';
+import { normalizePortionUnit, componentBasisForFood, componentNutritionAt, ingredientPortionForFood, totalComponentNutrition, type ComponentBasis } from '@/lib/meals/componentNutrition';
 import type { ParsedMealPart } from '@/lib/meals/descriptionParser';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useMealDescriptionDraft } from '@/stores/useMealDescriptionDraft';
@@ -540,7 +540,8 @@ function withPortion(part: Part, quantity: string, unit: string): Part {
       (gramsPerUnit == null ? null : componentNutritionAt(part.basis, amount * gramsPerUnit, 'g'))
     : null;
   const fields = nutrition ? nutritionFields(nutrition) : emptyNutrition;
-  return { ...part, quantity, unit, ...fields };
+  const measured = part.basis.unitGrams?.[normalizePortionUnit(unit)];
+  return { ...part, quantity, unit, ...fields, gramsPerUnit: measured ? String(measured) : part.gramsPerUnit };
 }
 
 function applyCandidate(part: Part, result: FoodSearchResult): Part {

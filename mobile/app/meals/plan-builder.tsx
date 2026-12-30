@@ -1,3 +1,4 @@
+import { MealSwapPicker } from '@/components/meals/MealSwapPicker';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, type ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -380,7 +381,10 @@ export default function PlanBuilderScreen() {
         {isGenerating ? <ActivityIndicator color={palette.onAction} /> : null}
         <Text style={[type.titleMd, { color: palette.onAction }]}>{isGenerating ? 'Building your plan…' : 'Build my plan'}</Text>
       </Pressable>
-      {preview && previewDate ? <ActionSheet visible title={period === 'month' ? 'Review monthly plan' : 'Review weekly plan'} onClose={() => { setSwapId(null); setPreview(null); }}>
+      {preview && previewDate ? <ActionSheet visible title={swapping ? 'Swap ' + swapping.mealType : period === 'month' ? 'Review monthly plan' : 'Review weekly plan'}
+        onClose={() => { if (swapping) setSwapId(null); else setPreview(null); }}>
+        {swapping ? <MealSwapPicker key={swapping.id} entry={swapping} options={alternatives}
+          onConfirm={(recipe) => changePreview(swapping, recipe)} onCancel={() => setSwapId(null)} /> : <>
         <Text style={[type.bodyMd, { color: palette.onSurface }]}>
           {preview.plan.entries.length === 1 ? '1 meal' : preview.plan.entries.length + ' meals and snacks'}
           {preview.plan.targets
@@ -416,19 +420,10 @@ export default function PlanBuilderScreen() {
             <PlannedMealRow key={meal.id} entry={meal}
               detail={meal.mealType[0].toUpperCase() + meal.mealType.slice(1) + ' · ' + plannedTime(meal.mealType, times)}
               disabled={preview.plan.entries.length === 1}
-              onSwap={() => setSwapId(swapId === meal.id ? null : meal.id)}
+              onSwap={() => setSwapId(meal.id)}
               onRemove={() => changePreview(meal)}
             />
           ))}
-          {swapping && <View style={styles.profileSummary}>
-            <Text style={[type.titleMd, { color: palette.primary }]}>Swap {swapping.name}</Text>
-            {alternatives.map((recipe) => <Pressable key={recipe.id} accessibilityRole="button"
-              style={styles.alternative} onPress={() => changePreview(swapping, recipe)}>
-              <Text style={[type.titleMd, { flex: 1, color: palette.primary }]}>{recipe.name}</Text>
-              <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>{Math.round(recipe.nutrition.calories)} kcal</Text>
-            </Pressable>)}
-            {!alternatives.length && <Text style={type.bodyMd}>No other recipes fit these preferences.</Text>}
-          </View>}
           {previewMeals.length === 0 ? <Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>No meals planned for this day.</Text> : null}
         </View>
         <Pressable style={styles.generate} accessibilityRole="button" disabled={!preview.plan.entries.length} onPress={() => {
@@ -437,6 +432,7 @@ export default function PlanBuilderScreen() {
           replacePlans([preview.plan]);
           router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan', selectedDate: localDateKey(previewDate) } });
         }}><Text style={[type.titleLg, { color: palette.onAction }]}>{period === 'month' ? 'Save monthly plan' : 'Save weekly plan'}</Text></Pressable>
+        </>}
       </ActionSheet> : null}
     </MealScreen>
   );
@@ -480,7 +476,6 @@ const styles = StyleSheet.create({
   knob: { width: 20, height: 20, borderRadius: 10, backgroundColor: palette.onSurfaceVariant },
   knobOn: { alignSelf: 'flex-end', backgroundColor: palette.onPrimary },
   profileSummary: { backgroundColor: palette.surfaceContainerLow, borderRadius: radii.sm, padding: spacing.md },
-  alternative: { minHeight: 48, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
   previewDay: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   previewArrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surfaceContainer, borderRadius: radii.sm },
   previewNext: { transform: [{ rotate: '180deg' }] },

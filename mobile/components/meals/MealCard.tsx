@@ -14,6 +14,7 @@ export type MealCardAction = {
 };
 
 export type MealCardProps = {
+  featured?: boolean;
   title: string;
   imageUri?: string;
   imageSource?: ImageSource | number;
@@ -26,7 +27,7 @@ export type MealCardProps = {
   actions?: MealCardAction[];
 };
 
-export function MealCard({ title, imageUri, imageSource, nutrition, detail, timeLabel, onPress, onEdit, onDelete, actions = [] }: MealCardProps) {
+export function MealCard({ featured, title, imageUri, imageSource, nutrition, detail, timeLabel, onPress, onEdit, onDelete, actions = [] }: MealCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const suppliedActions = actions.slice(0, 3);
   const visibleActions: MealCardAction[] = suppliedActions.length ? suppliedActions : [
@@ -37,7 +38,7 @@ export function MealCard({ title, imageUri, imageSource, nutrition, detail, time
   useEffect(() => setImageFailed(false), [imageSource, imageUri]);
 
   return (
-    <View style={[styles.card, visibleActions.length > 1 && styles.cardWithActions]}>
+    <View style={[styles.card, featured && styles.featured, visibleActions.length > 1 && styles.cardWithActions]}>
       <Pressable onPress={onPress} disabled={!onPress} style={styles.main} accessibilityRole={onPress ? 'button' : undefined}>
         {(imageSource || imageUri) && !imageFailed ? (
           <Image
@@ -98,6 +99,7 @@ function nutritionText(nutrition?: NutritionValues | null) {
 }
 
 const styles = StyleSheet.create({
+  featured: { backgroundColor: palette.surfaceContainerHigh, borderRadius: radii.md, padding: spacing.sm },
   card: {
     minHeight: 84,
     flexDirection: 'row',

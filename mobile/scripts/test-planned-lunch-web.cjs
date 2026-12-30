@@ -189,6 +189,15 @@ async function run() {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Africa/Johannesburg', serviceWorkers: 'block' });
     const page = await context.newPage();
     page.setDefaultTimeout(14000);
+    const capturePlan = async (name) => {
+      if (!process.env.LUMINARY_QA_PHOTOS) return;
+      await page.evaluate(() => document.fonts.ready);
+      // Wait for native-web sheet animations and cached photo transitions.
+      await page.waitForTimeout(450);
+      await page.waitForFunction(() => [...document.images].every((img) => img.complete));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, name + ' overflows');
+      await page.screenshot({ path: path.join(process.env.LUMINARY_QA_PHOTOS, name + '.png'), animations: 'disabled' });
+    };
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('dialog', (dialog) => dialog.accept());
@@ -215,6 +224,15 @@ async function run() {
     const planned = [...entries.values()].find((entry) => entry.local_date === today);
     assert.ok(planned);
     const lunch = planned.recipe_snapshot.name;
+    if (process.env.LUMINARY_QA_PHOTOS) {
+      await page.goto(origin + '/meals?mode=plan');
+      await page.getByText('Planned nutrition', { exact: true }).waitFor();
+      await capturePlan('nutrition');
+      await page.goto(origin + '/meals/shopping-list');
+      await page.getByRole('checkbox').first().waitFor();
+      await capturePlan('shopping');
+      await page.goto(origin + '/plan');
+    }
     const unrelatedSnack = {
       id: '10000000-0000-0000-0000-000000000011', user_id: owner, name: 'Apple snack',
       meal_date: today, consumed_at: today + 'T07:00:00Z', meal_type: 'snack', calories: 100,
@@ -300,8 +318,16 @@ async function run() {
       const swapMeal = page.getByRole('button', { name: /^Swap / }).first();
       const originalMeal = await swapMeal.getAttribute('aria-label');
       await swapMeal.click();
-      const alternative = page.getByRole('button', { name: /kcal$/ }).filter({ visible: true }).first();
+      const alternative = page.getByRole('radio', { name: /kcal$/ }).first();
+      await alternative.waitFor();
+      await page.getByText('Back to review', { exact: true }).click();
+      assert.equal(await swapMeal.getAttribute('aria-label'), originalMeal);
+      await swapMeal.click();
       await alternative.click();
+      await capturePlan('swap-meal');
+      assert.equal(await alternative.getAttribute('aria-checked'), 'true');
+      await page.getByText('Swap meal', { exact: true }).click();
+      await page.getByText(days + ' meals and snacks', { exact: true }).waitFor();
       assert.notEqual(await swapMeal.getAttribute('aria-label'), originalMeal);
       const remove = page.getByRole('button', { name: /^Remove dinner / }).first();
       await remove.click();
@@ -318,20 +344,72 @@ async function run() {
       await page.getByText('Save workout plan', { exact: true }).waitFor();
       assert.equal(await page.getByText(/minutes this week|min \/ week|Workout history/).count(), 0);
       await page.getByText('Save workout plan', { exact: true }).click();
-      await page.getByText('Mixed sessions', { exact: true }).waitFor();
+      await page.getByText('Rebuild week', { exact: true }).waitFor();
       await page.getByText('Week overview', { exact: true }).click();
       await page.getByRole('button', { name: 'Edit plan', exact: true }).click();
+      await page.getByText('Rebuild week', { exact: true }).click();
       await page.getByText('How do you like to train?', { exact: true }).waitFor();
       await page.goto(origin + '/health');
-      await page.getByRole('button', { name: 'Plan', exact: true }).first().click();
-      await page.getByText('Your weekly plan', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Edit plan', exact: true }).click();
+      const monday = page.getByRole('button', { name: /Options for Mon/ });
+      await monday.waitFor();
+      await capturePlan('edit-week');
+      await monday.click();
+      await page.getByText('Edit day', { exact: true }).filter({ visible: true }).last().click();
+      const removeMove = page.getByRole('button', { name: /^Remove / }).filter({ visible: true }).first();
+      await removeMove.waitFor();
+      await capturePlan('edit-day');
+      const swapMove = page.getByRole('button', { name: /^Swap / }).first();
+      await swapMove.click();
+      await page.getByText('Swap exercise', { exact: true }).waitFor();
+      const alternativeMove = page.getByRole('button', { name: /^Choose /, disabled: false }).last();
+      const replacementName = (await alternativeMove.getAttribute('aria-label')).slice('Choose '.length);
+      await alternativeMove.click();
+      await page.getByRole('button', { name: 'Remove ' + replacementName, exact: true }).waitFor();
+      const removedMove = await removeMove.getAttribute('aria-label');
+      await removeMove.click();
+      await page.getByText('Undo removal of ' + removedMove.slice(7), { exact: true }).click();
+      await removeMove.click();
+      await page.getByText('Save changes', { exact: true }).click();
+      await monday.click();
+      await page.getByText('Edit day', { exact: true }).filter({ visible: true }).last().click();
+      assert.equal(await page.getByRole('button', { name: removedMove, exact: true }).count(), 0);
+      await page.getByText('Skip day', { exact: true }).click();
+      await page.getByText('Skip this day', { exact: true }).click();
+      await page.getByText('Skipped', { exact: true }).waitFor();
+      await monday.click();
+      await page.getByText('Restore workout', { exact: true }).click();
+      await monday.click();
+      await page.getByText('Edit day', { exact: true }).filter({ visible: true }).last().click();
+      await page.getByText('Delete day', { exact: true }).click();
+      await page.getByText('Keep editing', { exact: true }).click();
+      await page.getByRole('button', { name: 'Close', exact: true }).last().click();
       await page.getByText('Week overview', { exact: true }).click();
       await page.getByRole('button', { name: /View session/ }).click();
+      await page.getByText('Warm-up and cooldown', { exact: true }).waitFor();
+      await capturePlan('session');
+      await page.getByRole('button', { name: 'Close', exact: true }).last().click();
       await page.getByRole('button', { name: 'Next workout week', exact: true }).click();
       assert.equal(await page.getByRole('button', { name: 'Mark workout done' }).count(), 0);
       await page.getByRole('button', { name: 'Previous workout week' }).click();
       await page.getByRole('button', { name: 'Mark workout done' }).click();
       await page.getByText(/Workout completed/).first().waitFor();
+      // Deleting one Tuesday must not erase the next week's session or Monday's log.
+      await page.getByRole('button', { name: 'Edit plan', exact: true }).click();
+      const tuesday = page.getByRole('button', { name: /Options for Tue/ });
+      await tuesday.click();
+      await page.getByText('Edit day', { exact: true }).filter({ visible: true }).last().click();
+      await page.getByText('Delete day', { exact: true }).click();
+      await page.getByText('Delete this day', { exact: true }).click();
+      await page.getByRole('button', { name: /View Tue.*session/ }).waitFor({ state: 'hidden' });
+      await page.reload();
+      await page.getByRole('button', { name: 'Edit plan', exact: true }).click();
+      await page.getByText('Rebuild week', { exact: true }).waitFor();
+      assert.equal(await tuesday.count(), 0);
+      await page.getByText('Week overview', { exact: true }).click();
+      await page.getByRole('button', { name: 'Next workout week', exact: true }).click();
+      await page.getByRole('button', { name: 'Edit plan', exact: true }).click();
+      await tuesday.waitFor();
       await page.clock.setFixedTime(new Date(today + 'T12:30:00+02:00'));
 
       await page.goto(origin + '/grocery-budget');

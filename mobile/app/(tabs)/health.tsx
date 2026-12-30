@@ -1,3 +1,4 @@
+import { workoutForDate, type WorkoutOccurrence } from '@/lib/workoutPlanEditing';
 import { TrackerTitle } from '@/components/ui/TrackerTitle';
 import { WorkoutArt } from '@/components/health/WorkoutArt';
 import { WeekDateStrip } from '@/components/meals/WeekDateStrip';
@@ -40,7 +41,6 @@ import {
   type WorkoutPlan,
 } from '@/stores/useProductionStore';
 import { useGuidedWorkoutStore } from '@/stores/useGuidedWorkoutStore';
-import { formatClock, warmupExercisesForSession } from '@/lib/guidedWorkout';
 import { localDateKey } from '@/lib/meals/dates';
 import { useTrackerPreferences } from '@/stores/useTrackerPreferences';
 import { useDecisionStore } from '@/stores/useDecisionStore';
@@ -82,7 +82,8 @@ export default function HealthScreen() {
   const adjustWorkoutDay = useProductionStore((state) => state.adjustWorkoutDay);
   const adjustWorkoutPlan = useProductionStore((state) => state.adjustWorkoutPlan);
   const rescheduleWorkoutDay = useProductionStore((state) => state.rescheduleWorkoutDay);
-  const replaceWorkoutDay = useProductionStore((state) => state.replaceWorkoutDay);
+  const editWorkoutDate = useProductionStore((state) => state.editWorkoutDate);
+  const [editingDay, setEditingDay] = useState(false);
   const recordDecision = useDecisionStore((state) => state.record);
   const startGuidedWorkout = useGuidedWorkoutStore((state) => state.startWorkout);
   const activeGuidedWorkout = useGuidedWorkoutStore((state) => state.active);
@@ -92,6 +93,7 @@ export default function HealthScreen() {
     (state) => state.workoutAdjustments?.[todayKey],
   );
 
+  const [planDate, setPlanDate] = useState(todayKey);
   const [view, setView] = useState<HealthView>('today');
   const [planLoading, setPlanLoading] = useState<'opening' | 'building' | null>(null);
   const [categories, setCategories] = useState<WorkoutPlan['category'][]>(['calisthenics']);
@@ -108,7 +110,6 @@ export default function HealthScreen() {
   const [adjustDuration, setAdjustDuration] = useState(25);
   const [adjustIntensity, setAdjustIntensity] = useState<DailyWorkoutAdjustment['intensity']>('lighter');
   const [selectedSessionIndex, setSelectedSessionIndex] = useState(0);
-  const [replacements, setReplacements] = useState<Record<string, PlannedExerciseAlternative>>({});
 
   const previewSessions = useMemo(
     () =>
@@ -149,21 +150,26 @@ export default function HealthScreen() {
     const index = planSessions.findIndex((session) => session.id === requestedSession);
     if (index < 0) return;
     const day = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : todayKey;
+    if (!workoutForDate(planSessions[index], latestPlan?.dayEdits?.[day])) return;
     setSessionDate(day);
     setSelectedSessionIndex(index);
+    setEditingDay(false);
     setWorkoutOpen(true);
     router.setParams({ session: undefined, date: undefined });
-  }, [requestedSession, requestedDate, todayKey, planSessions, router]);
+  }, [requestedSession, requestedDate, todayKey, planSessions, latestPlan, router]);
   const weekday = new Date(todayKey + 'T12:00:00').getDay();
   const currentSessionIndex = findCurrentOrNextSession(schedule, weekday);
   const todaySessionIndex = schedule.indexOf(weekday);
   const featuredSession = planSessions[currentSessionIndex] ?? planSessions[0];
-  const scheduledTodaySession = todaySessionIndex >= 0 ? planSessions[todaySessionIndex] : undefined;
+  const scheduledTodaySession = latestPlan && todayKey >= latestPlan.weekOf
+    ? workoutForDate(planSessions[todaySessionIndex], latestPlan.dayEdits?.[todayKey])
+    : undefined;
   const todaySession =
     scheduledTodaySession && savedTodayAdjustment?.sessionId === scheduledTodaySession.id
       ? { ...scheduledTodaySession, durationMinutes: savedTodayAdjustment.durationMinutes }
       : scheduledTodaySession;
-  const selectedSession = planSessions[selectedSessionIndex] ?? featuredSession;
+  const originalSession = planSessions[selectedSessionIndex] ?? featuredSession;
+  const selectedSession = workoutForDate(originalSession, latestPlan?.dayEdits?.[sessionDate]) ?? originalSession;
   const shownSession =
     sessionDate === todayKey && savedTodayAdjustment?.sessionId === selectedSession.id
       ? { ...selectedSession, durationMinutes: savedTodayAdjustment.durationMinutes }
@@ -172,7 +178,6 @@ export default function HealthScreen() {
     log.plannedSessionId ? log.plannedSessionId === shownSession.id : log.title === shownSession.title
   ));
   const planCategory = latestPlan?.category ?? category;
-  const planDuration = latestPlan?.durationMinutes ?? durationMinutes;
   const planLevel = latestPlan?.level ?? level;
   const planFocus = latestPlan?.weeklyFocus ?? weeklyFocus;
   const loggedWorkouts = [
@@ -216,7 +221,8 @@ export default function HealthScreen() {
     setView('setup');
   };
 
-  const openPlan = () => {
+  const openPlan = (date = todayKey) => {
+    setPlanDate(date);
     if (planLoading) return;
     setPlanLoading('opening');
     requestAnimationFrame(() => setTimeout(() => {
@@ -238,9 +244,9 @@ export default function HealthScreen() {
           scheduledWeekdays: selectedWeekdays,
           weeklyFocus,
         });
-        setReplacements({});
         setSelectedSessionIndex(0);
         setShowDraft(false);
+        setPlanDate(todayKey);
         setView('plan');
       } catch {
         Alert.alert('Could not build this week', 'Your settings are safe. Please try again.');
@@ -250,28 +256,20 @@ export default function HealthScreen() {
     }, 0));
   };
 
-  const changeWorkoutDay = (index: number, nextCategory: WorkoutPlan['category'], nextFocus: WorkoutFocus) => {
-    if (!latestPlan || !planSessions[index]) return;
-    const original = planSessions[index];
-    if ((original.category ?? planCategory) === nextCategory &&
-      (original.goalFocus ?? planFocus) === nextFocus) return;
-    const replacement = buildWorkoutPlan({
-      category: nextCategory,
-      level: planLevel,
-      durationMinutes: original.durationMinutes,
-      daysPerWeek: 1,
-      availableEquipment: nextCategory === 'calisthenics' ? [] : undefined,
-      weeklyFocus: nextFocus,
-      seed: `${latestPlan.id}:${index}:${nextCategory}:${nextFocus}`,
-    })[0];
-    if (replacement) replaceWorkoutDay(latestPlan.id, index, replacement);
+  const openDayEditor = (index: number, date: string) => {
+    setSelectedSessionIndex(index);
+    setSessionDate(date);
+    setEditingDay(true);
+    setWorkoutOpen(true);
   };
 
   const openWorkout = (index: number, date = todayKey) => {
+    setEditingDay(false);
     setSessionDate(date);
-    const requested = date === todayKey && index === todaySessionIndex ? todaySession : planSessions[index];
+    const requested = date === todayKey && index === todaySessionIndex ? todaySession
+      : workoutForDate(planSessions[index], latestPlan?.dayEdits?.[date]);
+    if (!requested) return;
     if (
-      requested &&
       date === todayKey &&
       activeGuidedWorkout?.status === 'active' &&
       activeGuidedWorkout.session.id === requested.id
@@ -320,23 +318,6 @@ export default function HealthScreen() {
     });
   };
 
-  const onReplaceExercise = (session: WorkoutSession, exercise: PlannedExercise) => {
-    const key = `${session.id}:${exercise.id}`;
-    const original = withoutAlternatives(exercise);
-    const options = [original, ...exercise.alternatives];
-    const current = replacements[key] ?? original;
-    const currentIndex = options.findIndex((option) => option.id === current.id);
-    const next = options[(currentIndex + 1) % options.length];
-    setReplacements((currentReplacements) => {
-      if (next.id === exercise.id) {
-        const updated = { ...currentReplacements };
-        delete updated[key];
-        return updated;
-      }
-      return { ...currentReplacements, [key]: next };
-    });
-  };
-
   const onCompleteWorkout = (session: WorkoutSession, date = todayKey) => {
     if (date > todayKey || (latestPlan && date < latestPlan.weekOf)) return;
     completeWorkout({
@@ -345,9 +326,7 @@ export default function HealthScreen() {
       workoutType: session.category ?? planCategory,
       plannedSessionId: latestPlan?.id ? session.id : undefined,
       durationMinutes: session.durationMinutes,
-      notes: session.exercises
-        .map((exercise) => replacements[`${session.id}:${exercise.id}`]?.name ?? exercise.name)
-        .join(', '),
+      notes: session.exercises.map((exercise) => exercise.name).join(', '),
     });
     setWorkoutOpen(false);
     setView('today');
@@ -355,16 +334,9 @@ export default function HealthScreen() {
   };
 
   const onStartWorkout = (session: WorkoutSession) => {
-    const resolvedSession: WorkoutSession = {
-      ...session,
-      exercises: session.exercises.map((exercise) => {
-        const replacement = replacements[`${session.id}:${exercise.id}`];
-        return replacement ? { ...replacement, alternatives: exercise.alternatives } : exercise;
-      }),
-    };
     startGuidedWorkout({
       planId: latestPlan?.id,
-      session: resolvedSession,
+      session,
       category: session.category ?? planCategory,
     });
     recordDecision({ domain: 'workouts', action: 'workout', outcome: 'accepted', reason: `${session.durationMinutes} minutes · ${focusLabel(session.goalFocus ?? planFocus)}`, localDate: todayKey });
@@ -397,7 +369,7 @@ export default function HealthScreen() {
             onOpenWorkout={openWorkout}
             onOpenPlan={openPlan}
             onOpenSetup={openSetup}
-            replacements={replacements}
+            onEditDay={openDayEditor}
             onComplete={onCompleteWorkout}
             onHistory={(date) => router.push({ pathname: '/history', params: { filter: 'workouts', date } })}
             onOpenLibrary={() => router.push('/health/library')}
@@ -411,7 +383,7 @@ export default function HealthScreen() {
               <Card key={session.id} style={styles.sectionTop}>
                 <Text style={[type.labelMd, styles.secondaryText]}>{new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(datesForSchedule(selectedWeekdays)[index])}</Text>
                 <Text style={[type.titleLg, styles.primaryText]}>{session.title}</Text>
-                <Text style={[type.bodyMd, styles.secondaryText]}>{categoryLabel(session.category ?? category)} · {session.durationMinutes} min</Text>
+                <Text style={[type.bodyMd, styles.secondaryText]}>{categoryLabel(session.category ?? category)}{' \u00b7 '}{session.durationMinutes} min</Text>
               </Card>
             ))}
             <PrimaryButton label="Save workout plan" onPress={buildPlan} />
@@ -438,14 +410,14 @@ export default function HealthScreen() {
             sessions={planSessions}
             schedule={schedule}
             category={planCategory}
-            level={planLevel}
-            durationMinutes={planDuration}
-            weeklyFocus={planFocus}
             onBack={() => setView('today')}
             onAdjust={openSetup}
             onOpenWorkout={openWorkout}
             onMoveDay={(fromWeekday, toWeekday) => latestPlan && rescheduleWorkoutDay(latestPlan.id, fromWeekday, toWeekday)}
-            onChangeDay={changeWorkoutDay}
+            onEditDay={openDayEditor}
+            plan={latestPlan}
+            date={planDate}
+            logs={workoutLogs}
             onKeep={() => setView('today')}
           />
         )}
@@ -508,52 +480,20 @@ export default function HealthScreen() {
         </Text>
       </ActionSheet>
 
-      <ActionSheet
-        visible={workoutOpen}
-        onClose={() => setWorkoutOpen(false)}
-        eyebrow={`${shownSession.durationMinutes} minutes / ${categoryLabel(shownSession.category ?? planCategory)}`}
-        title={shownSession.title}
-      >
-        <ExerciseVisual
-          visualId={shownSession.exercises[0]?.visualId ?? 'home_pushup'}
-          style={styles.sheetHeroImage}
-        />
-        <View style={styles.warmupSection}>
-          <SectionLabel>Warm-up exercises</SectionLabel>
-          {warmupExercisesForSession(shownSession).map((warmup) => (
-            <Card key={warmup.title} variant="recessed" padding="sm">
-              <View style={styles.warmupRow}>
-                <View style={styles.generatedCopy}>
-                  <Text style={[type.titleMd, styles.primaryText]}>{warmup.title}</Text>
-                  <Text style={[type.bodySm, styles.secondaryText]}>{warmup.cue}</Text>
-                </View>
-                <Text style={[type.labelSm, styles.accentText]}>{formatClock(warmup.durationSeconds)}</Text>
-              </View>
-            </Card>
-          ))}
-        </View>
-        <View style={styles.exerciseList}>
-          {shownSession.exercises.map((exercise) => (
-            <ExerciseRow
-              key={exercise.id}
-              exercise={exercise}
-              replacement={replacements[`${shownSession.id}:${exercise.id}`]}
-              onReplace={() => onReplaceExercise(shownSession, exercise)}
-            />
-          ))}
-        </View>
-        <Card variant="recessed">
-          <SectionLabel>How this week grows</SectionLabel>
-          <Text style={[type.bodyMd, styles.primaryText, styles.copyTop]}>
-            {shownSession.progression}
-          </Text>
-          <Text style={[type.bodySm, styles.secondaryText, styles.copyTop]}>
-            {shownSession.cooldown}
-          </Text>
-        </Card>
-        {!sessionDone && sessionDate === todayKey && <PrimaryButton label="Start workout" onPress={() => onStartWorkout(shownSession)} />}
-        {!sessionDone && sessionDate <= todayKey && <SecondaryButton label="Mark complete" onPress={() => onCompleteWorkout(shownSession, sessionDate)} />}
-      </ActionSheet>
+      {workoutOpen && <WorkoutDaySheet key={sessionDate + ':' + shownSession.id}
+        date={sessionDate} session={selectedSession} duration={shownSession.durationMinutes}
+        edit={editingDay} category={planCategory} level={planLevel} focus={planFocus}
+        editable={!!latestPlan && sessionDate >= latestPlan.weekOf && !sessionDone && !(activeGuidedWorkout?.status === 'active' && activeGuidedWorkout.session.id === shownSession.id)}
+        close={() => setWorkoutOpen(false)}
+        save={(change) => {
+          if (!latestPlan) return;
+          editWorkoutDate(latestPlan.id, sessionDate, change);
+          setWorkoutOpen(false);
+        }}
+        start={!sessionDone && sessionDate === todayKey ? () => activeGuidedWorkout?.status === 'active' && activeGuidedWorkout.session.id === shownSession.id
+          ? router.push('/health/workout') : onStartWorkout(shownSession) : undefined}
+        complete={!sessionDone && sessionDate <= todayKey ? () => onCompleteWorkout(shownSession, sessionDate) : undefined}
+      />}
     </>
   );
 }
@@ -573,7 +513,7 @@ function WorkoutWeek({
   onOpenWorkout,
   onOpenPlan,
   onOpenSetup,
-  replacements,
+  onEditDay,
   onComplete,
   onHistory,
   onOpenLibrary,
@@ -599,9 +539,9 @@ function WorkoutWeek({
   }[];
   onOpenSettings: () => void;
   onOpenWorkout: (index: number, date?: string) => void;
-  onOpenPlan: () => void;
+  onOpenPlan: (date: string) => void;
   onOpenSetup: () => void;
-  replacements: Record<string, PlannedExerciseAlternative>;
+  onEditDay: (index: number, date: string) => void;
   onComplete: (session: WorkoutSession, date: string) => void;
   onHistory: (date: string) => void;
   onOpenLibrary: () => void;
@@ -609,16 +549,13 @@ function WorkoutWeek({
   onConnect: () => void;
 }) {
   const [date, setDate] = useState(today);
-  const [detail, setDetail] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const [exerciseId, setExerciseId] = useState<string>();
   const selected = new Date(date + 'T12:00:00');
   const dates = currentWeekDates(selected);
   const thisWeek = localDateKey(dates[0]) <= today && localDateKey(dates[6]) >= today;
   const planned = dates.flatMap((day) => {
     const index = schedule.indexOf(day.getDay());
     const key = localDateKey(day);
-    const session = key === today ? todaySession : sessions[index];
+    const session = key === today ? todaySession : workoutForDate(sessions[index], latestPlan?.dayEdits?.[key]);
     if (!session || !latestPlan || key < latestPlan.weekOf) return [];
     const done = loggedWorkouts.some((log) => log.workoutDate === key && (log.plannedSessionId ?
       log.plannedSessionId === session.id : log.title === session.title));
@@ -627,46 +564,29 @@ function WorkoutWeek({
   const item = planned.find((row) => row.key === date);
   const later = planned.filter((row) => row.key > date);
   const session = item?.session;
-  const exercise = session?.exercises.find((move) => move.id === exerciseId);
-  const movement = session && exercise && (replacements[session.id + ':' + exercise.id] ?? exercise);
-  const changeDate = (key: string) => {
-    setDate(key);
-    setExpanded(false);
-    if (!planned.some((row) => row.key === key)) setDetail(false);
-  };
+
   const label = (day: Date) => localDateKey(day) === today ? 'Today' : day.toLocaleDateString(undefined, { weekday: 'long' });
   const meta = (workout: WorkoutSession) => categoryLabel(workout.category ?? category) + ' · ' + workout.durationMinutes + ' min';
   const sameMonth = dates[0].getMonth() === dates[6].getMonth();
   const monthName = (day: Date) => day.toLocaleDateString(undefined, { month: 'short' });
   const range = dates[0].getDate() + (sameMonth ? '' : ' ' + monthName(dates[0])) +
     '–' + dates[6].getDate() + ' ' + monthName(dates[6]);
-  const edit = <Pressable accessibilityRole="button" style={[agenda.row, agenda.link]} onPress={onOpenSetup}>
+  const edit = <Pressable accessibilityRole="button" style={[agenda.row, agenda.link]} onPress={() => onOpenPlan(date)}>
     <Icon name="edit" size={18} /><Text style={[type.titleMd, agenda.ink]}>Edit plan</Text>
   </Pressable>;
-  const showDetail = detail && item && session;
   const arrow = (step: number) => {
     const target = shiftDay(selected, step * 7);
-    const disabled = !latestPlan || localDateKey(target) < latestPlan.weekOf;
+    const disabled = !latestPlan || localDateKey(shiftDay(dates[6], step * 7)) < latestPlan.weekOf;
     return <Pressable accessibilityRole="button" accessibilityLabel={step < 0 ? 'Previous workout week' : 'Next workout week'}
       disabled={disabled} style={[agenda.arrow, step > 0 && agenda.forward, disabled && agenda.dim]}
-      onPress={() => { setDate(localDateKey(target)); setExpanded(false); }}>
+      onPress={() => setDate(localDateKey(target))}>
       <Icon name="chevron" size={20} />
     </Pressable>;
   };
   return (
     <>
       <TrackerTitle title="Workouts" />
-      {item && session && movement && <ActionSheet visible title={movement.name} eyebrow={movement.prescription} onClose={() => setExerciseId(undefined)}>
-        <WorkoutArt visualId={movement.visualId} style={agenda.exercisePhoto} />
-        <Instruction label="Set up" copy={movement.instructions.setup} />
-        <Instruction label="Move" copy={movement.instructions.movement} />
-        <Instruction label="Breathing" copy={movement.instructions.breathing} />
-        <Instruction label="Finish" copy={movement.instructions.completion} />
-        <SecondaryButton label="Full session and swaps" onPress={() => {
-          setExerciseId(undefined);
-          onOpenWorkout(item.index, date);
-        }} />
-      </ActionSheet>}
+
       {!latestPlan ? <Pressable accessibilityRole="button" style={[agenda.hero, agenda.gap]} onPress={onOpenSetup}>
         <WorkoutArt workout={featuredSession} visualId={featuredSession.exercises[0]?.visualId ?? 'home_pushup'} style={agenda.photo} />
         <View style={agenda.copy}>
@@ -676,45 +596,15 @@ function WorkoutWeek({
         </View>
       </Pressable> : <>
         <View style={[agenda.row, agenda.nav]}>
-          {showDetail ? arrow(-1) : <Pressable accessibilityRole="button" onPress={onOpenPlan} style={[agenda.row, agenda.link]}>
-            <Icon name="calendar" size={17} /><Text style={[type.titleMd, agenda.ink]}>Plan</Text>
-          </Pressable>}
-          {showDetail ? <Text style={[type.titleLg, agenda.ink, agenda.fill, agenda.centerText]}>{range}</Text> :
-            <Pressable accessibilityRole="button" accessibilityLabel={thisWeek ? 'Next workout week' : 'Return to this week'}
-              style={[agenda.row, agenda.center]} onPress={() => changeDate(thisWeek ? localDateKey(shiftDay(selected, 7)) : today)}>
-               <Text style={[type.titleMd, agenda.ink, agenda.centerText]}>{range}</Text>
-            </Pressable>}
-          {showDetail ? arrow(1) : <View style={agenda.pill}>{edit}</View>}
+          {arrow(-1)}
+          <Text style={[type.titleMd, agenda.ink, agenda.fill, agenda.centerText]}>{range}</Text>
+          <View style={agenda.pill}>{edit}</View>
+          {arrow(1)}
         </View>
-        <WeekDateStrip date={date} onChange={changeDate} />
-        {showDetail ? <>
-          <View style={[agenda.row, agenda.nav]}>
-            <Pressable accessibilityRole="button" style={[agenda.row, agenda.link]} onPress={() => setDetail(false)}>
-              <Icon name="back" size={18} /><Text style={[type.titleMd, agenda.ink]}>Week overview</Text>
-            </Pressable>
-            <View style={agenda.pill}>{edit}</View>
-          </View>
-          <View style={agenda.heading}>
-            <Text accessibilityRole="header" style={[type.displaySm, agenda.ink]}>{session.title}</Text>
-            <Text style={[type.bodyLg, agenda.ink]}>{label(selected)} · {workoutTime}</Text>
-            <Text style={[type.bodyLg, styles.secondaryText]}>{meta(session)}</Text>
-          </View>
-          {session.exercises.slice(0, expanded ? undefined : 3).map((exercise) => {
-            const preview = replacements[session.id + ':' + exercise.id] ?? exercise;
-            return <Pressable accessibilityRole="button" key={exercise.id} style={[agenda.row, agenda.listItem]}
-              onPress={() => setExerciseId(exercise.id)}>
-              <WorkoutArt visualId={preview.visualId} style={agenda.exercise} />
-              <View style={agenda.fill}>
-                <Text style={[type.titleLg, agenda.ink]}>{preview.name}</Text>
-                <Text style={[type.bodyMd, styles.secondaryText]}>{preview.prescription}</Text>
-              </View>
-              <ForwardIcon color={palette.primary} />
-            </Pressable>;
-          })}
-          {session.exercises.length > 3 && <TextButton label={expanded ? 'Show fewer exercises' : 'See all ' + session.exercises.length + ' exercises'} onPress={() => setExpanded(!expanded)} />}
-        </> : item && session ? (
+        <WeekDateStrip date={date} onChange={setDate} />
+        {item && session ? (
           <Pressable accessibilityRole="button" accessibilityLabel={'View session · ' + session.title}
-            style={[agenda.hero, agenda.gap]} onPress={() => setDetail(true)}>
+            style={[agenda.hero, agenda.gap]} onPress={() => onOpenWorkout(item.index, date)}>
             <WorkoutArt workout={session} visualId={session.exercises[0]?.visualId ?? 'home_pushup'} style={agenda.photo} />
             <View style={agenda.copy}>
               <Text style={[type.bodyMd, agenda.ink]}>{label(selected)} · {workoutTime}</Text>
@@ -728,6 +618,8 @@ function WorkoutWeek({
           <Text style={[type.headlineSm, agenda.ink]}>Rest day</Text>
           <Text style={[type.bodyMd, styles.secondaryText]}>{label(selected)} · No workout scheduled</Text>
         </View>}
+        {!item && latestPlan?.dayEdits?.[date]?.status === 'skipped' &&
+          <SecondaryButton label="View skipped workout in plan" onPress={() => onOpenPlan(date)} />}
         {item && session && <View style={agenda.gap}>
           {item.done ? <SecondaryButton label="Workout completed · View record" onPress={() => onHistory(date)} />
             : date <= today ? <Pressable style={[agenda.row, agenda.done]} accessibilityRole="button"
@@ -735,14 +627,13 @@ function WorkoutWeek({
               <View style={agenda.check}><Icon name="check" size={16} /></View>
               <Text style={[type.titleLg, agenda.ink]}>Mark workout done</Text>
             </Pressable> : null}
-          {showDetail && !item.done && date === today ?
-            <SecondaryButton label={activeWorkoutSessionId === session.id ? 'Resume workout' : 'Start workout'} onPress={() => onOpenWorkout(item.index, date)} />
-            : null}
+          {!item.done && activeWorkoutSessionId !== session.id &&
+            <SecondaryButton label="Edit day" onPress={() => onEditDay(item.index, date)} />}
         </View>}
-        {!showDetail && later.length > 0 && <View style={agenda.gap}>
+        {later.length > 0 && <View style={agenda.gap}>
           <Text accessibilityRole="header" style={[type.headlineMd, agenda.ink]}>{thisWeek ? 'Later this week' : 'Later in the week'}</Text>
           {later.map((row) => <Pressable key={row.key} accessibilityRole="button" style={[agenda.row, agenda.listItem]}
-            onPress={() => { changeDate(row.key); setDetail(true); }}>
+            onPress={() => onOpenWorkout(row.index, row.key)}>
             <View style={agenda.stamp}>
               <Text style={[type.bodyMd, agenda.ink]}>{shortWeekday(row.day)}</Text>
               <Text style={[type.titleLg, agenda.ink]}>{row.day.getDate()}</Text>
@@ -756,12 +647,11 @@ function WorkoutWeek({
           </Pressable>)}
         </View>}
       </>}
-      {!showDetail && <>
-        <View style={[agenda.row, agenda.nav]}>
-          <TextButton label="Movement library" onPress={onOpenLibrary} />
-          <TextButton label="Settings" onPress={onOpenSettings} />
-        </View>
-        {item && date === today && !item.done && <TextButton label="Adjust duration and effort" onPress={onAdjustToday} />}
+      <View style={[agenda.row, agenda.nav]}>
+        <TextButton label="Movement library" onPress={onOpenLibrary} />
+        <TextButton label="Settings" onPress={onOpenSettings} />
+      </View>
+      {item && date === today && !item.done && <TextButton label="Adjust duration and effort" onPress={onAdjustToday} />}
       <Card style={styles.sectionTop}>
         <View style={styles.sectionHeading}>
           <View>
@@ -777,8 +667,6 @@ function WorkoutWeek({
             : 'No device data to show.'}
         </Text>
       </Card>
-
-      </>}
     </>
   );
 }
@@ -903,135 +791,103 @@ function GeneratedPlan({
   sessions,
   schedule,
   category,
-  level,
-  durationMinutes,
-  weeklyFocus,
   onBack,
   onAdjust,
   onOpenWorkout,
   onMoveDay,
-  onChangeDay,
+  onEditDay,
+  plan,
+  date,
+  logs,
   onKeep,
 }: {
   sessions: WorkoutSession[];
   schedule: number[];
   category: WorkoutPlan['category'];
-  level: WorkoutPlan['level'];
-  durationMinutes: number;
-  weeklyFocus: WorkoutFocus;
   onBack: () => void;
   onAdjust: () => void;
-  onOpenWorkout: (index: number) => void;
+  onOpenWorkout: (index: number, date: string) => void;
   onMoveDay: (fromWeekday: number, toWeekday: number) => void;
-  onChangeDay: (index: number, category: WorkoutPlan['category'], focus: WorkoutFocus) => void;
+  onEditDay: (index: number, date: string) => void;
+  plan?: WorkoutPlan;
+  date: string;
+  logs: { workoutDate: string; plannedSessionId?: string; title: string }[];
   onKeep: () => void;
 }) {
-  const dates = datesForSchedule(schedule);
-  const sessionCategories = [...new Set(sessions.map((session) => session.category ?? category))];
-  const currentWeek = currentWeekDates();
-  const moveDates = dates[0] && dates[0] > currentWeek[6]
-    ? currentWeek.map((date) => { const next = new Date(date); next.setDate(date.getDate() + 7); return next; })
-    : currentWeek;
+  const moveDates = currentWeekDates(new Date(date + 'T12:00:00'));
+  const dates = schedule.map((weekday) => moveDates[weekdayOrder(weekday) - 1]);
   const [moveIndex, setMoveIndex] = useState<number | null>(null);
-  const [editIndex, setEditIndex] = useState<number | null>(null);
-  const [dayCategory, setDayCategory] = useState<WorkoutPlan['category']>(category);
-  const [dayFocus, setDayFocus] = useState<WorkoutFocus>(weeklyFocus);
-  const openDayEdit = (index: number) => {
-    setDayCategory(sessions[index]?.category ?? category);
-    setDayFocus(sessions[index]?.goalFocus ?? weeklyFocus);
-    setEditIndex(index);
+  const [actions, setActions] = useState<number | null>(null);
+  const first = moveDates[0];
+  const last = moveDates[6];
+  const shortDate = (date: Date) => date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const activeId = useGuidedWorkoutStore((state) =>
+    state.active?.status === 'active' ? state.active.session.id : undefined);
+  const canChange = (index: number) => {
+    const key = localDateKey(dates[index]);
+    return !!plan && key >= plan.weekOf && sessions[index].id !== activeId && !logs.some((log) => log.workoutDate === key &&
+      (log.plannedSessionId ? log.plannedSessionId === sessions[index].id : log.title === sessions[index].title));
   };
+  const openDate = actions === null ? '' : localDateKey(dates[actions]);
+  const skipped = plan?.dayEdits?.[openDate];
+  const restore = useProductionStore((state) => state.editWorkoutDate);
   return (
     <>
-      <FlowHeader eyebrow="Workout plan" title="Your weekly plan" onBack={onBack} />
-      <View style={styles.planMeta}>
-        {[
-          sessionCategories.length === 1 ? categoryLabel(sessionCategories[0]) : 'Mixed sessions',
-          levelLabel(level),
-          `${sessions.length} days`,
-          `${durationMinutes} min`,
-        ].map((item) => (
-          <View key={item} style={styles.metaPill}>
-            <Text style={[type.labelSm, styles.primaryText]}>{item}</Text>
-          </View>
-        ))}
+      <FlowHeader eyebrow="Workouts" title="Edit plan" onBack={onBack} />
+      <View style={[agenda.row, agenda.nav]}>
+        <Text style={[type.titleLg, agenda.ink, agenda.fill]}>{shortDate(first)}{' \u2013 '}{shortDate(last)}</Text>
+        <TextButton label="Rebuild week" onPress={onAdjust} />
       </View>
-
-      <Card variant="featured" style={styles.sectionTop}>
-        <View style={styles.sectionHeading}>
-          <View style={styles.headerCopy}>
-            <SectionLabel>The shape</SectionLabel>
-            <Text style={[type.headlineMd, styles.primaryText, styles.copyTop]}>
-              {planLeadTitle(weeklyFocus)}
-            </Text>
+      {moveDates.map((date) => {
+        const key = localDateKey(date);
+        const index = schedule.indexOf(date.getDay());
+        const session = plan && key >= plan.weekOf ? workoutForDate(sessions[index], plan.dayEdits?.[key]) : undefined;
+        const override = plan?.dayEdits?.[key];
+        const daySkipped = index >= 0 && override?.status === 'skipped' && override.session.id === sessions[index].id;
+        const today = key === localDateKey(new Date());
+        return <View key={key} style={[agenda.row, agenda.listItem]}>
+          <View style={[dayStyles.date, today && dayStyles.today]}>
+            <Text style={[type.labelSm, today ? dayStyles.light : agenda.ink]}>{shortWeekday(date)}</Text>
+            <Text style={[type.titleLg, today ? dayStyles.light : agenda.ink]}>{date.getDate()}</Text>
           </View>
-          <TextButton label="Edit plan" onPress={onAdjust} />
-        </View>
-        <Text style={[type.bodyMd, styles.secondaryText, styles.copyTop]}>
-          {planLeadCopy(weeklyFocus, sessions)}
-        </Text>
-      </Card>
-
-      <View style={styles.generatedWeek}>
-        {sessions.map((session, index) => (
-          <View key={session.id} style={styles.generatedDay}>
-            <Pressable onPress={() => onOpenWorkout(index)} accessibilityRole="button">
-              <Card variant={index === 0 ? 'featured' : 'default'} padding="sm">
-              <View style={styles.generatedRow}>
-                <View style={styles.dateBlock}>
-                  <Text style={[type.labelSm, styles.secondaryText]}>
-                    {shortWeekday(dates[index])}
-                  </Text>
-                  <Text style={[type.headlineMd, styles.primaryText]}>
-                    {dates[index]?.getDate() ?? index + 1}
-                  </Text>
-                </View>
-                <ExerciseVisual
-                  visualId={session.exercises[0]?.visualId ?? 'home_pushup'}
-                  style={styles.planThumbnail}
-                />
-                <View style={styles.generatedCopy}>
-                  <SectionLabel>{index === 0 ? 'Day 1' : `Day ${index + 1}`}</SectionLabel>
-                  <Text style={[type.titleLg, styles.primaryText]}>{session.title}</Text>
-                  <Text style={[type.bodySm, styles.secondaryText]}>
-                    {categoryLabel(session.category ?? category)} · {focusLabel(session.goalFocus ?? weeklyFocus)} · {session.durationMinutes} min
-                  </Text>
-                </View>
-                <ForwardIcon color={palette.primary} />
-              </View>
-              </Card>
-            </Pressable>
-            <View style={styles.generatedActions}>
-              <TextButton label="Edit day" accessibilityLabel={`Edit ${shortWeekday(dates[index])} workout`} onPress={() => openDayEdit(index)} />
-              <TextButton label="Move" accessibilityLabel={`Move ${shortWeekday(dates[index])} workout`} onPress={() => setMoveIndex(index)} />
+          {session ? <Pressable accessibilityRole="button" accessibilityLabel={'View ' + shortWeekday(date) + ' session, ' + session.title} style={[agenda.row, agenda.fill, agenda.link]}
+            onPress={() => onOpenWorkout(index, key)}>
+            <ExerciseVisual visualId={session.exercises[0]?.visualId ?? 'home_pushup'} style={styles.exerciseImage} />
+            <View style={agenda.fill}>
+              <Text style={[type.titleLg, agenda.ink]}>{session.title}</Text>
+              <Text style={[type.bodySm, styles.secondaryText]}>{categoryLabel(session.category ?? category)}{' \u00b7 '}{session.durationMinutes} min</Text>
             </View>
-          </View>
-        ))}
-      </View>
-
-      <Card variant="recessed" style={styles.sectionTop}>
-        <SectionLabel>How the week grows</SectionLabel>
-        <Text style={[type.titleLg, styles.primaryText, styles.copyTop]}>Earn the next step.</Text>
-        <Text style={[type.bodyMd, styles.secondaryText, styles.copyTop]}>
-          {sessions[0]?.progression}
-        </Text>
-      </Card>
+          </Pressable> : <View style={[agenda.fill, agenda.row]}>
+            <Icon name="moon" size={20} />
+            <Text style={[type.titleMd, styles.secondaryText]}>{daySkipped ? 'Skipped' : 'Rest day'}</Text>
+          </View>}
+          {(session || daySkipped) && canChange(index) && <Pressable accessibilityRole="button"
+            accessibilityLabel={'Options for ' + shortWeekday(date)} style={dayStyles.control} onPress={() => setActions(index)}>
+            <Icon name="edit" size={18} />
+          </Pressable>}
+        </View>;
+      })}
       <PrimaryButton label="Week overview" onPress={onKeep} />
-      <ActionSheet visible={editIndex !== null} onClose={() => setEditIndex(null)} eyebrow="Edit day" title={editIndex === null ? 'Choose this day' : `Change ${shortWeekday(dates[editIndex])}`}>
-        <ChoiceGroup label="Workout" value={dayCategory} options={dayCategories} onChange={setDayCategory} />
-        <ChoiceGroup label="Focus" value={dayFocus} options={focuses} onChange={setDayFocus} />
-        <Text style={[type.bodySm, styles.secondaryText]}>Only this day changes. The rest of your week stays as planned.</Text>
-        <PrimaryButton label="Save this day" onPress={() => { if (editIndex !== null) onChangeDay(editIndex, dayCategory, dayFocus); setEditIndex(null); }} />
-      </ActionSheet>
+      {actions !== null && <ActionSheet visible title={workoutForDate(sessions[actions], skipped)?.title ?? sessions[actions].title} eyebrow={formatLongDate(dates[actions])}
+        onClose={() => setActions(null)}>
+        {skipped && skipped.status === 'skipped' ? <PrimaryButton label="Restore workout" onPress={() => {
+          if (plan) restore(plan.id, openDate, { status: 'edited', session: skipped.session });
+          setActions(null);
+        }} /> : <>
+          <PrimaryButton label="Edit day" onPress={() => { setActions(null); onEditDay(actions, openDate); }} />
+          {!plan?.dayEdits?.[openDate] && <SecondaryButton label="Move workout" onPress={() => { setActions(null); setMoveIndex(actions); }} />}
+        </>}
+      </ActionSheet>}
       <ActionSheet visible={moveIndex !== null} onClose={() => setMoveIndex(null)} eyebrow="Move workout" title="Choose a day">
         {moveDates.map((date) => {
           const targetWeekday = date.getDay();
           const currentDay = moveIndex !== null && schedule[moveIndex] === targetWeekday;
           const occupiedIndex = schedule.indexOf(targetWeekday);
+          const locked = currentDay || !plan || localDateKey(date) < plan.weekOf || !!plan.dayEdits?.[localDateKey(date)] || (occupiedIndex >= 0 && !canChange(occupiedIndex));
           return (
-          <Pressable key={date.toISOString()} disabled={currentDay} onPress={() => { if (moveIndex !== null) onMoveDay(schedule[moveIndex], targetWeekday); setMoveIndex(null); }} style={[styles.moveDayOption, currentDay && styles.disabledOption]} accessibilityRole="button" accessibilityLabel={`${currentDay ? 'Current day' : occupiedIndex >= 0 ? 'Swap with' : 'Move to'} ${formatLongDate(date)}`}>
+          <Pressable key={date.toISOString()} disabled={locked} onPress={() => { if (moveIndex !== null) onMoveDay(schedule[moveIndex], targetWeekday); setMoveIndex(null); }} style={[styles.moveDayOption, locked && styles.disabledOption]} accessibilityRole="button" accessibilityLabel={`${currentDay ? 'Current day' : locked ? 'Unavailable' : occupiedIndex >= 0 ? 'Swap with' : 'Move to'} ${formatLongDate(date)}`}>
             <Text style={[type.titleMd, styles.primaryText]}>{formatLongDate(date)}</Text>
-            <Text style={[type.labelSm, styles.secondaryText]}>{currentDay ? 'Current day' : occupiedIndex >= 0 ? `Swap with ${sessions[occupiedIndex]?.title}` : 'Move here · rest day'}</Text>
+            <Text style={[type.labelSm, styles.secondaryText]}>{currentDay ? 'Current day' : locked ? 'Unavailable' : occupiedIndex >= 0 ? `Swap with ${sessions[occupiedIndex]?.title}` : 'Move here · rest day'}</Text>
           </Pressable>
           );
         })}
@@ -1192,39 +1048,200 @@ function TextButton({
   );
 }
 
-function ExerciseRow({
-  exercise,
-  replacement,
-  onReplace,
-}: {
-  exercise: PlannedExercise;
-  replacement?: PlannedExerciseAlternative;
-  onReplace: () => void;
+function WorkoutDaySheet({ session, date, edit, editable, duration, category, level, focus, close, save, start, complete }: {
+  session: WorkoutSession;
+  date: string;
+  edit: boolean;
+  editable: boolean;
+  duration: number;
+  category: WorkoutPlan['category'];
+  level: WorkoutPlan['level'];
+  focus: WorkoutFocus;
+  close: () => void;
+  save: (change: WorkoutOccurrence<WorkoutSession>) => void;
+  start?: () => void;
+  complete?: () => void;
 }) {
-  const shown = replacement ?? exercise;
-  return (
-    <View style={styles.exerciseRow}>
-      <ExerciseVisual visualId={shown.visualId} style={styles.exerciseImage} />
-      <View style={styles.generatedCopy}>
-        <Text style={[type.titleMd, styles.primaryText]}>{shown.name}</Text>
-        <Text style={[type.labelSm, styles.accentText, styles.copyTop]}>{shown.prescription}</Text>
-        <View style={styles.instructionList}>
-          <Instruction label="Set up" copy={shown.instructions.setup} />
-          <Instruction label="Move" copy={shown.instructions.movement} />
-        </View>
+  const [editing, setEditing] = useState(edit && editable);
+  const [draft, setDraft] = useState(session);
+  const [swap, setSwap] = useState<number>();
+  const [expanded, setExpanded] = useState<string>();
+  const [settings, setSettings] = useState(false);
+  const [confirm, setConfirm] = useState<'skip' | 'remove' | 'discard'>();
+  const [removed, setRemoved] = useState<{ exercise: PlannedExercise; index: number }>();
+  const [nextCategory, setNextCategory] = useState(session.category ?? category);
+  const [nextFocus, setNextFocus] = useState(session.goalFocus ?? focus);
+  const selected = swap == null ? undefined : draft.exercises[swap];
+  const day = formatLongDate(new Date(date + 'T12:00:00'));
+  const leave = () => {
+    if (confirm) setConfirm(undefined);
+    else if (selected) setSwap(undefined);
+    else if (settings) setSettings(false);
+    else if (draft !== session) setConfirm('discard');
+    else close();
+  };
+  const applySettings = () => {
+    if (nextCategory !== (draft.category ?? category) || nextFocus !== (draft.goalFocus ?? focus)) {
+      const replacement = buildWorkoutPlan({
+        category: nextCategory, level, durationMinutes: duration, daysPerWeek: 1,
+        availableEquipment: nextCategory === 'calisthenics' ? [] : undefined,
+        weeklyFocus: nextFocus, seed: session.id + ':' + date + ':' + nextCategory + ':' + nextFocus,
+      })[0];
+      if (!replacement) {
+        Alert.alert('No matching workout', 'Choose another training type or focus for this day.');
+        return;
+      }
+      setDraft({ ...replacement, id: session.id });
+      setRemoved(undefined);
+    }
+    setSettings(false);
+  };
+  const title = confirm === 'discard' ? 'Discard changes?' : confirm === 'remove' ? 'Delete this day?' :
+    confirm === 'skip' ? 'Skip this day?' : selected ? 'Swap exercise' : settings ? 'Workout and focus' :
+      editing ? 'Edit day' : session.title;
+  return <ActionSheet key={confirm ?? selected?.id ?? (settings ? 'settings' : editing ? 'editing' : 'session')} visible eyebrow={editing ? day : duration + ' MIN / ' + categoryLabel(session.category ?? category)}
+    title={title} onClose={leave}>
+    {confirm ? <>
+      <Text style={[type.bodyLg, styles.primaryText]}>
+        {confirm === 'discard' ? 'Your exercise changes will be lost.' : confirm === 'skip'
+          ? 'Skip ' + session.title + ' on ' + day + '? You can restore it from Edit plan.'
+          : 'Remove ' + session.title + ' on ' + day + ' only? This date will become a rest day.'}
+      </Text>
+      <PrimaryButton label={confirm === 'discard' ? 'Discard changes' : confirm === 'skip' ? 'Skip this day' : 'Delete this day'}
+        onPress={() => {
+          if (confirm === 'discard') close();
+          else if (confirm === 'skip') save({ status: 'skipped', session });
+          else save({ status: 'removed', sessionId: session.id });
+        }} />
+      <SecondaryButton label="Keep editing" onPress={() => setConfirm(undefined)} />
+    </> : settings ? <>
+      <ChoiceGroup label="Workout" value={nextCategory} options={dayCategories} onChange={setNextCategory} />
+      <ChoiceGroup label="Focus" value={nextFocus} options={focuses} onChange={setNextFocus} />
+      <Text style={[type.bodyMd, styles.secondaryText]}>Changing either option replaces the exercise list for this date.</Text>
+      <PrimaryButton label="Preview exercises" onPress={applySettings} />
+      <SecondaryButton label="Cancel" onPress={() => setSettings(false)} />
+    </> : selected ? <>
+      <Text style={[type.titleLg, styles.primaryText]}>{selected.name}</Text>
+      {selected.alternatives.map((alternative) => {
+        const used = draft.exercises.some((move) => move.id === alternative.id);
+        return <Pressable key={alternative.id} accessibilityRole="button" disabled={used}
+          accessibilityLabel={'Choose ' + alternative.name}
+          accessibilityState={{ disabled: used }} style={[dayStyles.row, used && styles.disabledOption]}
+          onPress={() => {
+            const replacement = {
+              ...alternative,
+              alternatives: [withoutAlternatives(selected),
+                ...selected.alternatives.filter((option) => option.id !== alternative.id)],
+            };
+            setRemoved(undefined);
+            setDraft({ ...draft, exercises: draft.exercises.map((item, index) => index === swap ? replacement : item) });
+            setSwap(undefined);
+          }}>
+          <ExerciseVisual visualId={alternative.visualId} style={styles.exerciseImage} />
+          <View style={styles.generatedCopy}>
+            <Text style={[type.titleMd, styles.primaryText]}>{alternative.name}</Text>
+            <Text style={[type.bodySm, styles.secondaryText]}>{used ? 'Already in this session' : alternative.prescription}</Text>
+          </View>
+          <ForwardIcon color={palette.primary} />
+        </Pressable>;
+      })}
+      <SecondaryButton label="Keep original" onPress={() => setSwap(undefined)} />
+    </> : <>
+      {editing && <View style={dayStyles.toolbar}>
+        <Text style={[type.titleLg, styles.generatedCopy, styles.primaryText]}>{draft.title}</Text>
+        <TextButton accessibilityLabel="Change workout and focus" label={categoryLabel(draft.category ?? category) + ' / ' + focusLabel(draft.goalFocus ?? focus)}
+          onPress={() => {
+            setNextCategory(draft.category ?? category);
+            setNextFocus(draft.goalFocus ?? focus);
+            setSettings(true);
+          }} />
+      </View>}
+      <View>
+        {draft.exercises.map((exercise, index) => {
+          const open = expanded === exercise.id;
+          return <View key={exercise.id}>
+            <View style={dayStyles.row}>
+              <Pressable style={dayStyles.main} accessibilityRole="button" accessibilityState={{ expanded: open }}
+                onPress={() => setExpanded(open ? undefined : exercise.id)}>
+                <ExerciseVisual visualId={exercise.visualId} style={styles.exerciseImage} />
+                <View style={styles.generatedCopy}>
+                  <Text style={[type.titleMd, styles.primaryText]}>{exercise.name}</Text>
+                  <Text style={[type.bodySm, styles.secondaryText]}>{exercise.prescription}</Text>
+                </View>
+                {!editing && <ForwardIcon color={palette.primary} />}
+              </Pressable>
+              {editing && <>
+                {!!exercise.alternatives.length && <Pressable accessibilityRole="button" accessibilityLabel={'Swap ' + exercise.name}
+                  style={[dayStyles.control, dayStyles.swap]} onPress={() => setSwap(index)}>
+                  <Icon name="swap" size={20} />
+                </Pressable>}
+                <Pressable accessibilityRole="button" accessibilityLabel={'Remove ' + exercise.name}
+                  style={dayStyles.control} onPress={() => {
+                    if (draft.exercises.length === 1) { setConfirm('remove'); return; }
+                    setRemoved({ exercise, index });
+                    setDraft({ ...draft, exercises: draft.exercises.filter((_, i) => i !== index) });
+                  }}>
+                  <Icon name="trash" color={palette.error} size={20} />
+                </Pressable>
+              </>}
+            </View>
+            {open && <View style={styles.instructionList}>
+              <Instruction label="Set up" copy={exercise.instructions.setup} />
+              <Instruction label="Move" copy={exercise.instructions.movement} />
+              <Instruction label="Breathe" copy={exercise.instructions.breathing} />
+              <Instruction label="Finish" copy={exercise.instructions.completion} />
+            </View>}
+          </View>;
+        })}
       </View>
-      <Pressable
-        onPress={onReplace}
-        style={styles.swapButton}
-        accessibilityRole="button"
-        accessibilityLabel={`Swap ${shown.name}`}
-      >
-        <Icon name="swap" size={spacing.md} color={palette.primary} />
-        <Text style={[type.labelSm, styles.accentText]}>Swap</Text>
-      </Pressable>
-    </View>
-  );
+      {editing ? <>
+        {removed && <TextButton label={'Undo removal of ' + removed.exercise.name} onPress={() => {
+          const exercises = [...draft.exercises];
+          exercises.splice(removed.index, 0, removed.exercise);
+          setDraft({ ...draft, exercises });
+          setRemoved(undefined);
+        }} />}
+        <View style={dayStyles.actions}>
+          <Pressable accessibilityRole="button" style={[dayStyles.control, dayStyles.secondary]} onPress={() => setConfirm('skip')}>
+            <Text style={[type.titleMd, styles.primaryText]}>Skip day</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={[dayStyles.control, agenda.fill]} onPress={() => setConfirm('remove')}>
+            <Text style={[type.titleMd, { color: palette.error }]}>Delete day</Text>
+          </Pressable>
+        </View>
+        <PrimaryButton label="Save changes" onPress={() => {
+          if (draft === session) close();
+          else save({ status: 'edited', session: draft });
+        }} />
+      </> : <>
+        {editable && <PrimaryButton label="Edit day" onPress={() => setEditing(true)} />}
+        {start && <SecondaryButton label="Start workout" onPress={start} />}
+        {complete && <TextButton label="Mark complete" onPress={complete} />}
+        <TextButton label={expanded === 'warmup' ? 'Hide warm-up' : 'Warm-up and cooldown'}
+          onPress={() => setExpanded(expanded === 'warmup' ? undefined : 'warmup')} />
+        {expanded === 'warmup' && <>
+          <Instruction label="Warm up" copy={session.warmup} />
+          <Instruction label="Cool down" copy={session.cooldown} />
+          <Instruction label="Progression" copy={session.progression} />
+        </>}
+      </>}
+    </>}
+  </ActionSheet>;
 }
+
+const dayStyles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.outlineVariant },
+  main: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: spacing.sm },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  actions: { flexDirection: 'row', gap: spacing.md, alignItems: 'center', flexWrap: 'wrap' },
+  secondary: { backgroundColor: palette.surfaceContainer, borderRadius: radii.md, flexGrow: 1, paddingHorizontal: spacing.md },
+  control: { minHeight: spacing['2xl'], minWidth: spacing['2xl'], justifyContent: 'center', alignItems: 'center' },
+  swap: { backgroundColor: palette.surfaceContainer, borderRadius: radii.md },
+  date: { width: spacing['2xl'], minHeight: spacing['2xl'], alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm },
+  today: { backgroundColor: palette.primary },
+  light: { color: palette.onPrimary },
+});
 
 function Instruction({ label, copy }: { label: string; copy: string }) {
   return (
@@ -1271,25 +1288,6 @@ function categoryLabel(category: WorkoutPlan['category']) {
 
 function focusLabel(focus: WorkoutFocus) {
   return focuses.find((item) => item.value === focus)?.label ?? 'Keep momentum';
-}
-
-function planLeadTitle(focus: WorkoutFocus) {
-  if (focus === 'strength') return 'Strength, then room to recover.';
-  if (focus === 'mobility') return 'Control first, strength through range.';
-  if (focus === 'energy' || focus === 'endurance') return 'Build endurance at a steady pace.';
-  return 'A repeatable week that can bend.';
-}
-
-function planLeadCopy(focus: WorkoutFocus, sessions: WorkoutSession[]) {
-  const first = sessions[0]?.title ?? 'Your first session';
-  const last = sessions.at(-1)?.title ?? 'a steady close';
-  if (focus === 'strength')
-    return `${first} leads the week. The plan balances it before ${last.toLowerCase()}.`;
-  if (focus === 'mobility')
-    return `${first} opens the week with control. Each later session keeps useful range in the plan.`;
-  if (focus === 'energy')
-    return `${first} starts at a repeatable pace. Harder work is spaced so recovery can keep up.`;
-  return `${first} starts the rhythm. The remaining days stay achievable even when the week moves.`;
 }
 
 function withoutAlternatives(exercise: PlannedExercise): PlannedExerciseAlternative {
@@ -1416,6 +1414,7 @@ const styles = StyleSheet.create({
   },
   dayLabelBlock: { flex: 1, gap: spacing.xs },
   secondaryButton: {
+    paddingHorizontal: spacing.md,
     minHeight: spacing['2xl'],
     marginTop: spacing.md,
     borderRadius: radii.md,

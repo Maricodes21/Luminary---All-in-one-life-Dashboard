@@ -1,3 +1,5 @@
+import { plainButter } from './foodPortions';
+import { rankAndDedupeFoods, parseFoodQuery, canonicalFoodKey, searchTerms } from './foodRanking';
 import { getAllLibraryMeals } from '../contentLibrary';
 import { supabase } from '../supabase';
 import { foodSearchResultSchema } from './validation';
@@ -12,16 +14,28 @@ import type {
 import { compactAiConfigured, requestCompactFoodInterpretation } from '../ai/localGateway';
 import { searchOfflineFoodCatalogue } from './offlineCatalogue';
 
+export { rankAndDedupeFoods } from './foodRanking';
+
+export function offlineMatches(query: string, history: MealLogRecord[] = [], catalogueOnly = false) {
+  const normalized = parseFoodQuery(query).name.toLowerCase();
+  const local = searchOfflineFoodCatalogue(normalized);
+  if (!catalogueOnly) local.push(...localFoodResults(normalized));
+  if (/^(butter|butter salted|salted butter)$/.test(canonicalFoodKey(normalized))) {
+    local.unshift(plainButter());
+  }
+  return rankAndDedupeFoods(normalized, personalFoodResults(normalized, history), local);
+}
+
 export async function searchFoods(
   query: string,
   locale = 'en-ZA',
   history: MealLogRecord[] = [],
-  options: { catalogueOnly?: boolean } = {},
+  options: { catalogueOnly?: boolean; initial?: FoodSearchResult[] } = {},
 ): Promise<FoodSearchResult[]> {
+  query = parseFoodQuery(query).name;
   const normalized = query.trim().toLowerCase();
-  const local = options.catalogueOnly ? searchOfflineFoodCatalogue(normalized) : localFoodResults(normalized);
-  const personal = personalFoodResults(normalized, history);
-  if (!normalized) return rankAndDedupeFoods('', personal, local).slice(0, 8);
+  const local = options.initial ?? offlineMatches(normalized, history, options.catalogueOnly);
+  if (!normalized) return local.slice(0, 8);
 
   try {
     const first = await invokeFoodSearch(query.trim(), locale, options.catalogueOnly);
@@ -40,13 +54,13 @@ export async function searchFoods(
         );
       }
     }
-    return rankAndDedupeFoods(query, personal, providerResults, local).slice(0, 20);
+    return rankAndDedupeFoods(query, local, providerResults).slice(0, 20);
   } catch (error) {
     console.warn(
       '[meals] Live food search unavailable; showing verified local results',
       error instanceof Error ? error.message : error,
     );
-    return rankAndDedupeFoods(query, personal, local).slice(0, 20);
+    return local.slice(0, 20);
   }
 }
 
@@ -256,51 +270,4 @@ export async function resolveMealPhotoIngredients(
       },
     ];
   });
-}
-
-export function rankAndDedupeFoods(query: string, ...groups: FoodSearchResult[][]) {
-  const terms = searchTerms(query);
-  const unique = new Map<string, { result: FoodSearchResult; score: number }>();
-  groups.flat().forEach((result, index) => {
-    const key = canonicalFoodKey(`${result.brand ?? ''} ${result.name}`);
-    if (canonicalFoodKey(query) === 'pap' && !/\bpap\b/.test(key)) return;
-    const name = canonicalFoodKey(result.name);
-    const personal = result.id.startsWith('recent:') ? 700 : 0;
-    const exact = name === canonicalFoodKey(query) ? 500 : 0;
-    const prefix = query && name.startsWith(canonicalFoodKey(query)) ? 240 : 0;
-    const coverage = terms.length
-      ? (terms.filter((term) => name.includes(term)).length / terms.length) * 180
-      : 0;
-    const verified =
-      result.verificationStatus === 'verified' ? 80 : result.source === 'grounded_web' ? -20 : 30;
-    const complete =
-      [
-        result.nutrition?.calories,
-        result.nutrition?.proteinG,
-        result.nutrition?.carbsG,
-        result.nutrition?.fatG,
-      ].filter((value) => typeof value === 'number').length * 8;
-    const score = personal + exact + prefix + coverage + verified + complete - index * 0.01;
-    const current = unique.get(key);
-    if (!current || score > current.score) unique.set(key, { result, score });
-  });
-  return [...unique.values()].sort((a, b) => b.score - a.score).map((item) => item.result);
-}
-
-function searchTerms(query: string) {
-  return canonicalFoodKey(query)
-    .split(' ')
-    .filter((term) => term.length > 1 && !['and', 'with', 'the'].includes(term));
-}
-
-function canonicalFoodKey(value: string) {
-  return value
-    .toLocaleLowerCase('en')
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\b(chik+en)\b/g, 'chicken')
-    .replace(/\b(veggies)\b/g, 'vegetables')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .replace(/\s+/g, ' ');
 }

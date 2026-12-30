@@ -51,3 +51,19 @@ export function replaceWorkoutSession<T extends ScheduledSession, P extends Edit
   );
   return { ...plan, sessions, days: sessions.map((session) => session.title) };
 }
+
+// Overrides belong to a single occurrence. A new plan or a moved session must
+// never inherit an edit from the workout previously occupying this date.
+export type WorkoutOccurrence<T> =
+  | { status: 'edited' | 'skipped'; session: T }
+  | { status: 'removed'; sessionId: string };
+
+export function workoutForDate<T extends { id: string }>(
+  session: T | undefined,
+  edit?: WorkoutOccurrence<T>,
+): T | undefined {
+  if (!edit || !session) return session;
+  if (edit.status === 'removed') return edit.sessionId === session.id ? undefined : session;
+  if (edit.session.id !== session.id) return session;
+  return edit.status === 'skipped' ? undefined : edit.session;
+}

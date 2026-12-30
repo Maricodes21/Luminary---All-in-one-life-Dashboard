@@ -54,37 +54,38 @@ export default function ShoppingListScreen() {
   const sections = categories
     .map((title) => ({ title, data: ingredients.filter((item) => item.category === title) }))
     .filter((section) => section.data.length);
+  const collected = ingredients.filter((item) => checked.includes(item.id)).length;
+  const progress = ingredients.length ? collected / ingredients.length : 0;
   return (
     <MealScreen
       title="Shopping list"
       subtitle={plan ? `${plan.title} · ${ingredients.length} ingredients` : 'Build a meal plan first'}
     >
       {isMonth && from ? (
-        <View style={styles.stats}>
+        <View style={styles.line}>
           <GoalButton label="Previous shop" disabled={weekOffset === 0} onPress={() => { setWeekOffset(weekOffset - 1); setChecked([]); }} />
           <Text style={[type.bodyMd, styles.title]}>{from.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</Text>
           <GoalButton label="Next shop" disabled={through > lastDay} onPress={() => { setWeekOffset(weekOffset + 1); setChecked([]); }} />
         </View>
       ) : null}
       {items.length ? (
-        <View style={styles.categoryCard}>
-          <View style={styles.categoryHeader}>
-            <View style={styles.copy}>
-              <Text style={[type.titleMd, styles.title]}>{formatRand(estimate.knownCents)} in known pack costs</Text>
-              {estimate.missing ? <Text style={[type.bodySm, styles.muted]}>{estimate.missing} quantities need prices</Text> : null}
-              {available != null ? <Text style={[type.bodySm, styles.muted]}>
+        <>
+          <View style={styles.summary}>
+            <View style={styles.line}>
+              <View style={styles.copy}>
+                <Text style={[type.titleMd, styles.title]}>{formatRand(estimate.knownCents)} in priced packs</Text>
+                {!!estimate.missing && <Text style={[type.bodySm, styles.muted]}>{estimate.missing} quantities need prices</Text>}
+                {available != null ? <Text style={[type.bodySm, styles.muted]}>
                 {formatRand(available)} {estimateDate > today ? 'planned' : 'left'} for this {allowance?.period}
               </Text> : null}
+              </View>
+              <Icon name="receipt" size={24} />
             </View>
-          </View>
-        </View>
-      ) : null}
-      {items.length ? (
-        <>
-          <View style={styles.stats}>
-            <ShoppingStat value={`${ingredients.length}`} label="items" />
-            <ShoppingStat value={`${ingredients.filter((item) => !checked.includes(item.id)).length}`} label="left" />
-            <ShoppingStat value={`${sections.length}`} label="sections" />
+            <View style={styles.line}>
+              <Text style={[type.titleMd, styles.title]}>{Math.round(progress * 100)}% collected</Text>
+              <Text style={[type.bodySm, styles.muted]}>{collected} / {ingredients.length} items</Text>
+            </View>
+            <View style={styles.track}><View style={[styles.progress, { width: `${progress * 100}%` }]} /></View>
           </View>
           <View style={styles.categories}>
             {sections.map((section) => {
@@ -116,7 +117,7 @@ export default function ShoppingListScreen() {
                     ? section.data.map((item) => {
                         const done = checked.includes(item.id);
                         return (
-                          <View key={item.id}>
+                          <View key={item.id} style={styles.ingredient}>
                             <Pressable
                               onPress={() =>
                                 setChecked((current) =>
@@ -146,16 +147,24 @@ export default function ShoppingListScreen() {
                                 </Text>
                               </View>
                             </Pressable>
-                            {item.quantities.map((part) => <View key={part.id} style={styles.priceButton}>
-                              <GoalButton label={(prices[part.id] ? 'Edit pack price' : 'Add pack price') +
-                                (item.quantities.length > 1 ? ' (' + part.unit + ')' : '')} onPress={() => {
-                                const existing = prices[part.id];
-                                setPriceDraft(existing
-                                  ? { pack: String(existing.packQuantity), rand: String(existing.priceCents / 100), pantry: String(existing.onHand) }
-                                  : { pack: '', rand: '', pantry: '' });
-                                setPricing(part);
-                              }} />
-                            </View>)}
+                            <View style={styles.prices}>
+                              {item.quantities.map((part) => (
+                                <Pressable key={part.id} style={styles.priceButton} accessibilityRole="button"
+                                  accessibilityLabel={(prices[part.id] ? 'Edit pack price' : 'Add pack price') + ' for ' + item.name + ' in ' + part.unit}
+                                  onPress={() => {
+                                    const existing = prices[part.id];
+                                    setPriceDraft(existing
+                                      ? { pack: String(existing.packQuantity), rand: String(existing.priceCents / 100), pantry: String(existing.onHand) }
+                                      : { pack: '', rand: '', pantry: '' });
+                                    setPricing(part);
+                                  }}>
+                                  {prices[part.id]
+                                    ? <Text style={[type.labelMd, styles.title]}>{formatRand(prices[part.id].priceCents)}</Text>
+                                    : <Icon name="receipt" size={18} color={palette.onSurfaceVariant} />}
+                                  {item.quantities.length > 1 && <Text style={[type.bodySm, styles.muted]}>{part.unit}</Text>}
+                                </Pressable>
+                              ))}
+                            </View>
                           </View>
                         );
                       })
@@ -190,61 +199,33 @@ export default function ShoppingListScreen() {
   );
 }
 
-function ShoppingStat({ value, label }: { value: string; label: string }) {
-  return (
-    <View style={styles.stat}>
-      <Text style={[type.headlineMd, styles.title]}>{value}</Text>
-      <Text style={[type.labelSm, styles.muted]}>{label}</Text>
-    </View>
-  );
-}
-
 function formatQuantity(quantity: number, unit: string) {
   if (!quantity) return unit === 'item' ? 'As needed' : unit;
   const plural = quantity > 1 && ['cup', 'can', 'item', 'slice', 'clove'].includes(unit);
   return String(quantity) + ' ' + unit + (plural ? 's' : '');
 }
 const styles = StyleSheet.create({
-  priceButton: { paddingHorizontal: spacing.md, paddingBottom: spacing.xs, alignItems: 'flex-start' },
-  stats: { flexDirection: 'row', gap: spacing.sm },
-  stat: {
-    flex: 1,
-    minHeight: 72,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.sm,
-    backgroundColor: palette.surfaceContainerLow,
-  },
+  summary: { backgroundColor: palette.surfaceContainerLow, padding: spacing.md, borderRadius: radii.md, gap: spacing.sm },
+  line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  track: { height: spacing.sm, backgroundColor: palette.surfaceContainerHighest, borderRadius: radii.pill, overflow: 'hidden' },
+  progress: { height: '100%', backgroundColor: palette.primary },
+  prices: { gap: spacing.xs, paddingVertical: spacing.xs, alignItems: 'flex-end', paddingHorizontal: spacing.xs, maxWidth: '42%' },
+  priceButton: { flexDirection: 'row', gap: spacing.xs, paddingHorizontal: spacing.sm, minHeight: spacing['2xl'],
+    minWidth: spacing['2xl'], alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm, backgroundColor: palette.surfaceContainerLow },
+  ingredient: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.outlineVariant },
   categories: { gap: spacing.sm },
-  categoryCard: {
-    borderRadius: radii.sm,
-    backgroundColor: palette.surfaceContainerLow,
-    overflow: 'hidden',
-  },
+  categoryCard: { overflow: 'hidden', borderRadius: radii.sm },
   categoryHeader: {
-    minHeight: 64,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
+    minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+    paddingHorizontal: spacing.sm, backgroundColor: palette.surfaceContainer,
   },
   chevron: { color: palette.primary },
-  row: {
-    minHeight: 68,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: radii.sm,
-    backgroundColor: palette.surfaceContainer,
-    marginHorizontal: spacing.sm,
-    marginBottom: spacing.sm,
-  },
+  row: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm },
   check: {
-    width: 28,
-    height: 28,
+    width: 24,
+    height: 24,
     borderRadius: radii.pill,
-    backgroundColor: palette.surfaceContainerHighest,
+    borderWidth: 1, borderColor: palette.outline,
     alignItems: 'center',
     justifyContent: 'center',
   },

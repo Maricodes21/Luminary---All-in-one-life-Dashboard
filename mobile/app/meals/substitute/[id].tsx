@@ -2,7 +2,7 @@ import { Alert, InteractionManager, Pressable, StyleSheet, Text, View } from 're
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { palette, radii, spacing, type } from '@luminary/design-system';
 
-import { DynamicMealCard } from '@/components/meals/DynamicMealCard';
+import { MealSwapPicker } from '@/components/meals/MealSwapPicker';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { recipeCatalog } from '@/lib/meals/catalog';
 import { catalogSubstitutions } from '@/lib/meals/recommendations';
@@ -49,9 +49,9 @@ export default function SubstituteMealScreen() {
   };
 
   return (
-    <MealScreen title="Substitute meal" subtitle={entry ? `Replace ${entry.name}` : 'Planner entry unavailable'}>
-      {entry ? <View style={styles.note}><Text style={[type.bodyMd, { color: palette.onSurfaceVariant }]}>{adjustmentCopy(params.focus)}</Text></View> : null}
-      <View style={styles.list}>{substitutions.map((recipe) => <DynamicMealCard key={recipe.id} title={recipe.name} recipeId={recipe.id} imageUri={recipeImageUri(recipe)} nutrition={recipe.nutrition} detail={`${recipe.prepMinutes + recipe.cookMinutes} min / ${(recipe.dietaryTags ?? []).join(', ')}`} onPress={() => choose(recipe)} />)}</View>
+    <MealScreen title={entry ? 'Swap ' + entry.mealType : 'Swap meal'}>
+      {entry && <MealSwapPicker key={entry.id} entry={entry} options={substitutions} onConfirm={choose}
+        note={params.focus ? adjustmentCopy(params.focus) : undefined} />}
       {!entry || !substitutions.length ? <View style={styles.empty}><Text style={[type.titleMd, { color: palette.onSurface }]}>No matching substitute found</Text><Text style={[type.bodySm, { color: palette.onSurfaceVariant, textAlign: 'center' }]}>{blocked ?? 'Your plan is unchanged. Adjust preferences or return to the week.'}</Text><Pressable onPress={() => router.replace({ pathname: '/(tabs)/meals', params: { mode: 'plan' } })} style={styles.back}><Text style={[type.labelMd, { color: palette.onPrimary }]}>Back to plan</Text></Pressable></View> : null}
     </MealScreen>
   );
@@ -74,8 +74,6 @@ function adjustmentCopy(focus?: 'quicker' | 'protein' | 'available') {
 
 
 const styles = StyleSheet.create({
-  note: { backgroundColor: palette.surfaceContainerLow, borderRadius: radii.sm, padding: spacing.md },
-  list: { gap: spacing.sm },
   empty: { alignItems: 'center', gap: spacing.sm, padding: spacing.lg },
   back: { minHeight: spacing['2xl'], justifyContent: 'center', backgroundColor: palette.primary, borderRadius: radii.sm, paddingHorizontal: spacing.lg },
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { moveWorkoutToWeekday, replaceWorkoutSession } from './workoutPlanEditing';
+import { moveWorkoutToWeekday, replaceWorkoutSession, workoutForDate } from './workoutPlanEditing';
 
 const plan = {
   scheduledWeekdays: [1, 3, 5],
@@ -26,4 +26,25 @@ test('changing one session leaves the other days intact', () => {
   const updated = replaceWorkoutSession(plan, 1, { title: 'Mobility' });
   assert.deepEqual(updated.days, ['Strength', 'Mobility', 'Yoga']);
   assert.deepEqual(plan.days, ['Strength', 'Run', 'Yoga']);
+});
+
+test('editing one session leaves the repeating template and unrelated sessions intact', () => {
+  const original = { id: 'legs', exercises: ['Squat', 'Lunge'] };
+  const edited = { ...original, exercises: ['Split squat'] };
+  const change = { status: 'edited', session: edited } as const;
+  assert.equal(workoutForDate(original, change), edited);
+  assert.equal(workoutForDate(original), original);
+  const moved = { id: 'push', exercises: ['Press'] };
+  assert.equal(workoutForDate(moved, change), moved);
+  assert.equal(workoutForDate(undefined, change), undefined);
+});
+
+test('skip is restorable and deletion affects only the matching occurrence', () => {
+  const session = { id: 'a' };
+  const skipped = { status: 'skipped', session } as const;
+  assert.equal(workoutForDate(session, skipped), undefined);
+  assert.equal(workoutForDate(session, { status: 'edited', session: skipped.session }), session);
+  const removed = { status: 'removed', sessionId: session.id } as const;
+  assert.equal(workoutForDate(session, removed), undefined);
+  assert.equal(workoutForDate({ id: 'b' }, removed)?.id, 'b');
 });

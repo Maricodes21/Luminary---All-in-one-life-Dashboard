@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, radii, spacing, type } from '@luminary/design-system';
@@ -563,6 +563,14 @@ function PlanMode({
   const removeEntry = useMealsStore((s) => s.deletePlanEntry);
   const entries = mealsForDate(plan, selectedDate, times);
   const plannedTotals = planDayTotals(entries);
+  const { width, fontScale } = useWindowDimensions();
+  const stackMetrics = (width - 56) / fontScale < 284;
+  const metrics = [
+    { label: 'Calories', amount: plannedTotals.calories, goal: target?.calories, unit: 'kcal' },
+    { label: 'Protein', amount: plannedTotals.proteinG, goal: target?.proteinG, unit: 'g' },
+    { label: 'Carbs', amount: plannedTotals.carbsG, goal: target?.carbsG, unit: 'g' },
+    { label: 'Fat', amount: plannedTotals.fatG, goal: target?.fatG, unit: 'g' },
+  ];
   const defaults = useTrackerPreferences((s) => s.values.meals);
   const selected = new Date(selectedDate + 'T12:00:00');
   return (
@@ -594,10 +602,17 @@ function PlanMode({
           {selectedDate && entries.length ? (
             <View style={styles.planNutrition}>
               <Text accessibilityRole="header" style={[type.titleMd, { color: palette.primary }]}>Planned nutrition</Text>
-              <MacroProgress label="Calories" value={plannedTotals.calories} target={target?.calories ?? null} color={palette.primary} unit="kcal" />
-              <MacroProgress label="Protein" value={plannedTotals.proteinG} target={target?.proteinG ?? null} color={palette.primary} />
-              <MacroProgress label="Carbs" value={plannedTotals.carbsG} target={target?.carbsG ?? null} color={palette.tertiary} />
-              <MacroProgress label="Fat" value={plannedTotals.fatG} target={target?.fatG ?? null} color={palette.secondary} />
+              <View style={styles.nutritionRow}>
+                {metrics.map(({ label, amount, goal, unit }, index) => (
+                  <View key={label} accessible accessibilityLabel={label + ', ' + Math.round(amount) + ' ' + unit +
+                    (goal == null ? '' : ', goal ' + Math.round(goal) + ' ' + unit)}
+                    style={[styles.metric, stackMetrics && styles.wideMetric, index % (stackMetrics ? 2 : 4) !== 0 && styles.metricDivider]}>
+                    <Text style={[type.bodySm, styles.ink]}>{label}</Text>
+                    <Text style={[type.titleLg, styles.ink]}>{Math.round(amount)}{unit === 'g' ? ' g' : ''}</Text>
+                    {goal != null && <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>/ {Math.round(goal)} {unit}</Text>}
+                  </View>
+                ))}
+              </View>
               {target && entries.length > 0 && !planDayMeetsTarget(entries, target) ? (
                 <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>This day is outside your nutrition targets.</Text>
               ) : null}
@@ -761,7 +776,11 @@ const styles = StyleSheet.create({
   options: { minHeight: 44, flexDirection: 'row', gap: 6, alignItems: 'center' },
   editDay: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', minHeight: 50, borderRadius: radii.md, backgroundColor: palette.action },
   textButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
-  planNutrition: { gap: 5, padding: 12, backgroundColor: palette.surfaceContainerLow, borderRadius: radii.md },
+  planNutrition: { gap: 8, padding: 10, backgroundColor: palette.surfaceContainerLow, borderRadius: radii.md },
+  nutritionRow: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },
+  metric: { flex: 1, alignItems: 'center' },
+  wideMetric: { flexBasis: '50%', flexGrow: 0 },
+  metricDivider: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: palette.outlineVariant },
   timeline: { gap: 0 },
   planEmpty: {
     minHeight: 300,

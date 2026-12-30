@@ -60,6 +60,7 @@ export function normalizeGatewayResults(value: unknown): FoodSearchResult[] {
             label,
             quantity,
             unit,
+            grams: positiveNumber(serving.grams),
             providerId,
             nutrition,
           },

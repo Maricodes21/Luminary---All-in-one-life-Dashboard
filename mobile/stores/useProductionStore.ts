@@ -1,3 +1,4 @@
+import type { WorkoutOccurrence } from '@/lib/workoutPlanEditing';
 import { accountStorage } from '@/lib/accountStorage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
@@ -111,6 +112,7 @@ export type MealPlanSlot = {
 };
 
 export type WorkoutPlan = {
+  dayEdits?: Record<string, WorkoutOccurrence<WorkoutSession>>;
   id: string;
   weekOf: string;
   category: 'calisthenics' | 'cardio' | 'cycling' | 'gym' | 'yoga';
@@ -269,6 +271,7 @@ type ProductionState = {
   ) => void;
   moveWorkoutDay: (id: string, fromIndex: number, toIndex: number) => void;
   rescheduleWorkoutDay: (id: string, fromWeekday: number, toWeekday: number) => void;
+  editWorkoutDate: (planId: string, date: string, edit: WorkoutOccurrence<WorkoutSession>) => void;
   replaceWorkoutDay: (id: string, index: number, session: WorkoutSession) => void;
   completeWorkout: (workout: Omit<LocalWorkoutLog, 'id' | 'workoutDate'> & { workoutDate?: string }) => void;
   addExpense: (expense: Omit<Expense, 'id' | 'transactionDate' | 'source'> & Partial<Pick<Expense, 'transactionDate' | 'source'>>) => void;
@@ -645,6 +648,20 @@ export const useProductionStore = create<ProductionState>()(
                 scope: 'schedule',
               }),
             ],
+          };
+        }),
+      editWorkoutDate: (planId, date, edit) =>
+        set((state) => {
+          const plan = state.workoutPlans[0];
+          if (!plan || plan.id !== planId || date < plan.weekOf) return state;
+          const index = plan.scheduledWeekdays?.indexOf(new Date(date + 'T12:00:00').getDay()) ?? -1;
+          const sessionId = edit.status === 'removed' ? edit.sessionId : edit.session.id;
+          if (plan.sessions?.[index]?.id !== sessionId || state.workoutLogs.some((log) =>
+            log.workoutDate === date && log.plannedSessionId === sessionId)) return state;
+          const dayEdits = { ...plan.dayEdits, [date]: edit };
+          return {
+            workoutPlans: [{ ...plan, dayEdits }, ...state.workoutPlans.slice(1)],
+            syncQueue: [...state.syncQueue, enqueue('workout_plan', 'update', { id: planId, dayEdits, scope: 'date' })],
           };
         }),
       replaceWorkoutDay: (planId, index, session) =>

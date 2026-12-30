@@ -153,8 +153,12 @@ test('meals use assisted profile and serving controls while leaving meal details
   for (const source of [manual, submitFood]) {
     assert.match(source, /import\s+\{[^}]*NumberField[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
     assert.match(source, /import\s+\{[^}]*SelectField[^}]*\}\s+from\s+['"]@\/components\/ui['"]/);
-    const portionLabel = source === manual ? 'Portion' : 'Quantity';
-    assert.match(source, new RegExp(`<NumberField[\\s\\S]*?label="${portionLabel}"[\\s\\S]*?step=\\{0\\.25\\}`));
+    if (source === manual) {
+      assert.match(manual, /<NumberField[\s\S]*?label="Portion"[\s\S]*?step=\{unit === 'g' \|\| unit === 'ml' \? 1 : unit === 'kg' \|\| unit === 'l' \? 0\.01 : 0\.25\}/);
+      assert.match(manual, /units\.map\(\(option\)[\s\S]*?changePortion\(quantity, option\)/);
+    } else {
+      assert.match(submitFood, /<NumberField[\s\S]*?label="Quantity"[\s\S]*?step=\{0\.25\}/);
+    }
     assert.match(source, /<SelectField[\s\S]*?label="Unit"[\s\S]*?options=\{servingUnits\}[\s\S]*?allowCustom/);
     const servingUnitMatch = source.match(/const servingUnits = \[([^\]]+)\];/);
     assert.ok(servingUnitMatch, 'serving unit options should be declared');

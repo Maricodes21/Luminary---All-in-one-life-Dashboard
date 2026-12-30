@@ -1,3 +1,4 @@
+import { workoutForDate } from '@/lib/workoutPlanEditing';
 import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -101,7 +102,7 @@ export default function TodayScreen() {
   );
   const monthLogged = transactionsForMonth(moneyHistory, date).reduce((total, item) => total + item.amount, 0);
   const workoutIndex = workoutPlan?.scheduledWeekdays?.indexOf(date.getDay()) ?? -1;
-  const workout = workoutIndex >= 0 ? workoutPlan?.sessions?.[workoutIndex] : undefined;
+  const workout = workoutForDate(workoutIndex >= 0 ? workoutPlan?.sessions?.[workoutIndex] : undefined, workoutPlan?.dayEdits?.[today]);
   const activeAdjustment = workoutAdjustment && workoutAdjustment.planId === workoutPlan?.id &&
     workoutAdjustment.sessionId === workout?.id ? workoutAdjustment : undefined;
   const currentMinutes = activeAdjustment?.durationMinutes ?? workout?.durationMinutes;

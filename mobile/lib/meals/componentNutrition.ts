@@ -1,29 +1,24 @@
+import { foodWeights, normalizePortionUnit } from './portionWeights';
 import type { FoodSearchResult, NutritionValues } from './types';
 
 export type ComponentBasis = {
+  unitGrams?: Record<string, number>;
   quantity: number;
   unit: string;
   grams?: number | null;
   nutrition: NutritionValues;
 };
 
-export function normalizePortionUnit(value: string) {
-  const unit = value.trim().toLowerCase();
-  const aliases: Record<string, string> = {
-    gram: 'g', grams: 'g', kilogram: 'kg', kilograms: 'kg',
-    millilitre: 'ml', millilitres: 'ml', milliliter: 'ml', milliliters: 'ml',
-    litre: 'l', litres: 'l', liter: 'l', liters: 'l',
-    cups: 'cup', tablespoons: 'tbsp', tablespoon: 'tbsp', teaspoons: 'tsp', teaspoon: 'tsp',
-    servings: 'serving', slices: 'slice', pieces: 'piece',
-  };
-  return Object.hasOwn(aliases, unit) ? aliases[unit] : unit;
-}
+export { normalizePortionUnit } from './portionWeights';
 
 export function componentNutritionAt(basis: ComponentBasis, quantity: number, unit: string) {
   if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(basis.quantity) || basis.quantity <= 0) return null;
   const desired = normalizePortionUnit(unit);
   const source = normalizePortionUnit(basis.unit);
   if (!desired || !source) return null;
+  if (basis.unitGrams && Object.hasOwn(basis.unitGrams, desired) && source === 'g' && desired !== 'g' && desired !== 'kg') {
+    return scaleComponentNutrition(basis.nutrition, basis.quantity, quantity * basis.unitGrams[desired]);
+  }
   if (desired === source) return scaleComponentNutrition(basis.nutrition, basis.quantity, quantity);
   const metric = { g: ['mass', 1], kg: ['mass', 1000], ml: ['volume', 1], l: ['volume', 1000] } as const;
   const from = Object.hasOwn(metric, source) ? metric[source as keyof typeof metric] : null;
@@ -48,6 +43,12 @@ export function componentBasisForFood(result: FoodSearchResult, requestedUnit: s
     });
   if (result.nutrition && result.nutritionBasis === 'per_100_g') {
     bases.push({ quantity: 100, unit: 'g', nutrition: result.nutrition });
+  }
+  const weights = foodWeights(result);
+  if (Object.keys(weights).length) {
+    for (const basis of bases) {
+      if (normalizePortionUnit(basis.unit) === 'g') basis.unitGrams = weights;
+    }
   }
   return bases.find((basis) => componentNutritionAt(basis, 1, requestedUnit) !== null)
     ?? bases[0] ?? null;

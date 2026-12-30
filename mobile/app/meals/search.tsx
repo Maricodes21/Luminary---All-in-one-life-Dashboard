@@ -15,8 +15,9 @@ import { palette, radii, spacing, type } from '@luminary/design-system';
 import { MealCard } from '@/components/meals/MealCard';
 import { MealScreen } from '@/components/meals/MealScreen';
 import { Icon } from '@/components/ui/Icon';
-import { componentBasisForFood } from '@/lib/meals/componentNutrition';
-import { searchFoods } from '@/lib/meals/search';
+import { foodGroup, parseFoodQuery } from '@/lib/meals/foodRanking';
+import { foodWeights, searchPortion } from '@/lib/meals/foodPortions';
+import { offlineMatches, searchFoods } from '@/lib/meals/search';
 import type { FoodSearchResult } from '@/lib/meals/types';
 import { activeMealsUser, useMealsStore } from '@/stores/useMealsStore';
 
@@ -36,7 +37,9 @@ export default function FoodSearchScreen() {
       if (trimmed.length < 2) return;
       const requestId = ++requestSequence.current;
       setLoading(true);
-      const found = await searchFoods(trimmed, locale, user?.meals ?? []);
+      const initial = offlineMatches(trimmed, user?.meals ?? []);
+      setResults(initial.slice(0, 20));
+      const found = await searchFoods(trimmed, locale, user?.meals ?? [], { initial });
       if (requestId !== requestSequence.current) return;
       setResults(found);
       setSearched(true);
@@ -59,8 +62,9 @@ export default function FoodSearchScreen() {
     return () => clearTimeout(timeout);
   }, [query, runSearch]);
 
+  const request = parseFoodQuery(query);
   const choose = (result: FoodSearchResult) => {
-    const portion = componentBasisForFood(result, '');
+    const portion = searchPortion(result, request);
     const nutrition = portion?.nutrition ?? result.nutrition;
     router.push({
       pathname: '/meals/manual',
@@ -72,6 +76,7 @@ export default function FoodSearchScreen() {
         fat: nutrition?.fatG?.toString() ?? '',
         quantity: portion?.quantity.toString(),
         unit: portion?.unit,
+        weights: JSON.stringify(foodWeights(result)),
         imageUri: result.imageUri,
         providerId: result.providerId,
         source: result.source,
@@ -87,7 +92,13 @@ export default function FoodSearchScreen() {
         <Icon name="search" size={19} color={palette.onSurfaceVariant} />
         <TextInput
           value={query}
-          onChangeText={setQuery}
+          onChangeText={(value) => {
+            requestSequence.current += 1;
+            setQuery(value);
+            setResults([]);
+            setSearched(false);
+            setLoading(false);
+          }}
           onSubmitEditing={() => void runSearch(query)}
           returnKeyType="search"
           autoFocus
@@ -105,48 +116,61 @@ export default function FoodSearchScreen() {
         )}
       </View>
       <View style={styles.list}>
-        {results.map((result) => (
-          <View key={`${result.source}-${result.id}`} style={styles.result}>
-            {result.aiAssisted ? (
-              <View style={styles.aiMatch}>
-                <Icon name="sparkles" size={16} color={palette.primary} />
-                <View style={styles.aiMatchCopy}>
-                  <Text style={[type.labelMd, { color: palette.onSurface }]}>
-                    AI-assisted match
-                  </Text>
-                  <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
-                    Luminary interpreted your wording
-                    {result.interpretedQuery ? ` as “${result.interpretedQuery}”` : ''}. Nutrition
-                    still comes from the source below.
-                  </Text>
+        {results.map((result, index) => {
+          const portion = searchPortion(result, request);
+          const group = foodGroup(request.name, result);
+          return (
+            <View key={`${result.source}-${result.id}`} style={styles.result}>
+              {(!index || foodGroup(request.name, results[index - 1]) !== group) && (
+                <Text style={[type.titleMd, { color: palette.onSurface, marginTop: spacing.sm }]}>{group}</Text>
+              )}
+              {result.aiAssisted ? (
+                <View style={styles.aiMatch}>
+                  <Icon name="sparkles" size={16} color={palette.primary} />
+                  <View style={styles.aiMatchCopy}>
+                    <Text style={[type.labelMd, { color: palette.onSurface }]}>
+                      AI-assisted match
+                    </Text>
+                    <Text style={[type.bodySm, { color: palette.onSurfaceVariant }]}>
+                      Luminary interpreted your wording
+                      {result.interpretedQuery ? ` as “${result.interpretedQuery}”` : ''}. Nutrition
+                      still comes from the source below.
+                    </Text>
+                  </View>
                 </View>
-              </View>
-            ) : null}
-            <MealCard
-              title={result.name}
-              imageUri={result.imageUri}
-              nutrition={result.servings[0]?.nutrition ?? result.nutrition}
-              detail={[result.brand, servingLabel(result)].filter(Boolean).join(' · ')}
-              onPress={() => choose(result)}
-            />
-            {result.source === 'grounded_web' ? (
-              <View style={styles.sourceRow}>
+              ) : null}
+              <MealCard
+                featured={index === 0 && group === 'Best match'}
+                title={result.name}
+                imageUri={result.imageUri}
+                nutrition={portion?.nutrition ?? result.nutrition}
+                detail={[result.brand, portion && `${portion.quantity} ${portion.unit}`, result.source === 'usda' && 'USDA', result.source === 'cofid' && 'CoFID'].filter(Boolean).join(' · ')}
+                onPress={() => choose(result)}
+              />
+              {request.unit && portion && portion.unit !== request.unit && (
                 <Text style={[type.bodySm, styles.sourceNote]}>
-                  Online estimate. Check the portion.
+                  No {request.unit} conversion available. Review the listed portion.
                 </Text>
-                {result.sourceUrls?.[0] ? (
-                  <Pressable
-                    onPress={() => void Linking.openURL(result.sourceUrls![0])}
-                    style={styles.sourceLink}
-                    accessibilityRole="link"
-                  >
-                    <Text style={[type.labelSm, { color: palette.primary }]}>View source</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : null}
-          </View>
-        ))}
+              )}
+              {result.source === 'grounded_web' ? (
+                <View style={styles.sourceRow}>
+                  <Text style={[type.bodySm, styles.sourceNote]}>
+                    Online estimate. Check the portion.
+                  </Text>
+                  {result.sourceUrls?.[0] ? (
+                    <Pressable
+                      onPress={() => void Linking.openURL(result.sourceUrls![0])}
+                      style={styles.sourceLink}
+                      accessibilityRole="link"
+                    >
+                      <Text style={[type.labelSm, { color: palette.primary }]}>View source</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+          );
+        })}
       </View>
       {searched && !results.length && !loading ? (
         <View style={styles.noResults}>
@@ -170,11 +194,6 @@ export default function FoodSearchScreen() {
       ) : null}
     </MealScreen>
   );
-}
-
-function servingLabel(food: FoodSearchResult) {
-  const portion = componentBasisForFood(food, '');
-  return portion ? `${portion.quantity} ${portion.unit}` : undefined;
 }
 
 const styles = StyleSheet.create({

@@ -1,3 +1,4 @@
+import { workoutForDate } from './workoutPlanEditing';
 import type { Habit, DailyTask, WorkoutPlan, LocalWorkoutLog, DailyWorkoutAdjustment } from '../stores/useProductionStore';
 import type { MealLogRecord, MealPlan } from './meals/types';
 import { currentMealPlan, loggedMealForEntry, plannedTime } from './meals/planPresentation';
@@ -51,7 +52,7 @@ export function dayAgenda(date: string, data: AgendaData) {
       time: new Date(meal.consumedAt).toTimeString().slice(0, 5), detail: 'Logged · ' + Math.round(meal.nutrition.calories) + ' kcal' });
   }
   const plan = data.workouts.find((item) => item.weekOf <= date);
-  const session = plan?.sessions?.[plan.scheduledWeekdays?.indexOf(day.getDay()) ?? -1];
+  const session = workoutForDate(plan?.sessions?.[plan.scheduledWeekdays?.indexOf(day.getDay()) ?? -1], plan?.dayEdits?.[date]);
   const logs = data.logs.filter((item) => item.workoutDate === date);
   if (plan && session && !logs.some((log) => log.plannedSessionId === session.id || (!log.plannedSessionId && log.title === session.title))) {
     const adjustment = data.adjustments?.[date];

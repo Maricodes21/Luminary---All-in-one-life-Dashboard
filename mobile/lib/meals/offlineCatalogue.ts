@@ -1,3 +1,4 @@
+import { stapleName } from './foodRanking';
 import { compositionMatchScore } from '../../../supabase/functions/_shared/meals/foodIdentity';
 import { COFID_2021_FOODS } from '../../../supabase/functions/_shared/meals/data/cofid-2021';
 import type { FoodSearchResult } from './types';
@@ -5,10 +6,12 @@ import type { FoodSearchResult } from './types';
 const sourceUrl = 'https://www.gov.uk/government/publications/composition-of-foods-integrated-dataset-cofid';
 
 export function searchOfflineFoodCatalogue(query: string, limit = 12): FoodSearchResult[] {
+  const preferred = stapleName(query);
   return COFID_2021_FOODS
     .flatMap((entry) => {
       const [, name, calories] = entry;
       if (calories == null) return [];
+      if (name === preferred) return [{ entry, score: Number.MAX_SAFE_INTEGER }];
       const score = compositionMatchScore(name, query);
       return score > 0 ? [{ entry, score }] : [];
     })

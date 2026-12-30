@@ -1,3 +1,4 @@
+import { foodWeights, searchPortion } from '@/lib/meals/foodPortions';
 import { expandUpcE } from '../../../supabase/functions/_shared/meals/foodIdentity';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -30,6 +31,7 @@ export default function MealCameraScreen() {
     returnMealType?: string;
     returnNotes?: string;
     returnProviderId?: string;
+    returnWeights?: string;
     returnSource?: string;
   }>();
   const camera = useRef<CameraView>(null);
@@ -102,6 +104,7 @@ export default function MealCameraScreen() {
             mealType: params.returnMealType,
             notes: params.returnNotes,
             providerId: params.returnProviderId,
+            weights: params.returnWeights,
             source: params.returnSource,
             imageUri,
           },
@@ -263,7 +266,7 @@ export default function MealCameraScreen() {
 }
 
 function openManual(router: ReturnType<typeof useRouter>, result: FoodSearchResult) {
-  const serving = result.servings[0];
+  const serving = searchPortion(result, {});
   const nutrition = serving?.nutrition ?? result.nutrition;
   router.replace({
     pathname: '/meals/manual',
@@ -271,6 +274,7 @@ function openManual(router: ReturnType<typeof useRouter>, result: FoodSearchResu
       name: result.name,
       quantity: serving?.quantity.toString(),
       unit: serving?.unit,
+      weights: JSON.stringify(foodWeights(result)),
       calories: nutrition?.calories?.toString() ?? '',
       protein: nutrition?.proteinG?.toString() ?? '',
       carbs: nutrition?.carbsG?.toString() ?? '',
